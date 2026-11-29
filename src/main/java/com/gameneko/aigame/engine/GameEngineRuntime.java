@@ -50,6 +50,11 @@ public interface GameEngineRuntime<S extends GameState, P> {
      */
     default void validateActionSource(ActionIntent intent, ActionSource source) {}
 
+    /** 检查当前引擎状态是否允许纯叙事回合。
+     * @param state 当前权威引擎状态
+     */
+    default void validateActionlessNarration(S state) {}
+
     /** 校验并结算动作，动作被拒绝时抛出 IllegalArgumentException。
      * @param state 当前引擎状态
      * @param intent 待校验的结构化动作意图

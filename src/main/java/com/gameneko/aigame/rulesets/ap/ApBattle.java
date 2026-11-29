@@ -8,7 +8,7 @@ public final class ApBattle {
     private ApBattle() {}
 
     public enum Result { ACTIVE, VICTORY, DEFEAT, ESCAPED }
-    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, WAIT }
+    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE }
 
     /** 保存一场遭遇当前的权威战斗状态。
      * @param round 当前轮次，从 1 开始
@@ -19,12 +19,10 @@ public final class ApBattle {
      * @param active 战斗是否仍在进行
      * @param result 当前战斗结果
      * @param encounterName 遭遇名称
-     * @param rewardsSettled 战斗结算是否已完成
      */
     public record Snapshot(int round, int turnIndex, List<String> turnOrder,
                            List<Combatant> combatants, List<BattleEvent> log,
-                           boolean active, Result result, String encounterName,
-                           boolean rewardsSettled) {
+                           boolean active, Result result, String encounterName) {
         public Snapshot {
             if (round < 1 || turnIndex < 0) throw new IllegalArgumentException("Invalid combat turn");
             turnOrder = turnOrder == null ? List.of() : List.copyOf(turnOrder);
@@ -49,13 +47,11 @@ public final class ApBattle {
          * @param nextLog 累积的确认动作
          * @param nextActive 结算后战斗是否仍在进行
          * @param nextResult 结算后的战斗结果
-         * @param settled 奖励是否已结算
          */
         public Snapshot with(int nextRound, int nextTurnIndex, List<Combatant> nextCombatants,
-                             List<BattleEvent> nextLog, boolean nextActive, Result nextResult,
-                             boolean settled) {
+                             List<BattleEvent> nextLog, boolean nextActive, Result nextResult) {
             return new Snapshot(nextRound, nextTurnIndex, turnOrder, nextCombatants, nextLog,
-                    nextActive, nextResult, encounterName, settled);
+                    nextActive, nextResult, encounterName);
         }
     }
 

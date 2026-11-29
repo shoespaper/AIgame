@@ -35,6 +35,9 @@ import java.util.stream.Collectors;
 
 /** 为 AP 规则提供引擎中立接口所需的初始化、动作校验与状态投影适配。 */
 public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRuntime.ApState, ApRulesetRuntime.ApProjection> {
+    private static final String NARRATIVE_BATTLE_ACTION = "narrative_battle_action";
+    private static final Set<String> BATTLE_ACTIONS = Set.of(
+            "attack", "defend", "use_skill", "cast_spell", "use_item", "use_potion", NARRATIVE_BATTLE_ACTION);
     private static final int MAX_QUEST_OFFERS = 4;
     private static final String EXCHANGE = "exchange_with_npc";
     private static final String CONFIRM_EXCHANGE = "confirm_npc_exchange";
@@ -170,8 +173,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("attack", "普通攻击。", List.of(new SupportedAction.Parameter("targetId", "text", "战斗目标标识", true))),
                 new SupportedAction("use_skill", "使用已学技能，包括防御技。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
                 new SupportedAction("cast_spell", "施放已学法术。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
-                new SupportedAction("advance_battle_turn", "结束玩家回合，由敌方依次进行普通攻击。", List.of()),
-                new SupportedAction("settle_battle", "结算已结束的战斗。", List.of(new SupportedAction.Parameter("result", "text", "战斗结果枚举", true))),
+                new SupportedAction(NARRATIVE_BATTLE_ACTION, "玩家在战斗中选择不产生规则效果的叙事行动时使用本动作，例如观察、喊话或判断局势。"
+                        + "战斗进行中每个玩家回合都须提交一次合法战斗动作，不能返回空 action。"
+                        + "本动作消耗本回合的行动机会，无伤害、资源消耗或状态效果。引擎自动轮转，确认后结合玩家原文描写他做了什么、获得了哪些信息或听到什么回应。"
+                        + "涉及攻击、技能、道具等规则效果时，使用相应的结构化动作。", List.of()),
                 new SupportedAction("register_npc", "根据世界 NPC 类型创建角色。可在首次登记时按剧情设置一种已有素材的库存物品及铜币。", List.of(
                         new SupportedAction.Parameter("npcId", "text", "角色标识", true),
                         new SupportedAction.Parameter("npcType", "text", "世界素材中的角色类别", true),
@@ -248,7 +253,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         return List.copyOf(parameters);
     }
 
-    /** 优先返回待处理交易的两个选项，否则返回当前可接委托。
+    /** 优先处理待确认交易，战斗中提供合法战斗动作，平时提供可接委托。
      * @param state 当前权威 AP 状态
      */
     @Override
@@ -264,11 +269,41 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                             new ActionIntent(CONFIRM_EXCHANGE, pending.id(), List.of()), confirmation),
                     new EngineActionChoice(cancelId, "取消交易", new ActionIntent(CANCEL_EXCHANGE, pending.id(), List.of())));
         }
+        if (state.battle() != null && state.battle().active()) return battleChoices(state);
         return state.systems().questLog().stream()
                 .filter(quest -> quest.status() == ApQuest.Status.AVAILABLE)
                 .map(quest -> new EngineActionChoice("accept_quest:" + quest.questId(), "接取「" + quest.title() + "」",
                         new ActionIntent("accept_quest", quest.questId(), List.of())))
                 .toList();
+    }
+
+    /** 从当前玩家回合生成普通攻击和防御选项。
+     * @param state 当前正在战斗的权威 AP 状态
+     */
+    private List<EngineActionChoice> battleChoices(ApRulesetRuntime.ApState state) {
+        List<EngineActionChoice> choices = new ArrayList<>();
+        for (ApBattle.Combatant enemy : state.battle().combatants()) {
+            if (enemy.player() || !enemy.alive()) continue;
+            ActionIntent attack = new ActionIntent("attack", enemy.id(), List.of());
+            if (runtime.validate(state, toAction(attack, state, null), content).accepted()) {
+                choices.add(new EngineActionChoice("attack:" + enemy.id(), "攻击" + enemy.name(), attack));
+            }
+        }
+        ActionIntent defend = new ActionIntent("defend", "", List.of());
+        if (runtime.validate(state, toAction(defend, state, null), content).accepted()) {
+            choices.add(new EngineActionChoice("defend", "防御", defend));
+        }
+        return List.copyOf(choices);
+    }
+
+    /** 拒绝战斗中省略结构化行动的模型提案。
+     * @param state 当前权威 AP 状态
+     */
+    @Override
+    public void validateActionlessNarration(ApRulesetRuntime.ApState state) {
+        if (state.battle() != null && state.battle().active()) {
+            throw new IllegalArgumentException("战斗中每回合必须提交一个战斗动作。");
+        }
     }
 
     /** 校验并结算 AP 动作，推进天数时应用有效难度的生命恢复加成。
@@ -296,6 +331,9 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             return resolveExchangeChoice(state, intent, CONFIRM_EXCHANGE.equals(type));
         }
         if (state.systems().pendingExchange() != null) throw new IllegalArgumentException("请先确认或取消当前交易。");
+        if (state.battle() != null && state.battle().active() && !BATTLE_ACTIONS.contains(type)) {
+            throw new IllegalArgumentException("战斗中只能提交战斗动作。");
+        }
         if ("offer_quests".equals(type)) {
             return offerQuests(state, intent, worldState);
         }
@@ -471,8 +509,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case "attack" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.ATTACK, textArg(intent, "targetId", intent.target()), "", "");
             case "use_skill" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SKILL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");
             case "cast_spell" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SPELL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");
-            case "advance_battle_turn" -> new ApRulesetRuntime.AdvanceBattleTurn();
-            case "settle_battle" -> new ApRulesetRuntime.SettleBattle(ApBattle.Result.valueOf(textArg(intent, "result", "").toUpperCase(Locale.ROOT)));
+            case NARRATIVE_BATTLE_ACTION -> {
+                if (!fields.isEmpty() || !intent.target().isBlank()) throw new IllegalArgumentException("战斗叙事动作无需参数或结算目标。");
+                yield new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.NARRATIVE, "", "", "");
+            }
             case "register_npc" -> registerNpc(intent, location, day);
             case "talk_npc" -> new ApRulesetRuntime.InteractNpc(textArg(intent, "npcId", ""), "talk",
                     ApNpc.InteractionResult.NEUTRAL, day, day);

@@ -24,7 +24,7 @@ const visibleSuggestions = computed(() => (props.turn?.options ?? []).slice(0, m
         <button v-for="choice in visibleActions" :key="`action:${choice.id}`" class="action-button engine-action"
           type="button" :disabled="acting" @click="emit('execute', choice)">{{ choice.label }}</button>
         <button v-for="(option, index) in visibleSuggestions" :key="`suggestion:${index}:${option}`" class="action-button"
-          type="button" title="填入输入框" :disabled="acting" @click="emit('choose', option)">{{ option }}</button>
+          type="button" :disabled="acting" @click="emit('choose', option)">{{ option }}</button>
       </div>
     </section>
   </section>

@@ -131,7 +131,11 @@ public final class GameActionService {
                                       Map<String, InitializationValue> updates, ActionSource source) {
         Map<String, InitializationValue> accepted = WorldUpdatePolicy.accepted(updates);
         if (intent == null) {
-            requireNoPendingConfirmation(loaded);
+            if (loaded.rulesetId() != null) {
+                GameEngineRuntime<?, ?> runtime = runtimeFor(loaded, contentCatalog.world(loaded.worldId()));
+                requireNoPendingConfirmation(loaded, choices(runtime, loaded.rulesetState()));
+                validateActionlessNarration(runtime, loaded);
+            }
             if (accepted.isEmpty()) return new AppliedAction(loaded, List.of(), List.of());
             long revision = loaded.revision() + 1;
             WorldState world = loaded.worldState().applyWorldUpdates(accepted).withRevision(revision);
@@ -197,6 +201,20 @@ public final class GameActionService {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static List<EngineActionChoice> choices(GameEngineRuntime runtime, GameState state) {
         return runtime.actionChoices(state);
+    }
+
+    /** 由所选引擎决定能否提交未提供动作的叙事。
+     * @param runtime 当前对局选中的引擎
+     * @param instance 当前权威实例及其引擎状态
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void validateActionlessNarration(GameEngineRuntime runtime, GameInstance<?> instance) {
+        try {
+            runtime.validateActionlessNarration(instance.rulesetState());
+        } catch (IllegalArgumentException exception) {
+            throw GameRequestException.action(GameRequestException.Code.ENGINE_ACTION_REJECTED, exception.getMessage(),
+                    instance, null, instance.revision());
+        }
     }
 
     /** 有待确认选项时拒绝绕过选项继续推进游戏。

@@ -104,7 +104,7 @@ class AdvancedApFeatureTests {
         assertTrue(engine.actionChoices(result.nextState()).isEmpty());
     }
 
-    /** 验证按指定怪物素材开战后使用先攻顺序和整数减伤。 */
+    /** 验证按素材开战、叙事行动后自动轮转以及敌方攻击的整数减伤。 */
     @Test
     void battleUsesInitiativeAndIntegerMitigationFormula() {
         var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
@@ -116,9 +116,13 @@ class AdvancedApFeatureTests {
         var player = battle.combatants().stream().filter(ApBattle.Combatant::player).findFirst().orElseThrow();
         var enemy = battle.combatants().stream().filter(c -> !c.player()).findFirst().orElseThrow();
         assertEquals("high", enemy.monsterType());
-        var acted = runtime.resolve(started, new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.ATTACK, enemy.id(), null, null), 0, ApTemplateFixture.confirmed(catalog)).nextState();
-        assertEquals(1, acted.systems().battle().log().size());
-        assertEquals(player.currentAp() - 2, acted.systems().battle().combatant(player.id()).currentAp());
+        ApRulesetRuntime.ApState acted = runtime.resolve(started,
+                new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.NARRATIVE, "", "", ""), 0,
+                ApTemplateFixture.confirmed(catalog)).nextState();
+        assertEquals(2, acted.systems().battle().log().size());
+        assertEquals(enemy.hp(), acted.battle().combatant(enemy.id()).hp());
+        assertEquals(player.hp() - 1, acted.hpCurrent());
+        assertEquals(player.maxAp(), acted.systems().battle().combatant(player.id()).currentAp());
     }
 
     @Test

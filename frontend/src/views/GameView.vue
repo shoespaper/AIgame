@@ -7,6 +7,7 @@ import NarrativeTurn from '../components/NarrativeTurn.vue'
 import NarrationRetryNotice from '../components/NarrationRetryNotice.vue'
 import CreateGameFlow from '../components/CreateGameFlow.vue'
 import StatusSidebar from '../components/StatusSidebar.vue'
+import { isApBattleActive } from '../components/statusPresentation'
 import SavesView from './SavesView.vue'
 
 const route = useRoute(); const router = useRouter(); const store = useGameStore()
@@ -15,6 +16,9 @@ const gameId = computed(() => !showSaves.value && typeof route.params.gameId ===
 const answer = ref(''); const error = ref('')
 const answerField = ref<HTMLInputElement | null>(null)
 const currentWorld = computed(() => store.game?.world)
+const battleActive = computed(() => store.game?.rulesetId === 'ap' && isApBattleActive(store.game.rulesetState))
+const latestGmIndex = computed(() => store.conversation.reduce(
+  (latest, message, index) => message.role === 'gm' ? index : latest, -1))
 const otherChoices = computed(() => (store.game?.actionChoices ?? []).filter(choice => !choice.id.startsWith('accept_quest:')))
 const pendingConfirmation = computed(() => store.pendingConfirmation?.confirmation)
 const cancelChoice = computed(() => store.game?.actionChoices.find(choice => choice.id === pendingConfirmation.value?.cancelChoiceId))
@@ -97,12 +101,15 @@ watch(gameId, async (id, _, onCleanup) => {
         :action-choices="store.game.actionChoices" :acting="store.acting || !!store.pendingTurn" @execute="execute" />
       <main class="story-column">
         <div class="story-heading">
-          <h2>GM 对话</h2>
+          <h2>GM 对话 <small v-if="battleActive && latestGmIndex < 0 && !store.acting" class="battle-label">战斗中</small></h2>
           <span class="revision-badge">第 {{ currentWorld?.day }} 天 · {{ currentWorld?.time || '未知时刻' }}</span>
         </div>
         <div class="conversation-log" aria-live="polite">
           <article v-for="(message, index) in store.conversation" :key="`${index}-${message.role}`" class="conversation-message" :class="message.role">
-            <span>{{ message.role === 'player' ? '你' : message.role === 'system' ? '系统' : 'GM' }}</span>
+            <span>
+              {{ message.role === 'player' ? '你' : message.role === 'system' ? '系统' : 'GM' }}
+              <small v-if="battleActive && !store.acting && index === latestGmIndex" class="battle-label">战斗中</small>
+            </span>
             <p>{{ message.text }}</p>
           </article>
           <article v-if="store.pendingTurn" class="conversation-message player">
@@ -110,7 +117,7 @@ watch(gameId, async (id, _, onCleanup) => {
             <p>{{ store.pendingTurn.playerInput }}</p>
           </article>
           <div v-if="store.acting" class="conversation-message gm">
-            <span>GM</span>
+            <span>GM <small v-if="battleActive" class="battle-label">战斗中</small></span>
             <p class="processing-label">正在回应…</p>
           </div>
           <p v-if="!store.conversation.length && !store.acting" class="empty-timeline">还没有对话。</p>
@@ -150,6 +157,7 @@ watch(gameId, async (id, _, onCleanup) => {
 </template>
 
 <style scoped>
+.battle-label { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--accent); border-radius: 10px; color: var(--accent-strong); font: 11px/1.4 system-ui, sans-serif; vertical-align: middle; }
 .engine-confirmation { margin: 0; padding: 16px 20px; border-top: 1px solid var(--accent); background: var(--surface); }
 .engine-confirmation h3 { margin: 0 0 10px; font-size: 15px; color: var(--accent-strong); }
 .engine-confirmation dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }

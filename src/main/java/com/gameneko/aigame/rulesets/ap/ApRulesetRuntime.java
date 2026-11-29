@@ -103,7 +103,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      */
     public ActionValidation validate(ApState state, ApAction action, ApContent content) {
         if (state == null || action == null) return ActionValidation.reject("State and action are required");
-        if (state.hpCurrent() <= 0 && !(action instanceof SettleBattle)) return ActionValidation.reject("Character is not alive");
+        if (state.hpCurrent() <= 0) return ActionValidation.reject("Character is not alive");
         if (action instanceof SupplyEvent supply) return supply.rations() >= 0 ? ActionValidation.accept() : ActionValidation.reject("补给数量无效");
         if (action instanceof LearnAbility learn) {
             AbilityDefinition definition = learn.definition() != null ? learn.definition() : content == null ? null : content.abilities().get(learn.abilityId());
@@ -179,7 +179,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 && content.itemTemplates().containsKey(acquire.category() + ":" + acquire.tier())
                 ? ActionValidation.accept() : ActionValidation.reject("Unknown item template");
         if (action instanceof StartBattle start) {
-            if (state.battle() != null && !state.battle().rewardsSettled()) {
+            if (state.battle() != null && state.battle().active()) {
                 return ActionValidation.reject("当前无法发起战斗");
             }
             if (start.monsterId() == null || start.monsterId().isBlank()) {
@@ -198,11 +198,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 return ActionValidation.reject(exception.getMessage());
             }
         }
-        if (action instanceof AdvanceBattleTurn) return state.systems().battle() != null && state.systems().battle().active() ? ActionValidation.accept() : ActionValidation.reject("No active battle");
-        if (action instanceof SettleBattle settle) return state.systems().battle() != null && !state.systems().battle().rewardsSettled()
-                && state.systems().battle().result() != ApBattle.Result.ACTIVE
-                && state.systems().battle().result() == settle.result()
-                ? ActionValidation.accept() : ActionValidation.reject("Battle result is not ready to settle");
         return ActionValidation.reject("Unsupported AP action");
     }
 
@@ -224,7 +219,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             case ATTACK, DEFEND, DODGE -> BASIC_ATTACK_COST;
             case HEAVY -> 3;
             case ITEM, FOCUS -> 1;
-            case WAIT -> 0;
+            case NARRATIVE -> 0;
             case SPELL, SKILL -> Objects.requireNonNull(ability).apCost();
         };
         if (actor.currentAp() < cost) throw new IllegalArgumentException("行动点不足");
@@ -308,7 +303,8 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      */
     public RulesetResolution<ApState, ApEvent> resolve(ApState state, ApAction action, int hpRecoveryBonus, ApContent content) {
         if (state != null && action instanceof BattleAction battle) {
-            return battleAction(state, battle, prepareBattleAction(state, battle, true));
+            RulesetResolution<ApState, ApEvent> acted = battleAction(state, battle, prepareBattleAction(state, battle, true));
+            return continueBattle(acted, true);
         }
         if (state != null && state.hpCurrent() > 0 && action instanceof ExchangeWithNpc exchange) {
             return ApNpcExchange.resolve(state, exchange);
@@ -410,8 +406,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                     "获得「" + item.name() + "」。", "player", acquire.category()));
         }
         if (action instanceof StartBattle start) return startBattle(state, start, content);
-        if (action instanceof AdvanceBattleTurn) return playEnemyTurns(advanceBattle(state));
-        if (action instanceof SettleBattle settle) return settleBattle(state, settle.result());
         throw new IllegalArgumentException("Unsupported AP action");
     }
 
@@ -492,9 +486,9 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         List<ApBattle.Combatant> combatants = List.of(playerCombatant(state), monster).stream()
                 .sorted(Comparator.comparingInt(ApBattle.Combatant::speed).reversed().thenComparing(ApBattle.Combatant::id)).toList();
         List<String> order = combatants.stream().map(ApBattle.Combatant::id).toList();
-        ApBattle.Snapshot battle = new ApBattle.Snapshot(1, 0, order, combatants, List.of(), true, ApBattle.Result.ACTIVE, start.encounterName(), false);
-        return playEnemyTurns(result(state.withSystems(state.systems().withBattle(battle)),
-                new ApEvent("battle_started", 1, "遭遇了「" + monster.name() + "」。", "player", monster.id())));
+        ApBattle.Snapshot battle = new ApBattle.Snapshot(1, 0, order, combatants, List.of(), true, ApBattle.Result.ACTIVE, start.encounterName());
+        return continueBattle(result(state.withSystems(state.systems().withBattle(battle)),
+                new ApEvent("battle_started", 1, "遭遇了「" + monster.name() + "」。", "player", monster.id())), false);
     }
 
     public Item createItem(ApContent content, String name, String category, String tier,
@@ -549,7 +543,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         int cost = prepared.apCost();
         int spCost = ability == null ? 0 : ability.spCost();
         int guardBefore = actor.guard();
-        int powerUsed = actor.power();
+        int powerUsed = action.action() == ApBattle.ActionKind.NARRATIVE ? 0 : actor.power();
         int damage = 0;
         int hpRestored = 0;
         int spRestored = 0;
@@ -590,8 +584,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 state = state.withInventory(consumeItem(state.inventory(), used));
             }
             values = replace(values, actor);
-        } else if (action.action() == ApBattle.ActionKind.WAIT) {
-            actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), 0, actor.guard() + Math.min(4, actor.currentAp()), actor.exposedRounds(), false, false, actor.statuses(), actor.usedAbilities()); values = replace(values, actor);
         } else if (ability != null) {
             AbilityMechanic mechanic = ability.mechanic();
             Set<String> usedAbilities = new HashSet<>(actor.usedAbilities());
@@ -653,17 +645,20 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         List<ApBattle.BattleEvent> log = new ArrayList<>(battle.log());
         log.add(event);
         ApBattle.Result result = battleResult(values);
-        ApBattle.Snapshot nextBattle = battle.with(battle.round(), battle.turnIndex(), values, log, result == ApBattle.Result.ACTIVE, result, false);
+        ApBattle.Snapshot nextBattle = battle.with(battle.round(), battle.turnIndex(), values, log, result == ApBattle.Result.ACTIVE, result);
         ApState next = state.withVitality(playerHp(values, state.hpCurrent()), playerSp(values, state.spCurrent()))
                 .withSystems(state.systems().withBattle(nextBattle));
         int guard = actor.guard() - guardBefore;
         String actionName = switch (action.action()) {
             case ATTACK -> "普通攻击";
             case DEFEND -> "防御";
+            case NARRATIVE -> "叙事行动";
             case SKILL, SPELL, ITEM -> effect;
             default -> action.action().name().toLowerCase(Locale.ROOT);
         };
-        String description = actor.name() + "使用「" + actionName + "」，消耗 " + cost + " 点行动力、" + spCost + " 点法力。";
+        String description = action.action() == ApBattle.ActionKind.NARRATIVE
+                ? actor.name() + "用本回合完成了一次叙事行动，无直接数值效果。"
+                : actor.name() + "使用「" + actionName + "」，消耗 " + cost + " 点行动力、" + spCost + " 点法力。";
         if (target != null && !outcome.isBlank()) description += "对「" + target.name() + "」造成 " + damage + " 点伤害。";
         if (hpRestored > 0) description += "恢复 " + hpRestored + " 点生命。";
         if (spRestored > 0) description += "恢复 " + spRestored + " 点法力。";
@@ -674,12 +669,18 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         return result(next, new ApEvent("battle_action", amount, description, actor.id(), targetId));
     }
 
-    /** 让当前敌方用模板威力执行一次普通攻击，直到轮到玩家或战斗结束。
-     * @param initial 进入新回合或刚开战后的权威状态与确认事件
+    /** 自动轮转到玩家下一次行动，或在当前结算内发放胜利奖励。
+     * @param initial 开战或单次玩家行动后的状态和确认事件
+     * @param playerActed 是否已消耗当前玩家回合的行动机会
      */
-    private RulesetResolution<ApState, ApEvent> playEnemyTurns(RulesetResolution<ApState, ApEvent> initial) {
+    private RulesetResolution<ApState, ApEvent> continueBattle(RulesetResolution<ApState, ApEvent> initial, boolean playerActed) {
         ApState state = initial.nextState();
         List<ApEvent> events = new ArrayList<>(initial.events());
+        if (playerActed && state.battle().active()) {
+            RulesetResolution<ApState, ApEvent> turn = advanceBattle(state);
+            state = turn.nextState();
+            events.addAll(turn.events());
+        }
         while (state.battle().active() && !state.battle().currentActor().player()) {
             if (state.battle().currentActor().currentAp() >= BASIC_ATTACK_COST) {
                 BattleAction attack = new BattleAction(ApBattle.ActionKind.ATTACK, "player", "", "");
@@ -692,6 +693,11 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 state = turn.nextState();
                 events.addAll(turn.events());
             }
+        }
+        if (!state.battle().active()) {
+            RulesetResolution<ApState, ApEvent> settled = settleBattle(state);
+            state = settled.nextState();
+            events.addAll(settled.events());
         }
         return new RulesetResolution<>(state, events);
     }
@@ -722,7 +728,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 break;
             }
         }
-        ApBattle.Snapshot snapshot = battle.with(round, next, refreshed, battle.log(), active, outcome, false);
+        ApBattle.Snapshot snapshot = battle.with(round, next, refreshed, battle.log(), active, outcome);
         ApState updated = state.withVitality(playerHp(refreshed, state.hpCurrent()), playerSp(refreshed, state.spCurrent()))
                 .withSystems(state.systems().withBattle(snapshot));
         if (!active) {
@@ -736,17 +742,13 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
 
     /** 确认战斗结束并结算一次战利奖励。
      * @param state 当前 AP 状态
-     * @param outcome 引擎已确认的战斗结果
      */
-    private RulesetResolution<ApState, ApEvent> settleBattle(ApState state, ApBattle.Result outcome) {
+    private RulesetResolution<ApState, ApEvent> settleBattle(ApState state) {
         ApBattle.Snapshot battle = state.battle();
-        ApBattle.Snapshot settled = battle.with(battle.round(), battle.turnIndex(), battle.combatants(), battle.log(),
-                false, outcome, true);
-        ApState next = state.withSystems(state.systems().withBattle(settled));
-        if (outcome == ApBattle.Result.VICTORY) {
+        if (battle.result() == ApBattle.Result.VICTORY) {
             long xp = battle.combatants().stream().filter(c -> !c.player()).mapToLong(ApBattle.Combatant::experienceReward).sum();
             long copper = battle.combatants().stream().filter(c -> !c.player()).mapToLong(ApBattle.Combatant::copperReward).sum();
-            next = applyExperience(next.withResources(next.resources().add(copper, 0, 0)), xp);
+            ApState next = applyExperience(state.withResources(state.resources().add(copper, 0, 0)), xp);
             List<Item> inventory = new ArrayList<>(next.inventory());
             for (String loot : battle.combatants().stream().filter(c -> !c.player()).flatMap(c -> c.lootItems().stream()).toList()) {
                 inventory.add(new Item(loot, "loot", "", 1));
@@ -755,7 +757,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             return result(next, new ApEvent("battle_settled", xp, "战斗获胜，获得 " + xp + " 点经验和 " + copper + " 枚铜币。",
                     "player", ""));
         }
-        return result(next, new ApEvent("battle_settled", 0, "战斗已结束。", "player", ""));
+        return result(state, new ApEvent("battle_settled", 0, "战斗已结束，未获得胜利奖励。", "player", ""));
     }
 
     private ApBattle.Result battleResult(List<ApBattle.Combatant> combatants) {
@@ -922,7 +924,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                           String effectHint, String description, AbilityMechanic mechanic, String templateId) {}
 
     /** AP 入口从结构化意图解析出的类型化动作。 */
-    public sealed interface ApAction permits SupplyEvent, Rest, ConsumeRation, AdvanceDay, GrantExperience, LearnAbility, EquipItem, UseItem, OfferQuest, AcceptQuest, ProgressQuest, CompleteQuest, FailQuest, RegisterNpc, InteractNpc, ExchangeWithNpc, TickNpcs, RecordNpcLifeEvent, SetNpcStatus, AcquireItem, StartBattle, BattleAction, AdvanceBattleTurn, SettleBattle { String type(); }
+    public sealed interface ApAction permits SupplyEvent, Rest, ConsumeRation, AdvanceDay, GrantExperience, LearnAbility, EquipItem, UseItem, OfferQuest, AcceptQuest, ProgressQuest, CompleteQuest, FailQuest, RegisterNpc, InteractNpc, ExchangeWithNpc, TickNpcs, RecordNpcLifeEvent, SetNpcStatus, AcquireItem, StartBattle, BattleAction { String type(); }
     /** 表示一次由已登记事件发放的补给。
      * @param id 世界补给事件素材标识
      * @param name 用于叙事的事件名称
@@ -1021,8 +1023,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         public String type() { return "start_battle"; }
     }
     public record BattleAction(ApBattle.ActionKind action, String targetId, String abilityId, String itemName) implements ApAction { public String type() { return "battle_action"; } }
-    public record AdvanceBattleTurn() implements ApAction { public String type() { return "advance_battle_turn"; } }
-    public record SettleBattle(ApBattle.Result result) implements ApAction { public String type() { return "settle_battle"; } }
     /** 记录 AP 引擎确认的状态变化，供叙事和接口返回。
      * @param type AP 事件类型
      * @param amount 实际变化量，单位由事件类型决定

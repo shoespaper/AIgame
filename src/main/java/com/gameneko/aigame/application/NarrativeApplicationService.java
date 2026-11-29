@@ -79,9 +79,6 @@ public final class NarrativeApplicationService {
         NarrativeResponse response = narrationService.narrate(
                 new NarrativeRequest(gameId, expectedRevision, playerInput, locale, snapshot(instance), history),
                 supportedActions(instance));
-        if (response.action() == null && response.updates().isEmpty()) {
-            return turn(instance, response.narration(), response.options(), List.of());
-        }
         GameActionService.AppliedAction applied = gameActionService.applyNarrativeTurn(
                 instance.gameId(), instance.revision(), response.action(), response.updates());
         return toTurn(applied, response, playerInput, locale, history);
@@ -109,13 +106,10 @@ public final class NarrativeApplicationService {
         List<SupportedAction> actions = supportedActions(instance);
         String correction = null;
         for (int attempt = 1; attempt <= MAX_MODEL_ATTEMPTS; attempt++) {
-            NarrativeResponse response;
+            NarrativeResponse response = null;
             GameActionService.AppliedAction applied;
             try {
                 response = narrationService.proposeOnce(request, actions, correction);
-                if (response.action() == null && response.updates().isEmpty()) {
-                    return Optional.of(turn(load(gameId, revision), response.narration(), response.options(), List.of()));
-                }
                 applied = gameActionService.applyNarrativeTurn(gameId, revision, response.action(), response.updates(), turnId);
             } catch (NarrativeProviderException failure) {
                 RetryReason reason = retryReason(failure);
@@ -128,7 +122,9 @@ public final class NarrativeApplicationService {
                 if (failure.code() != GameRequestException.Code.ENGINE_ACTION_REJECTED
                         && failure.code() != GameRequestException.Code.ENGINE_REQUIRED) throw failure;
                 onFailure.accept(new AttemptFailure(attempt, "动作未通过引擎校验"));
-                correction = "上一份回复的引擎动作被拒绝。核对可用动作、参数约束和权威快照中已登记的目标标识；如无法执行，请描写可行的下一步。";
+                correction = response != null && response.action() == null
+                        ? "当前引擎要求本轮提交一个有效动作。按权威快照和玩家意图选择可用动作，不能返回空 action。"
+                        : "上一份回复的引擎动作被拒绝。核对可用动作、参数约束和权威快照中已登记的目标标识；如无法执行，请描写可行的下一步。";
                 continue;
             } catch (WorldActionRejected failure) {
                 onFailure.accept(new AttemptFailure(attempt, "世界变更未通过校验"));

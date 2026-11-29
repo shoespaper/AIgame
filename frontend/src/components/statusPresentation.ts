@@ -181,6 +181,13 @@ export function parseInventory(state: JsonMap | null): ItemView[] {
   return parseItems(state?.inventory)
 }
 
+/** 读取 AP 当前是否仍在战斗中。
+ * @param state 服务端返回的 AP 规则状态，可为空
+ */
+export function isApBattleActive(state: JsonMap | null): boolean {
+  return asMap(asMap(state?.systems)?.battle)?.active === true
+}
+
 /** 将玩家或 NPC 库存转换为界面物品列表。
  * @param value 规则状态中的库存数组，可为空
  */

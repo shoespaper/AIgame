@@ -50,7 +50,7 @@ public final class GameActionService {
      * @return 包含确认事件的新实例
      */
     public AppliedAction applyIntent(String gameId, long expectedRevision, ActionIntent intent) {
-        return applyTurn(gameId, expectedRevision, intent, Map.of(), null, false);
+        return applyTurn(gameId, expectedRevision, intent, Map.of(), null, ActionSource.DIRECT_REQUEST);
     }
 
     /** 将可空动作与世界声明合并为一次结算，统一推进版本并仅保存一次。
@@ -74,7 +74,7 @@ public final class GameActionService {
      */
     AppliedAction applyNarrativeTurn(String gameId, long expectedRevision, ActionIntent intent,
                                     Map<String, InitializationValue> updates, UUID turnId) {
-        return applyTurn(gameId, expectedRevision, intent, updates, turnId, true);
+        return applyTurn(gameId, expectedRevision, intent, updates, turnId, ActionSource.NARRATIVE_PROPOSAL);
     }
 
     /** 保存一次由服务器选项绑定的玩家动作及可选的回执。
@@ -84,7 +84,7 @@ public final class GameActionService {
      * @param turnId 可为空的叙事回合标识
      */
     AppliedAction applyChoice(String gameId, long expectedRevision, ActionIntent intent, UUID turnId) {
-        return applyTurn(gameId, expectedRevision, intent, Map.of(), turnId, false);
+        return applyTurn(gameId, expectedRevision, intent, Map.of(), turnId, ActionSource.PLAYER_CHOICE);
     }
 
     /** 按服务器确认的来源结算并在同一次提交中保存状态和回执。
@@ -93,16 +93,16 @@ public final class GameActionService {
      * @param intent 可为空的引擎意图
      * @param updates 本轮世界字段声明
      * @param turnId 可为空的叙事回合标识
-     * @param narrativeProposal 动作是否来自 GM 的叙事提案
+     * @param source 服务端确认的动作来源
      */
     private AppliedAction applyTurn(String gameId, long expectedRevision, ActionIntent intent,
-                                    Map<String, InitializationValue> updates, UUID turnId, boolean narrativeProposal) {
+                                    Map<String, InitializationValue> updates, UUID turnId, ActionSource source) {
         synchronized (repository) {
             GameInstance<?> loaded = repository.load(gameId)
                     .orElseThrow(() -> new GameRequestException(GameRequestException.Code.SAVE_NOT_FOUND, "Save not found: " + gameId));
             String actionType = intent == null ? null : intent.type();
             GameRequestException.checkRevision(loaded, expectedRevision, actionType);
-            AppliedAction result = resolveTurn(loaded, intent, updates, narrativeProposal);
+            AppliedAction result = resolveTurn(loaded, intent, updates, source);
             if (result.instance().revision() != loaded.revision()) {
                 if (turnId == null) repository.save(result.instance());
                 else repository.saveWithNarrationReceipt(result.instance(), new NarrationReceipt(
@@ -118,19 +118,20 @@ public final class GameActionService {
      * @param updates 模型声明的世界字段
      */
     AppliedAction resolveNarrativeTurn(GameInstance<?> loaded, ActionIntent intent, Map<String, InitializationValue> updates) {
-        return resolveTurn(loaded, intent, updates, true);
+        return resolveTurn(loaded, intent, updates, ActionSource.NARRATIVE_PROPOSAL);
     }
 
     /** 在权威实例上核对动作来源并计算引擎与世界状态。
      * @param loaded 结算前的游戏实例
      * @param intent 可空的引擎动作
      * @param updates 本轮世界字段声明
-     * @param narrativeProposal 动作是否来自 GM 的叙事提案
+     * @param source 服务端确认的动作来源
      */
     private AppliedAction resolveTurn(GameInstance<?> loaded, ActionIntent intent,
-                                      Map<String, InitializationValue> updates, boolean narrativeProposal) {
+                                      Map<String, InitializationValue> updates, ActionSource source) {
         Map<String, InitializationValue> accepted = WorldUpdatePolicy.accepted(updates);
         if (intent == null) {
+            requireNoPendingConfirmation(loaded);
             if (accepted.isEmpty()) return new AppliedAction(loaded, List.of(), List.of());
             long revision = loaded.revision() + 1;
             WorldState world = loaded.worldState().applyWorldUpdates(accepted).withRevision(revision);
@@ -143,11 +144,8 @@ public final class GameActionService {
         }
         WorldDefinition definition = contentCatalog.world(loaded.worldId());
         GameEngineRuntime<?, ?> runtime = runtimeFor(loaded, definition);
-        if (!narrativeProposal && runtime.requiresNarrativeProposal(intent)) {
-            throw GameRequestException.action(GameRequestException.Code.ENGINE_ACTION_REJECTED,
-                    "此动作须由 GM 的叙事提案发起", loaded, intent.type(), loaded.revision());
-        }
-        EngineResolution<?> resolution = resolveRuntime(runtime, loaded, intent);
+        if (source != ActionSource.PLAYER_CHOICE) requireNoPendingConfirmation(loaded, choices(runtime, loaded.rulesetState()));
+        EngineResolution<?> resolution = resolveRuntime(runtime, loaded, intent, source);
         long nextRevision = loaded.revision() + 1;
         WorldState world = loaded.worldState();
         WorldState nextWorld = resolution.advancesDay()
@@ -186,22 +184,50 @@ public final class GameActionService {
     /** 从当前权威实例读取选中引擎给出的可选动作。
      * @param instance 当前游戏实例
      */
-    @SuppressWarnings({"rawtypes", "unchecked"})
     public List<EngineActionChoice> actionChoices(GameInstance<?> instance) {
         if (instance.rulesetId() == null) return List.of();
-        GameEngineRuntime runtime = runtimeFor(instance, contentCatalog.world(instance.worldId()));
-        return runtime.actionChoices(instance.rulesetState());
+        GameEngineRuntime<?, ?> runtime = runtimeFor(instance, contentCatalog.world(instance.worldId()));
+        return choices(runtime, instance.rulesetState());
+    }
+
+    /** 从运行时读取同一份引擎状态下的玩家动作。
+     * @param runtime 当前对局选中的引擎
+     * @param state 此引擎拥有的权威状态
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static List<EngineActionChoice> choices(GameEngineRuntime runtime, GameState state) {
+        return runtime.actionChoices(state);
+    }
+
+    /** 有待确认选项时拒绝绕过选项继续推进游戏。
+     * @param instance 当前权威游戏实例
+     */
+    void requireNoPendingConfirmation(GameInstance<?> instance) {
+        requireNoPendingConfirmation(instance, actionChoices(instance));
+    }
+
+    /** 拒绝通过自由输入或直接请求绕过当前确认选项。
+     * @param instance 当前权威游戏实例
+     * @param choices 该实例当前可执行的引擎选项
+     */
+    private static void requireNoPendingConfirmation(GameInstance<?> instance, List<EngineActionChoice> choices) {
+        if (choices.stream().anyMatch(choice -> choice.confirmation() != null)) {
+            throw GameRequestException.action(GameRequestException.Code.PENDING_CONFIRMATION,
+                    "请先确认或取消当前方案。", instance, null, instance.revision());
+        }
     }
 
     /** 委托所选引擎校验与结算，并为被拒绝的意图附加存档上下文。
      * @param runtime 选中引擎的运行时
      * @param instance 当前权威游戏实例
      * @param intent 交由选中引擎解释的结构化动作
+     * @param source 服务端确认的动作来源
      */
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static EngineResolution<?> resolveRuntime(GameEngineRuntime runtime, GameInstance<?> instance,
-                                                       ActionIntent intent) {
+                                                       ActionIntent intent, ActionSource source) {
         try {
+            runtime.validateActionSource(intent, source);
             return runtime.resolve(instance.rulesetState(), intent, instance.worldState());
         } catch (IllegalArgumentException exception) {
             throw GameRequestException.action(GameRequestException.Code.ENGINE_ACTION_REJECTED, exception.getMessage(),
@@ -293,6 +319,7 @@ public final class GameActionService {
         synchronized (repository) {
             GameInstance<?> loaded = repository.load(gameId).orElseThrow(() -> new GameRequestException(GameRequestException.Code.SAVE_NOT_FOUND, "Save not found: " + gameId));
             GameRequestException.checkRevision(loaded, expectedRevision, null);
+            requireNoPendingConfirmation(loaded);
             WorldState changed = update.apply(loaded.worldState()).withRevision(loaded.revision() + 1);
             GameInstance<?> next = loaded.withProgress(changed, loaded.rulesetState());
             repository.save(next);

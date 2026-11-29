@@ -110,10 +110,10 @@ final class ApNpcExchange {
         return next;
     }
 
-    /** 格式化一侧已经结算的资产。
-     * @param side 已完成交付或接收的一侧
+    /** 格式化方案或结算回执中的一侧资产。
+     * @param side 代表交付或接收的一侧
      */
-    private static String describe(ExchangeSide side) {
+    static String describe(ExchangeSide side) {
         if (side.copper() > 0) return side.copper() + " 枚铜币";
         if (side.quantity() > 0) return side.quantity() + " 件「" + side.itemName() + "」";
         return "无";

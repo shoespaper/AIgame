@@ -75,6 +75,7 @@ public final class NarrativeApplicationService {
     public NarratedTurn narrate(String gameId, long expectedRevision, String playerInput, String locale,
                                 List<NarrativeRequest.ConversationMessage> history) {
         GameInstance<?> instance = load(gameId, expectedRevision);
+        gameActionService.requireNoPendingConfirmation(instance);
         NarrativeResponse response = narrationService.narrate(
                 new NarrativeRequest(gameId, expectedRevision, playerInput, locale, snapshot(instance), history),
                 supportedActions(instance));
@@ -103,6 +104,7 @@ public final class NarrativeApplicationService {
         Optional<NarratedTurn> recovered = recoverTurn(gameId, turnId);
         if (recovered.isPresent()) return recovered;
         GameInstance<?> instance = load(gameId, revision);
+        gameActionService.requireNoPendingConfirmation(instance);
         NarrativeRequest request = new NarrativeRequest(gameId, revision, input, locale, snapshot(instance), history);
         List<SupportedAction> actions = supportedActions(instance);
         String correction = null;

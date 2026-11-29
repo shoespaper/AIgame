@@ -44,12 +44,11 @@ public interface GameEngineRuntime<S extends GameState, P> {
         return List.of();
     }
 
-    /** 判断动作是否只能由 GM 的叙事提案发起。
+    /** 验证当前入口能否提交该动作，拒绝时抛出 IllegalArgumentException。
      * @param intent 待校验的结构化动作意图
+     * @param source 服务端确认的动作来源
      */
-    default boolean requiresNarrativeProposal(ActionIntent intent) {
-        return false;
-    }
+    default void validateActionSource(ActionIntent intent, ActionSource source) {}
 
     /** 校验并结算动作，动作被拒绝时抛出 IllegalArgumentException。
      * @param state 当前引擎状态

@@ -47,12 +47,14 @@ public record GameInstanceResponse(
         return new GameInstanceResponse(instance.gameId(), instance.worldId(), instance.contentVersion(),
                 instance.rulesetId(), instance.rulesetVersion(), instance.lifecycle(), instance.revision(),
                 WorldInitializationResponse.from(instance.worldState()), instance.character(), instance.rulesetState(),
-                List.copyOf(events), choices.stream().map(choice -> new ActionChoice(choice.id(), choice.label())).toList());
+                List.copyOf(events), choices.stream().map(choice -> new ActionChoice(
+                        choice.id(), choice.label(), choice.confirmation())).toList());
     }
 
     /** 公开可执行选项的标识和展示文字，动作意图由服务器保管。
      * @param id 当前对局内的行动标识
      * @param label 展示给玩家的文字
+     * @param confirmation 可空的引擎确认卡详情
      */
-    public record ActionChoice(String id, String label) {}
+    public record ActionChoice(String id, String label, EngineActionChoice.Confirmation confirmation) {}
 }

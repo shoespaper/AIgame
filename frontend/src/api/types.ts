@@ -50,7 +50,9 @@ export type NarrationStreamEvent =
   | { type: 'committed' | 'complete'; result: NarrativeResponse }
   | { type: 'failed'; code: string; message: string }
 /** 由服务端当前权威状态生成的可执行按钮。 */
-export interface EngineActionChoice { id: string; label: string }
+export interface EngineActionChoice { id: string; label: string; confirmation?: EngineConfirmation | null }
+/** 由引擎提供的确认内容和对应取消选项。 */
+export interface EngineConfirmation { title: string; details: { label: string; value: string }[]; cancelChoiceId: string }
 /** 世界期限事件及其已确认的结果。 */
 export interface TimedWorldEvent { id: string; kind: string; description: string; answer: string; consequence: string; registeredDay: number; deadlineDay: number; daysRemaining: number; status: 'ACTIVE' | 'RESOLVED' | 'EXPIRED'; materialId: string; outcome: string; resolvedDay: number }
 /** 已发生的世界事件事实。 */

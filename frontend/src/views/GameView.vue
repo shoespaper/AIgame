@@ -16,6 +16,13 @@ const answer = ref(''); const error = ref('')
 const answerField = ref<HTMLInputElement | null>(null)
 const currentWorld = computed(() => store.game?.world)
 const otherChoices = computed(() => (store.game?.actionChoices ?? []).filter(choice => !choice.id.startsWith('accept_quest:')))
+const pendingConfirmation = computed(() => store.pendingConfirmation?.confirmation)
+const cancelChoice = computed(() => store.game?.actionChoices.find(choice => choice.id === pendingConfirmation.value?.cancelChoiceId))
+const confirmationHeading = ref<HTMLElement | null>(null)
+
+/** 在确认卡出现时将键盘焦点移到标题，以便先阅读交付明细。 */
+function focusConfirmation() { confirmationHeading.value?.focus() }
+watch(pendingConfirmation, focusConfirmation, { flush: 'post' })
 
 /** 将候选行动填入输入框，供玩家编辑和发送。 */
 /** @param label 候选行动的文本 */
@@ -32,7 +39,7 @@ async function execute(choice: EngineActionChoice) {
 async function send() {
   const text = answer.value
   const id = gameId.value
-  if (!text.trim() || store.acting || store.pendingTurn) return
+  if (!text.trim() || store.acting || store.pendingTurn || pendingConfirmation.value) return
   answer.value = ''
   try {
     if (await store.speak(text)) return
@@ -108,13 +115,29 @@ watch(gameId, async (id, _, onCleanup) => {
           </div>
           <p v-if="!store.conversation.length && !store.acting" class="empty-timeline">还没有对话。</p>
         </div>
-        <div v-if="store.narration || otherChoices.length" class="current-options">
+        <div v-if="!pendingConfirmation && (store.narration || otherChoices.length)" class="current-options">
           <NarrativeTurn :turn="store.narration && { ...store.narration, narration: '' }"
             :action-choices="otherChoices" :acting="store.acting || !!store.pendingTurn" @choose="choose" @execute="execute" />
         </div>
         <NarrationRetryNotice :hint="store.retryHint" :message="store.turnError"
           :can-resume="!!store.pendingTurn && !store.acting" @resume="resumeTurn" />
-        <div class="free-input">
+        <section v-if="pendingConfirmation && store.pendingConfirmation" class="engine-confirmation" aria-labelledby="engine-confirmation-title">
+          <h3 id="engine-confirmation-title" ref="confirmationHeading" tabindex="-1">{{ pendingConfirmation.title }}</h3>
+          <dl>
+            <div v-for="(detail, index) in pendingConfirmation.details" :key="index">
+              <dt>{{ detail.label }}</dt>
+              <dd>{{ detail.value }}</dd>
+            </div>
+          </dl>
+          <p>请先确认或取消，再继续对话。</p>
+          <div class="confirmation-actions">
+            <button class="primary-button" type="button" :disabled="store.acting || !!store.pendingTurn"
+              @click="execute(store.pendingConfirmation)">{{ store.pendingConfirmation.label }}</button>
+            <button v-if="cancelChoice" class="secondary-button" type="button" :disabled="store.acting || !!store.pendingTurn"
+              @click="execute(cancelChoice)">{{ cancelChoice.label }}</button>
+          </div>
+        </section>
+        <div v-else class="free-input">
           <input ref="answerField" v-model="answer" placeholder="告诉 GM 你要做什么" :disabled="!!store.pendingTurn" @keyup.enter="send" />
           <button class="primary-button" type="button" :disabled="store.acting || !!store.pendingTurn || !answer.trim()" @click="send">发送</button>
           <button class="secondary-button" type="button" :disabled="store.saving" @click="store.save">保存游戏</button>
@@ -125,3 +148,13 @@ watch(gameId, async (id, _, onCleanup) => {
   </section>
   <p v-else class="loading-state" role="status">正在加载存档…</p>
 </template>
+
+<style scoped>
+.engine-confirmation { margin: 0; padding: 16px 20px; border-top: 1px solid var(--accent); background: var(--surface); }
+.engine-confirmation h3 { margin: 0 0 10px; font-size: 15px; color: var(--accent-strong); }
+.engine-confirmation dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.engine-confirmation dl > div { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-soft); }
+.engine-confirmation dt, .engine-confirmation p { color: var(--muted); font-size: 13px; }
+.engine-confirmation dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.engine-confirmation .confirmation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

@@ -2,11 +2,16 @@ package com.gameneko.aigame;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.content.ClasspathContentCatalog;
+import com.gameneko.aigame.engine.ActionIntent;
+import com.gameneko.aigame.engine.EngineActionChoice;
+import com.gameneko.aigame.engine.EngineResolution;
+import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.engine.PriceModifier;
 import com.gameneko.aigame.engine.TimedEvent;
 import com.gameneko.aigame.engine.WorldState;
 import com.gameneko.aigame.rulesets.ap.ApBattle;
 import com.gameneko.aigame.rulesets.ap.ApContent;
+import com.gameneko.aigame.rulesets.ap.ApGameEngineRuntime;
 import com.gameneko.aigame.rulesets.ap.ApItemEffect;
 import com.gameneko.aigame.rulesets.ap.ApNpc;
 import com.gameneko.aigame.rulesets.ap.ApQuest;
@@ -20,6 +25,7 @@ import java.util.random.RandomGenerator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AdvancedApFeatureTests {
     private final ClasspathContentCatalog catalog = new ClasspathContentCatalog(new ObjectMapper(), new DefaultResourceLoader());
@@ -70,6 +76,32 @@ class AdvancedApFeatureTests {
         for (int i = 0; i < 30; i++) state = runtime.resolve(state, new ApRulesetRuntime.InteractNpc("n1", "trade", ApNpc.InteractionResult.POSITIVE, i, 1), 0, ApTemplateFixture.confirmed(catalog)).nextState();
         assertEquals(100, state.systems().npcs().getFirst().relationship());
         assertEquals(30, state.systems().npcs().getFirst().interactions().size());
+    }
+
+    /** 验证确认按最新的双方资产重新校验，库存变化时原报价失效且双方资产不变。 */
+    @Test
+    void exchangeConfirmationRechecksAssetsAndClearsInvalidProposal() {
+        ApContent content = ApTemplateFixture.confirmed(catalog);
+        ApRulesetRuntime.ApState state = runtime.initialize(
+                new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), content);
+        ApRulesetRuntime.Item tonic = new ApRulesetRuntime.Item("山草药剂", "consumable", "", 1);
+        state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("horn", "霍恩", "merchant", "town", 1,
+                List.of(tonic), 5), 0, content).nextState();
+        ApGameEngineRuntime engine = new ApGameEngineRuntime();
+        ActionIntent proposal = new ActionIntent("exchange_with_npc", "", List.of(
+                new ActionIntent.Argument("npcId", new InitializationValue.Text("horn")),
+                new ActionIntent.Argument("giveCopper", new InitializationValue.IntegerNumber(2)),
+                new ActionIntent.Argument("receiveItem", new InitializationValue.Text("山草药剂"))));
+        ApRulesetRuntime.ApState pending = engine.resolve(state, proposal).nextState();
+        EngineActionChoice confirmation = engine.actionChoices(pending).getFirst();
+        ApNpc soldOut = pending.npcs().getFirst().withAssets(List.of(), 5);
+        ApRulesetRuntime.ApState changed = pending.withSystems(pending.systems().replaceNpc(soldOut));
+        EngineResolution<ApRulesetRuntime.ApState> result = engine.resolve(changed, confirmation.intent());
+        assertEquals("npc_exchange_expired", result.events().getFirst().type());
+        assertEquals(changed.resources(), result.nextState().resources());
+        assertEquals(changed.inventory(), result.nextState().inventory());
+        assertEquals(changed.npcs(), result.nextState().npcs());
+        assertTrue(engine.actionChoices(result.nextState()).isEmpty());
     }
 
     /** 验证按指定怪物素材开战后使用先攻顺序和整数减伤。 */

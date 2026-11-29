@@ -6,6 +6,8 @@ import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ExchangeWithNpc;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.Item;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.RegisterNpc;
 import com.gameneko.aigame.engine.ActionIntent;
+import com.gameneko.aigame.engine.ActionSource;
+import com.gameneko.aigame.engine.ActionValidation;
 import com.gameneko.aigame.engine.CharacterProfile;
 import com.gameneko.aigame.engine.ConfirmedEvent;
 import com.gameneko.aigame.engine.EngineActionChoice;
@@ -28,11 +30,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SplittableRandom;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** 为 AP 规则提供引擎中立接口所需的初始化、动作校验与状态投影适配。 */
 public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRuntime.ApState, ApRulesetRuntime.ApProjection> {
     private static final int MAX_QUEST_OFFERS = 4;
+    private static final String EXCHANGE = "exchange_with_npc";
+    private static final String CONFIRM_EXCHANGE = "confirm_npc_exchange";
+    private static final String CANCEL_EXCHANGE = "cancel_npc_exchange";
     private static final List<SupportedAction.Parameter> QUEST_OFFER_PARAMETERS = List.of(
             new SupportedAction.Parameter("questId", "text", "任务实例标识，同一委托沿用原标识", true),
             new SupportedAction.Parameter("questTemplateId", "text", "任务素材标识，有模板时省略则取任务实例标识", false),
@@ -175,8 +181,9 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         new SupportedAction.Parameter("stockQuantity", "integer", "初始库存物品件数，默认 1", false),
                         new SupportedAction.Parameter("stockCopper", "integer", "初始持有的铜币枚数，默认 0", false))),
                 new SupportedAction("talk_npc", "与已登记角色交谈。", List.of(new SupportedAction.Parameter("npcId", "text", "角色标识", true))),
-                new SupportedAction("exchange_with_npc", "交易或赠礼，每侧最多一种资产，允许一侧为空。询价或未获玩家授权时只叙事。"
-                        + "在 NPC 同意且玩家授权具体付出后提交；付款换情报只提交 giveCopper。结算确认后才描写资产交接。", NPC_EXCHANGE_PARAMETERS),
+                new SupportedAction(EXCHANGE, "在 NPC 同意具体条件时，登记一份待玩家确认的交易或赠礼方案。"
+                        + "每侧最多一种资产，允许一侧为空；付款换情报只提交 giveCopper。单纯询价或协商只叙述。"
+                        + "登记时双方资产不变，提示玩家查看确认卡；收到成交事件后才描写交接或交付付费情报。", NPC_EXCHANGE_PARAMETERS),
                 new SupportedAction("supply_event", "处理已发生的补给事件。", List.of(new SupportedAction.Parameter("eventId", "text", "世界事件素材标识", true))),
                 new SupportedAction("create_skill", "创作并学习技能或法术。可用模板：" + String.join("、", skillRules), List.of(
                         new SupportedAction.Parameter("abilityId", "text", "新能力的实例标识，施放时使用此标识", true),
@@ -214,12 +221,19 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         + "已经登记的委托直接沿用，无需再次提交。", BATCH_QUEST_OFFER_PARAMETERS));
     }
 
-    /** 将对话验收动作限定为 GM 提案。
+    /** 约束委托验收与交换方案的来源，并保护交换确认入口。
      * @param intent 待校验的动作意图
+     * @param source 由服务端确定的提交来源
      */
     @Override
-    public boolean requiresNarrativeProposal(ActionIntent intent) {
-        return "complete_quest".equalsIgnoreCase(intent.type());
+    public void validateActionSource(ActionIntent intent, ActionSource source) {
+        String type = intent.type().toLowerCase(Locale.ROOT);
+        if ((EXCHANGE.equals(type) || "complete_quest".equals(type)) && source != ActionSource.NARRATIVE_PROPOSAL) {
+            throw new IllegalArgumentException("此动作须由 GM 的叙事提案发起");
+        }
+        if ((CONFIRM_EXCHANGE.equals(type) || CANCEL_EXCHANGE.equals(type)) && source != ActionSource.PLAYER_CHOICE) {
+            throw new IllegalArgumentException("须由玩家通过当前确认卡处理交易");
+        }
     }
 
     /** 为每一项批量发布的委托生成带序号的结构化参数。 */
@@ -234,11 +248,22 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         return List.copyOf(parameters);
     }
 
-    /** 生成当前可接委托的直接接取按钮。
+    /** 优先返回待处理交易的两个选项，否则返回当前可接委托。
      * @param state 当前权威 AP 状态
      */
     @Override
     public List<EngineActionChoice> actionChoices(ApRulesetRuntime.ApState state) {
+        ApPendingExchange pending = state.systems().pendingExchange();
+        if (pending != null) {
+            String cancelId = CANCEL_EXCHANGE + ":" + pending.id();
+            EngineActionChoice.Confirmation confirmation = new EngineActionChoice.Confirmation(
+                    "与" + pending.npcName() + "交易", List.of(
+                    new EngineActionChoice.Detail("你付出", ApNpcExchange.describe(pending.exchange().give())),
+                    new EngineActionChoice.Detail("你获得", ApNpcExchange.describe(pending.exchange().receive()))), cancelId);
+            return List.of(new EngineActionChoice(CONFIRM_EXCHANGE + ":" + pending.id(), "确认交易",
+                            new ActionIntent(CONFIRM_EXCHANGE, pending.id(), List.of()), confirmation),
+                    new EngineActionChoice(cancelId, "取消交易", new ActionIntent(CANCEL_EXCHANGE, pending.id(), List.of())));
+        }
         return state.systems().questLog().stream()
                 .filter(quest -> quest.status() == ApQuest.Status.AVAILABLE)
                 .map(quest -> new EngineActionChoice("accept_quest:" + quest.questId(), "接取「" + quest.title() + "」",
@@ -265,10 +290,17 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     public EngineResolution<ApRulesetRuntime.ApState> resolve(ApRulesetRuntime.ApState state, ActionIntent intent,
                                                             WorldState worldState) {
         if (state == null) throw new IllegalArgumentException("AP 角色状态缺失");
-        if (intent != null && "offer_quests".equalsIgnoreCase(intent.type())) {
+        if (intent == null) throw new IllegalArgumentException("Action intent is required");
+        String type = intent.type().toLowerCase(Locale.ROOT);
+        if (CONFIRM_EXCHANGE.equals(type) || CANCEL_EXCHANGE.equals(type)) {
+            return resolveExchangeChoice(state, intent, CONFIRM_EXCHANGE.equals(type));
+        }
+        if (state.systems().pendingExchange() != null) throw new IllegalArgumentException("请先确认或取消当前交易。");
+        if ("offer_quests".equals(type)) {
             return offerQuests(state, intent, worldState);
         }
         ApRulesetRuntime.ApAction action = toAction(intent, state, worldState);
+        if (action instanceof ExchangeWithNpc exchange) return proposeExchange(state, exchange);
         int recovery = action instanceof ApRulesetRuntime.AdvanceDay
                 ? ApRulesetRuntime.difficultyPresets().get(state.difficulty()).hpRecoveryBonus() : 0;
         RulesetResolution<ApRulesetRuntime.ApState, ApRulesetRuntime.ApEvent> result =
@@ -276,6 +308,54 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         List<ConfirmedEvent> events = result.events().stream().map(this::confirmed).toList();
         return new EngineResolution<>(result.nextState(), events,
                 action instanceof ApRulesetRuntime.AdvanceDay);
+    }
+
+    /** 检查提案双方的资产并登记确认卡。
+     * @param state 登记前的权威 AP 状态
+     * @param exchange NPC 已同意、等待玩家确认的双方交付内容
+     */
+    private EngineResolution<ApRulesetRuntime.ApState> proposeExchange(ApRulesetRuntime.ApState state, ExchangeWithNpc exchange) {
+        ActionValidation validation = runtime.validate(state, exchange, content);
+        if (!validation.accepted()) throw new IllegalArgumentException(validation.reason());
+        String npcName = state.npcs().stream().filter(npc -> npc.npcId().equals(exchange.npcId()))
+                .findFirst().orElseThrow().name();
+        ApPendingExchange pending = new ApPendingExchange(UUID.randomUUID().toString(), npcName, exchange);
+        return exchangeStatus(state.withSystems(state.systems().withPendingExchange(pending)), pending,
+                "npc_exchange_proposed", "「" + npcName + "」的交换方案已登记，等待玩家确认，双方资产尚未变化。"
+                        + "玩家付出" + ApNpcExchange.describe(exchange.give()) + "，获得" + ApNpcExchange.describe(exchange.receive()) + "。");
+    }
+
+    /** 使用确认卡上绑定的原始条件结算，或清除取消及失效的方案。
+     * @param state 玩家处理方案时的权威 AP 状态
+     * @param intent 服务端选项绑定的方案标识
+     * @param confirm 玩家是否选择确认，取消时为 false
+     */
+    private EngineResolution<ApRulesetRuntime.ApState> resolveExchangeChoice(ApRulesetRuntime.ApState state,
+                                                                              ActionIntent intent, boolean confirm) {
+        ApPendingExchange pending = state.systems().pendingExchange();
+        if (pending == null || !pending.id().equals(intent.target()) || !intent.arguments().isEmpty()) {
+            throw new IllegalArgumentException("此交易方案已不可用。");
+        }
+        ApRulesetRuntime.ApState cleared = state.withSystems(state.systems().withPendingExchange(null));
+        if (!confirm) return exchangeStatus(cleared, pending, "npc_exchange_cancelled", "玩家已取消交易，双方资产未变化。");
+        try {
+            RulesetResolution<ApRulesetRuntime.ApState, ApRulesetRuntime.ApEvent> result =
+                    runtime.resolve(cleared, pending.exchange(), 0, content);
+            return new EngineResolution<>(result.nextState(), result.events().stream().map(this::confirmed).toList());
+        } catch (IllegalArgumentException exception) {
+            return exchangeStatus(cleared, pending, "npc_exchange_expired", "交易方案失效：" + exception.getMessage());
+        }
+    }
+
+    /** 返回未发生产权变更的交换状态和确认事件。
+     * @param state 已更新方案状态的 AP 状态
+     * @param pending 当前事件关联的方案
+     * @param type 引擎记录的事件类型
+     * @param description 供回执和 GM 描写使用的事实
+     */
+    private EngineResolution<ApRulesetRuntime.ApState> exchangeStatus(ApRulesetRuntime.ApState state,
+            ApPendingExchange pending, String type, String description) {
+        return new EngineResolution<>(state, List.of(new ConfirmedEvent(id(), type, description, 0, "player", pending.exchange().npcId())));
     }
 
     /** 在同一次结算中发布多张委托，任意一张失败时不返回部分结果。
@@ -374,7 +454,6 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      * @param worldState 可空的世界状态，提供当前区域、地点和天数
      */
     private ApRulesetRuntime.ApAction toAction(ActionIntent intent, ApRulesetRuntime.ApState state, WorldState worldState) {
-        if (intent == null) throw new IllegalArgumentException("Action intent is required");
         Set<String> fields = new HashSet<>();
         for (ActionIntent.Argument argument : intent.arguments()) {
             if (!fields.add(argument.name())) throw new IllegalArgumentException("动作参数重复：" + argument.name());
@@ -397,7 +476,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case "register_npc" -> registerNpc(intent, location, day);
             case "talk_npc" -> new ApRulesetRuntime.InteractNpc(textArg(intent, "npcId", ""), "talk",
                     ApNpc.InteractionResult.NEUTRAL, day, day);
-            case "exchange_with_npc" -> exchangeWithNpc(intent, fields);
+            case EXCHANGE -> exchangeWithNpc(intent, fields);
             case "supply_event" -> supplyEvent(intent);
             case "create_skill" -> createdSkill(intent);
             case "defend" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.DEFEND, "", "", "");

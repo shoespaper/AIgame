@@ -63,7 +63,11 @@ export const useGameStore = defineStore('game', {
     retryQueue: [] as string[],
     retryTimer: null as number | null,
   }),
-  getters: { currentGameId: (state) => state.game?.gameId || localStorage.getItem(CURRENT_GAME_KEY) || '' },
+  getters: {
+    currentGameId: (state) => state.game?.gameId || localStorage.getItem(CURRENT_GAME_KEY) || '',
+    /** 当前引擎要求优先处理的确认选项。 */
+    pendingConfirmation: (state) => state.game?.actionChoices.find(choice => choice.confirmation),
+  },
   actions: {
     remember(gameId: string) { localStorage.setItem(CURRENT_GAME_KEY, gameId) },
     clearMessages() { this.error = ''; this.notice = '' },
@@ -157,7 +161,7 @@ export const useGameStore = defineStore('game', {
       }
     },
     async save() {
-      if (!this.game) return
+      if (!this.game || this.pendingConfirmation) return
       this.saving = true; this.clearMessages()
       try {
         await saveGame(this.game.gameId, this.game.revision)
@@ -171,6 +175,8 @@ export const useGameStore = defineStore('game', {
     /** @param choiceId 若为直接执行按钮，传入当前状态提供的行动标识 */
     async speak(input: string, choiceId?: string) {
       if (!this.game || this.acting || this.pendingTurn) return
+      const pending = this.pendingConfirmation
+      if (pending && choiceId !== pending.id && choiceId !== pending.confirmation?.cancelChoiceId) return
       this.clearTurnMessages()
       this.pendingTurn = {
         id: turnId(), gameId: this.game.gameId, expectedRevision: this.game.revision,
@@ -230,7 +236,7 @@ export const useGameStore = defineStore('game', {
           return
         }
         this.pendingTurn = null
-        if (cause instanceof ApiError && cause.code === 'REVISION_MISMATCH') {
+        if (cause instanceof ApiError && (cause.code === 'REVISION_MISMATCH' || cause.code === 'PENDING_CONFIRMATION')) {
           try { await this.load(pending.gameId) } catch { /* 读取失败可由现有存档提示处理。 */ }
         }
         this.turnError = cause instanceof Error ? cause.message : 'GM 暂时无法回复，原文已恢复。'

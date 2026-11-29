@@ -396,7 +396,7 @@ class AIgameApplicationTests {
                 .andExpect(jsonPath("$.confirmedEvents[0].amount").value(5));
     }
 
-    /** 验证 GM 的购买意图，以及赠礼、以物易物、单向付款与失败回滚。 */
+    /** 验证只有玩家确认绑定的报价才能转移资产，描写失败和重连均不会重复成交。 */
     @Test
     void mockedGmExchangesWithNpcInventory() throws Exception {
         String gameId = "ap-npc-exchange-" + UUID.randomUUID();
@@ -405,61 +405,99 @@ class AIgameApplicationTests {
                         "stockItemName", "山草药剂", "stockItemCategory", "herbal_draught", "stockQuantity", "3", "stockCopper", "5"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rulesetState.systems.npcs[0].mood").doesNotExist());
-        performAction(gameId, 1, "acquire_item", Map.of("itemName", "包扎布", "itemCategory", "herbal_draught", "itemTier", "common"))
-                .andExpect(status().isOk());
-
-        ActionIntent exchange = new ActionIntent("exchange_with_npc", "", List.of(
-                new ActionIntent.Argument("npcId", new InitializationValue.Text("horn")),
+        assertRejected(gameId, 1, "exchange_with_npc", Map.of("npcId", "horn", "giveCopper", "2"), "GM 的叙事提案");
+        JsonNode proposal = proposeExchange(gameId, 1, List.of(
                 new ActionIntent.Argument("giveCopper", new InitializationValue.IntegerNumber(2)),
-                new ActionIntent.Argument("receiveItem", new InitializationValue.Text("山草药剂")),
-                new ActionIntent.Argument("receiveQuantity", new InitializationValue.IntegerNumber(1))));
-        when(narrativeProvider.respond(any())).thenReturn(
-                new NarrativeResponse("你把两枚铜币放到桌上。", exchange, List.of("问问情报")),
-                new NarrativeResponse("霍恩收下两枚铜币，递给你一瓶山草药剂。", null, List.of("问问情报")));
-        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), Map.of("expectedRevision", 2,
-                "playerInput", "给霍恩两枚铜币买一瓶山草药剂"));
-        assertEquals(List.of("started", "committed", "complete"), eventTypes(events));
+                new ActionIntent.Argument("receiveItem", new InitializationValue.Text("山草药剂"))));
+        String confirmId = proposal.at("/game/actionChoices/0/id").asText();
+        String cancelId = proposal.at("/game/actionChoices/1/id").asText();
+        assertEquals("npc_exchange_proposed", proposal.at("/confirmedEvents/0/type").asText());
+        assertEquals("与霍恩交易", proposal.at("/game/actionChoices/0/confirmation/title").asText());
+        assertEquals("2 枚铜币", proposal.at("/game/actionChoices/0/confirmation/details/0/value").asText());
+        assertEquals("1 件「山草药剂」", proposal.at("/game/actionChoices/0/confirmation/details/1/value").asText());
+        assertEquals(cancelId, proposal.at("/game/actionChoices/0/confirmation/cancelChoiceId").asText());
+        assertEquals(15, proposal.at("/game/rulesetState/resources/copper").asInt());
+        assertEquals(3, proposal.at("/game/rulesetState/systems/npcs/0/inventory/0/quantity").asInt());
+        mockMvc.perform(get("/api/games/{gameId}", gameId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.actionChoices[0].id").value(confirmId));
+        performAction(gameId, 2, "confirm_npc_exchange", Map.of()).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PENDING_CONFIRMATION"));
+        performAction(gameId, 2, "rest", Map.of()).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("PENDING_CONFIRMATION"));
+        assertEquals("PENDING_CONFIRMATION", stream(mockMvc, gameId, UUID.randomUUID(),
+                Map.of("expectedRevision", 2, "playerInput", "我继续前进")).getLast().path("code").asText());
+        assertEquals("INVALID_REQUEST", stream(mockMvc, gameId, UUID.randomUUID(),
+                Map.of("expectedRevision", 2, "choiceId", "unknown")).getLast().path("code").asText());
+        assertEquals("REVISION_MISMATCH", stream(mockMvc, gameId, UUID.randomUUID(),
+                Map.of("expectedRevision", 1, "choiceId", confirmId)).getLast().path("code").asText());
+        verify(narrativeProvider, times(2)).respond(any());
+
+        when(narrativeProvider.respond(any())).thenThrow(NarrativeProviderException.invalidOutput("成交后描写失败", null));
+        UUID turnId = UUID.randomUUID();
+        Map<String, Object> confirmation = Map.of("expectedRevision", 2, "choiceId", confirmId, "playerInput", "确认交易");
+        List<JsonNode> events = stream(mockMvc, gameId, turnId, confirmation);
+        assertEquals(List.of("started", "committed"), eventTypes(events.subList(0, 2)));
         JsonNode result = events.getLast().path("result");
+        assertTrue(result.path("receiptOnly").asBoolean());
+        assertEquals("npc_exchange", result.at("/confirmedEvents/0/type").asText());
         assertEquals(3, result.at("/game/revision").asInt());
         assertEquals(13, result.at("/game/rulesetState/resources/copper").asInt());
         assertEquals(7, result.at("/game/rulesetState/systems/npcs/0/copper").asInt());
         assertEquals(2, result.at("/game/rulesetState/systems/npcs/0/inventory/0/quantity").asInt());
-        assertEquals("山草药剂", result.at("/game/rulesetState/inventory/3/name").asText());
-        assertEquals("npc_exchange", result.at("/confirmedEvents/0/type").asText());
-        ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
-        verify(narrativeProvider, times(2)).respond(prompts.capture());
-        assertTrue(prompts.getAllValues().getFirst().systemInstruction().contains("exchange_with_npc"));
-        assertTrue(prompts.getAllValues().getLast().snapshot().confirmedEvents().stream().anyMatch(event -> "npc_exchange".equals(event.type())));
-
-        assertRejected(gameId, 3, "exchange_with_npc", Map.of("npcId", "horn", "giveCopper", "1",
-                "receiveItem", "山草药剂", "receiveQuantity", "3"), "数量不足");
-        assertRejected(gameId, 3, "exchange_with_npc", Map.of("npcId", "horn", "giveCopper", "16"), "玩家铜币不足");
-        assertRejected(gameId, 3, "exchange_with_npc", Map.of("npcId", "horn", "receiveCopper", "8"), "NPC 铜币不足");
-        assertRejected(gameId, 3, "exchange_with_npc", Map.of("npcId", "horn", "giveCopper", "-1"), "数量无效");
-        assertRejected(gameId, 3, "exchange_with_npc", Map.of("npcId", "horn", "giveItem",
-                result.at("/game/rulesetState/equipment/weapon").asText()), "正在装备");
-        assertRejected(gameId, 3, "exchange_with_npc", Map.of("npcId", "horn"), "至少需要一方");
+        assertEquals("山草药剂", result.at("/game/rulesetState/inventory/2/name").asText());
+        assertTrue(result.at("/game/actionChoices").isEmpty());
+        MockMvc fresh = MockMvcBuilders.standaloneSetup(new NarrationStreamController(narrativeApplication)).build();
+        assertEquals(result.path("confirmedEvents"), stream(fresh, gameId, turnId, confirmation).getLast().at("/result/confirmedEvents"));
+        assertEquals("INVALID_REQUEST", stream(mockMvc, gameId, UUID.randomUUID(),
+                Map.of("expectedRevision", 3, "choiceId", confirmId)).getLast().path("code").asText());
         mockMvc.perform(get("/api/games/{gameId}", gameId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value(3))
-                .andExpect(jsonPath("$.rulesetState.resources.copper").value(13))
-                .andExpect(jsonPath("$.rulesetState.systems.npcs[0].copper").value(7))
-                .andExpect(jsonPath("$.rulesetState.systems.npcs[0].inventory[0].quantity").value(2));
+                .andExpect(jsonPath("$.rulesetState.resources.copper").value(13));
+    }
 
-        performAction(gameId, 3, "exchange_with_npc", Map.of("npcId", "horn", "giveCopper", "1"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.rulesetState.resources.copper").value(12));
-        performAction(gameId, 4, "exchange_with_npc", Map.of("npcId", "horn", "giveItem", "包扎布", "receiveItem", "山草药剂"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.rulesetState.inventory[2].quantity").value(2))
-                .andExpect(jsonPath("$.rulesetState.systems.npcs[0].inventory[1].name").value("包扎布"));
-        performAction(gameId, 5, "exchange_with_npc", Map.of("npcId", "horn", "giveItem", "山草药剂", "receiveCopper", "2"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.rulesetState.resources.copper").value(14))
-                .andExpect(jsonPath("$.rulesetState.systems.npcs[0].copper").value(6));
-        performAction(gameId, 6, "exchange_with_npc", Map.of("npcId", "horn", "receiveItem", "包扎布"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.rulesetState.inventory[3].name").value("包扎布"));
-        performAction(gameId, 7, "exchange_with_npc", Map.of("npcId", "horn", "giveItem", "包扎布"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.rulesetState.inventory.length()").value(3));
-        mockMvc.perform(get("/api/games/{gameId}", gameId)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.revision").value(8))
-                .andExpect(jsonPath("$.rulesetState.systems.npcs[0].inventory[1].name").value("包扎布"));
+    /** 验证取消后恢复正常输入，单向收礼也由玩家确认。 */
+    @Test
+    void mockedGmTradeCanBeCancelledAndReceiveOnlyTradeStillRequiresConfirmation() throws Exception {
+        String gameId = "ap-npc-cancel-" + UUID.randomUUID();
+        openApInTown(gameId);
+        performAction(gameId, 0, "register_npc", Map.of("npcId", "horn", "npcType", "merchant", "name", "霍恩", "stockCopper", "5"))
+                .andExpect(status().isOk());
+        List<ActionIntent.Argument> gift = List.of(new ActionIntent.Argument("receiveCopper", new InitializationValue.IntegerNumber(2)));
+        JsonNode proposal = proposeExchange(gameId, 1, gift);
+        assertEquals("无", proposal.at("/game/actionChoices/0/confirmation/details/0/value").asText());
+        String cancel = proposal.at("/game/actionChoices/1/id").asText();
+        JsonNode cancelled = stream(mockMvc, gameId, UUID.randomUUID(), Map.of("expectedRevision", 2, "choiceId", cancel))
+                .getLast().path("result");
+        assertEquals("npc_exchange_cancelled", cancelled.at("/confirmedEvents/0/type").asText());
+        assertEquals(15, cancelled.at("/game/rulesetState/resources/copper").asInt());
+        assertEquals(5, cancelled.at("/game/rulesetState/systems/npcs/0/copper").asInt());
+        assertTrue(cancelled.at("/game/actionChoices").isEmpty());
+
+        JsonNode newProposal = proposeExchange(gameId, 3, gift);
+        String confirm = newProposal.at("/game/actionChoices/0/id").asText();
+        assertFalse(proposal.at("/game/actionChoices/0/id").asText().equals(confirm));
+        JsonNode received = stream(mockMvc, gameId, UUID.randomUUID(), Map.of("expectedRevision", 4, "choiceId", confirm))
+                .getLast().path("result");
+        assertEquals("npc_exchange", received.at("/confirmedEvents/0/type").asText());
+        assertEquals(17, received.at("/game/rulesetState/resources/copper").asInt());
+        assertEquals(3, received.at("/game/rulesetState/systems/npcs/0/copper").asInt());
+    }
+
+    /** 用模型桩登记一份由霍恩接受的交换方案。
+     * @param gameId 当前游戏存档标识
+     * @param revision 准备登记方案时的存档修订号
+     * @param assets 玩家交付和接收的参数
+     */
+    private JsonNode proposeExchange(String gameId, int revision, List<ActionIntent.Argument> assets) throws Exception {
+        List<ActionIntent.Argument> arguments = new ArrayList<>(assets);
+        arguments.add(new ActionIntent.Argument("npcId", new InitializationValue.Text("horn")));
+        ActionIntent exchange = new ActionIntent("exchange_with_npc", "", arguments);
+        when(narrativeProvider.respond(any())).thenReturn(
+                new NarrativeResponse("霍恩同意这些条件。", exchange, List.of("查看交易条件")),
+                new NarrativeResponse("霍恩在柜台旁等你。", null, List.of("看看周围")));
+        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), Map.of("expectedRevision", revision, "playerInput", "和霍恩谈交易"));
+        assertEquals(List.of("started", "committed", "complete"), eventTypes(events));
+        return events.getLast().path("result");
     }
 
     /** 验证批量登记原子提交，存档恢复后也能通过服务端标识直接接取。 */
@@ -521,6 +559,8 @@ class AIgameApplicationTests {
                 .andExpect(status().isOk());
         performAction(gameId, 0, "rest", Map.of()).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("ENGINE_REQUIRED"));
+        performAction(gameId, 0, "exchange_with_npc", Map.of("npcId", "horn", "giveCopper", "2"))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("ENGINE_REQUIRED"));
         when(narrativeProvider.respond(any())).thenReturn(
                 new NarrativeResponse("你想休息。", new ActionIntent("rest", "", List.of()), List.of("稍作停留")));
         mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON)
@@ -528,7 +568,8 @@ class AIgameApplicationTests {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("ENGINE_REQUIRED"));
         mockMvc.perform(get("/api/games/{gameId}", gameId)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.revision").value(0));
+                .andExpect(jsonPath("$.revision").value(0))
+                .andExpect(jsonPath("$.actionChoices").isEmpty());
     }
 
     /** 验证到期事件只保存事实，AP 按素材结算补给且只执行一次。 */

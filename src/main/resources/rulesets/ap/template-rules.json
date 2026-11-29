@@ -67,6 +67,17 @@
     }
   },
   {
+    "template_id": "quest_resource_reward",
+    "entity_type": "quest",
+    "rule_type": "grant_quest_rewards",
+    "parameters": {
+      "experience": 10,
+      "copper": 5,
+      "rations": 0,
+      "potions": 0
+    }
+  },
+  {
     "template_id": "event_supply_arrival",
     "entity_type": "event",
     "rule_type": "grant_rations",

@@ -347,14 +347,39 @@ class AIgameApplicationTests {
         performAction(gameId, 2, "talk_npc", Map.of("npcId", "guide")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.rulesetState.systems.npcs[0].interactions[0].day").value(1))
                 .andExpect(jsonPath("$.confirmedEvents[0].target").value("guide"));
-        performAction(gameId, 3, "offer_quest", Map.of("questId", "caravan_job", "questTemplateId", "lost_caravan", "xp", "999"))
+        performAction(gameId, 3, "offer_quest", Map.of("questId", "caravan_job", "questTemplateId", "lost_caravan",
+                        "questGiverNpcId", "guide", "questGoal", "查明商队的下落"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.rulesetState.systems.questLog[0].reward.experience").value(10));
+                .andExpect(jsonPath("$.rulesetState.systems.questLog[0].reward.experience").value(10))
+                .andExpect(jsonPath("$.rulesetState.systems.questLog[0].reward.copper").value(5));
         performAction(gameId, 4, "accept_quest", Map.of("questId", "caravan_job")).andExpect(status().isOk());
-        performAction(gameId, 5, "complete_quest", Map.of("questId", "caravan_job")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.rulesetState.xp").value(10))
-                .andExpect(jsonPath("$.confirmedEvents[0].type").value("quest_completed"));
-        assertRejected(gameId, 6, "complete_quest", Map.of("questId", "caravan_job"), "Quest is not active");
+        assertRejected(gameId, 5, "complete_quest", Map.of("questId", "caravan_job", "npcId", "guide"), "GM 的叙事提案");
+        NarrativeResponse declined = new NarrativeResponse("向导请你再问问幸存者。", null, List.of("去找幸存者"));
+        NarrativeResponse accepted = new NarrativeResponse("向导核对了你的汇报。", new ActionIntent("complete_quest", "",
+                List.of(new ActionIntent.Argument("questId", new InitializationValue.Text("caravan_job")),
+                        new ActionIntent.Argument("npcId", new InitializationValue.Text("guide")))), List.of("听向导回应"));
+        when(narrativeProvider.respond(any())).thenReturn(declined, accepted)
+                .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
+        mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON)
+                        .content("{\"expectedRevision\":5,\"playerInput\":\"我只找到了车辙。\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.game.rulesetState.systems.questLog[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.game.rulesetState.xp").value(0))
+                .andExpect(jsonPath("$.game.rulesetState.resources.copper").value(15));
+        UUID turnId = UUID.randomUUID();
+        Map<String, Object> handIn = Map.of("expectedRevision", 5, "playerInput", "我找到了幸存者，来向向导汇报。");
+        List<JsonNode> handInEvents = stream(mockMvc, gameId, turnId, handIn);
+        JsonNode receipt = handInEvents.getLast().path("result");
+        assertTrue(receipt.path("receiptOnly").asBoolean());
+        assertEquals("quest_completed", receipt.at("/confirmedEvents/0/type").asText());
+        assertEquals("COMPLETED", receipt.at("/game/rulesetState/systems/questLog/0/status").asText());
+        assertEquals(10, receipt.at("/game/rulesetState/xp").asInt());
+        assertEquals(20, receipt.at("/game/rulesetState/resources/copper").asInt());
+        assertEquals(receipt.path("confirmedEvents"),
+                stream(mockMvc, gameId, turnId, handIn).getLast().at("/result/confirmedEvents"));
+        mockMvc.perform(get("/api/games/{gameId}", gameId))
+                .andExpect(jsonPath("$.revision").value(6))
+                .andExpect(jsonPath("$.rulesetState.resources.copper").value(20));
         performAction(gameId, 6, "supply_event", Map.of("eventId", "caravan_arrival")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.rulesetState.resources.rations").value(4))
                 .andExpect(jsonPath("$.confirmedEvents[0].amount").value(1));
@@ -442,17 +467,21 @@ class AIgameApplicationTests {
     void questChoicesAreAvailableOnlyAfterConfirmedPublication() throws Exception {
         String gameId = "ap-quest-choices-" + UUID.randomUUID();
         openApInTown(gameId);
-        assertRejected(gameId, 0, "offer_quests", Map.of(
-                "questId1", "guard_job", "questTemplateId1", "lost_caravan",
-                "questId2", "broken_job", "questTemplateId2", "missing_quest"), "未知素材");
+        performAction(gameId, 0, "register_npc", Map.of("npcId", "clerk", "npcType", "merchant", "name", "记录员"))
+                .andExpect(status().isOk());
+        assertRejected(gameId, 1, "offer_quests", Map.of(
+                "questId1", "guard_job", "questTemplateId1", "lost_caravan", "questGiverNpcId1", "clerk", "questGoal1", "守卫南坡",
+                "questId2", "broken_job", "questTemplateId2", "lost_caravan", "questGiverNpcId2", "unknown", "questGoal2", "巡视边界"), "委托人未登记");
         mockMvc.perform(get("/api/games/{gameId}", gameId))
-                .andExpect(jsonPath("$.revision").value(0))
+                .andExpect(jsonPath("$.revision").value(1))
                 .andExpect(jsonPath("$.rulesetState.systems.questLog").isEmpty())
                 .andExpect(jsonPath("$.actionChoices").isEmpty());
 
         List<ActionIntent.Argument> offers = Map.of(
                 "questId1", "guard_job", "questTemplateId1", "lost_caravan", "questTitle1", "南坡护卫",
-                "questId2", "night_watch", "questTemplateId2", "lost_caravan", "questTitle2", "服役巡夜")
+                "questGiverNpcId1", "clerk", "questGoal1", "守卫南坡",
+                "questId2", "night_watch", "questTemplateId2", "lost_caravan", "questTitle2", "服役巡夜",
+                "questGiverNpcId2", "clerk", "questGoal2", "在夜间巡逻")
                 .entrySet().stream()
                 .map(entry -> new ActionIntent.Argument(entry.getKey(), new InitializationValue.Text(entry.getValue())))
                 .toList();
@@ -461,18 +490,18 @@ class AIgameApplicationTests {
         NarrativeResponse description = new NarrativeResponse("记录员把委托贴上墙。", null, List.of("问问详情"));
         when(narrativeProvider.respond(any())).thenReturn(proposal, description);
         mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON)
-                        .content("{\"expectedRevision\":0,\"playerInput\":\"看看委托板\"}"))
+                        .content("{\"expectedRevision\":1,\"playerInput\":\"看看委托板\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.game.revision").value(1))
+                .andExpect(jsonPath("$.game.revision").value(2))
                 .andExpect(jsonPath("$.game.actionChoices[1].id").value("accept_quest:night_watch"))
                 .andExpect(jsonPath("$.confirmedEvents.length()").value(2));
         mockMvc.perform(get("/api/games/{gameId}", gameId))
                 .andExpect(jsonPath("$.actionChoices[1].label").value("接取「服役巡夜」"));
 
-        String choose = "{\"expectedRevision\":1,\"choiceId\":\"accept_quest:night_watch\",\"playerInput\":\"查看委托板\"}";
+        String choose = "{\"expectedRevision\":2,\"choiceId\":\"accept_quest:night_watch\",\"playerInput\":\"查看委托板\"}";
         mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON).content(choose))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.game.revision").value(2))
+                .andExpect(jsonPath("$.game.revision").value(3))
                 .andExpect(jsonPath("$.game.rulesetState.systems.questLog[1].status").value("ACTIVE"))
                 .andExpect(jsonPath("$.game.actionChoices.length()").value(1))
                 .andExpect(jsonPath("$.confirmedEvents[0].type").value("quest_accepted"));
@@ -667,7 +696,10 @@ class AIgameApplicationTests {
     void streamedChoiceUsesTenDescriptionAttemptsWithoutReapplyingAction() throws Exception {
         String gameId = "retry-choice-" + UUID.randomUUID();
         openApInTown(gameId);
-        performAction(gameId, 0, "offer_quest", Map.of("questId", "caravan_job", "questTemplateId", "lost_caravan"))
+        performAction(gameId, 0, "register_npc", Map.of("npcId", "clerk", "npcType", "merchant", "name", "记录员"))
+                .andExpect(status().isOk());
+        performAction(gameId, 1, "offer_quest", Map.of("questId", "caravan_job", "questTemplateId", "lost_caravan",
+                        "questGiverNpcId", "clerk", "questGoal", "调查商队"))
                 .andExpect(status().isOk());
         String atLimit = "去医帐问那个归来的先遣队员关于当晚巡逻时看到什么";
         NarrativeResponse tooLong = new NarrativeResponse("记录员替你登记。", null, List.of(atLimit + "？"));
@@ -676,13 +708,13 @@ class AIgameApplicationTests {
         replies.add(valid);
         when(narrativeProvider.respond(any())).thenAnswer(returnsElementsOf(replies));
         UUID turnId = UUID.randomUUID();
-        Map<String, Object> payload = Map.of("expectedRevision", 1, "choiceId", "accept_quest:caravan_job");
+        Map<String, Object> payload = Map.of("expectedRevision", 2, "choiceId", "accept_quest:caravan_job");
         List<JsonNode> events = stream(mockMvc, gameId, turnId, payload);
         assertEquals(List.of("started", "committed"), eventTypes(events.subList(0, 2)));
         assertFailedAttempts(events.subList(2, events.size() - 1), 1, 9);
         assertEquals("complete", events.getLast().path("type").asText());
         assertEquals("ACTIVE", events.getLast().at("/result/game/rulesetState/systems/questLog/0/status").asText());
-        assertEquals(2, events.getLast().at("/result/game/revision").asInt());
+        assertEquals(3, events.getLast().at("/result/game/revision").asInt());
         assertEquals("记录员替你登记。", events.getLast().at("/result/narration").asText());
         assertEquals(atLimit, events.getLast().at("/result/options/0").asText());
         assertTrue(events.getLast().at("/result/receiptOnly").isBoolean());

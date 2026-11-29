@@ -60,7 +60,9 @@ export interface QuestView {
   statusKey: string
   statusLabel: string
   region: string
-  description: string
+  giverName: string
+  goal: string
+  handInInstructions: string
   daysRemaining: number
   deadlineDays: number
 }
@@ -247,6 +249,11 @@ export function parseNpcGroups(state: JsonMap | null): NpcGroup[] {
 export function parseQuests(state: JsonMap | null): QuestView[] {
   if (!state) return []
   const systems = asMap(state.systems)
+  const npcNames = new Map<string, string>()
+  for (const entry of asList(systems?.npcs)) {
+    const npc = asMap(entry)
+    npcNames.set(asStr(npc?.npcId), asStr(npc?.name))
+  }
   return asList(systems?.questLog).map((entry) => {
     const quest = asMap(entry)
     const statusKey = asStr(quest?.status, 'AVAILABLE')
@@ -256,7 +263,9 @@ export function parseQuests(state: JsonMap | null): QuestView[] {
       statusKey,
       statusLabel: label(QUEST_STATUS_LABELS, statusKey),
       region: asStr(quest?.region),
-      description: asStr(quest?.description),
+      giverName: npcNames.get(asStr(quest?.questGiverNpcId)) || '未知',
+      goal: asStr(quest?.goal),
+      handInInstructions: asStr(quest?.handInInstructions),
       daysRemaining: asNum(quest?.daysRemaining),
       deadlineDays: asNum(quest?.deadlineDays),
     }

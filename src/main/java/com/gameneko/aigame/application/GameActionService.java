@@ -50,7 +50,7 @@ public final class GameActionService {
      * @return 包含确认事件的新实例
      */
     public AppliedAction applyIntent(String gameId, long expectedRevision, ActionIntent intent) {
-        return applyNarrativeTurn(gameId, expectedRevision, intent, Map.of());
+        return applyTurn(gameId, expectedRevision, intent, Map.of(), null, false);
     }
 
     /** 将可空动作与世界声明合并为一次结算，统一推进版本并仅保存一次。
@@ -74,12 +74,35 @@ public final class GameActionService {
      */
     AppliedAction applyNarrativeTurn(String gameId, long expectedRevision, ActionIntent intent,
                                     Map<String, InitializationValue> updates, UUID turnId) {
+        return applyTurn(gameId, expectedRevision, intent, updates, turnId, true);
+    }
+
+    /** 保存一次由服务器选项绑定的玩家动作及可选的回执。
+     * @param gameId 游戏存档标识
+     * @param expectedRevision 玩家选择时的修订号
+     * @param intent 当前选项绑定的动作
+     * @param turnId 可为空的叙事回合标识
+     */
+    AppliedAction applyChoice(String gameId, long expectedRevision, ActionIntent intent, UUID turnId) {
+        return applyTurn(gameId, expectedRevision, intent, Map.of(), turnId, false);
+    }
+
+    /** 按服务器确认的来源结算并在同一次提交中保存状态和回执。
+     * @param gameId 游戏存档标识
+     * @param expectedRevision 结算前的预期修订号
+     * @param intent 可为空的引擎意图
+     * @param updates 本轮世界字段声明
+     * @param turnId 可为空的叙事回合标识
+     * @param narrativeProposal 动作是否来自 GM 的叙事提案
+     */
+    private AppliedAction applyTurn(String gameId, long expectedRevision, ActionIntent intent,
+                                    Map<String, InitializationValue> updates, UUID turnId, boolean narrativeProposal) {
         synchronized (repository) {
             GameInstance<?> loaded = repository.load(gameId)
                     .orElseThrow(() -> new GameRequestException(GameRequestException.Code.SAVE_NOT_FOUND, "Save not found: " + gameId));
             String actionType = intent == null ? null : intent.type();
             GameRequestException.checkRevision(loaded, expectedRevision, actionType);
-            AppliedAction result = resolveNarrativeTurn(loaded, intent, updates);
+            AppliedAction result = resolveTurn(loaded, intent, updates, narrativeProposal);
             if (result.instance().revision() != loaded.revision()) {
                 if (turnId == null) repository.save(result.instance());
                 else repository.saveWithNarrationReceipt(result.instance(), new NarrationReceipt(
@@ -95,6 +118,17 @@ public final class GameActionService {
      * @param updates 模型声明的世界字段
      */
     AppliedAction resolveNarrativeTurn(GameInstance<?> loaded, ActionIntent intent, Map<String, InitializationValue> updates) {
+        return resolveTurn(loaded, intent, updates, true);
+    }
+
+    /** 在权威实例上核对动作来源并计算引擎与世界状态。
+     * @param loaded 结算前的游戏实例
+     * @param intent 可空的引擎动作
+     * @param updates 本轮世界字段声明
+     * @param narrativeProposal 动作是否来自 GM 的叙事提案
+     */
+    private AppliedAction resolveTurn(GameInstance<?> loaded, ActionIntent intent,
+                                      Map<String, InitializationValue> updates, boolean narrativeProposal) {
         Map<String, InitializationValue> accepted = WorldUpdatePolicy.accepted(updates);
         if (intent == null) {
             if (accepted.isEmpty()) return new AppliedAction(loaded, List.of(), List.of());
@@ -109,6 +143,10 @@ public final class GameActionService {
         }
         WorldDefinition definition = contentCatalog.world(loaded.worldId());
         GameEngineRuntime<?, ?> runtime = runtimeFor(loaded, definition);
+        if (!narrativeProposal && runtime.requiresNarrativeProposal(intent)) {
+            throw GameRequestException.action(GameRequestException.Code.ENGINE_ACTION_REJECTED,
+                    "此动作须由 GM 的叙事提案发起", loaded, intent.type(), loaded.revision());
+        }
         EngineResolution<?> resolution = resolveRuntime(runtime, loaded, intent);
         long nextRevision = loaded.revision() + 1;
         WorldState world = loaded.worldState();

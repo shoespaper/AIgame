@@ -44,6 +44,13 @@ public interface GameEngineRuntime<S extends GameState, P> {
         return List.of();
     }
 
+    /** 判断动作是否只能由 GM 的叙事提案发起。
+     * @param intent 待校验的结构化动作意图
+     */
+    default boolean requiresNarrativeProposal(ActionIntent intent) {
+        return false;
+    }
+
     /** 校验并结算动作，动作被拒绝时抛出 IllegalArgumentException。
      * @param state 当前引擎状态
      * @param intent 待校验的结构化动作意图

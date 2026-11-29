@@ -129,7 +129,13 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             return state.battle() == null || !state.battle().active()
                     ? ActionValidation.accept() : ActionValidation.reject("战斗中不能休息或推进日期");
         }
-        if (action instanceof OfferQuest offer) return offer.quest() != null && state.systems().questLog().stream().noneMatch(q -> q.questId().equals(offer.quest().questId())) ? ActionValidation.accept() : ActionValidation.reject("Quest already exists");
+        if (action instanceof OfferQuest offer) {
+            if (offer.quest() == null || state.systems().questLog().stream().anyMatch(q -> q.questId().equals(offer.quest().questId()))) {
+                return ActionValidation.reject("Quest already exists");
+            }
+            return canInteractWithNpc(state, offer.quest().questGiverNpcId())
+                    ? ActionValidation.accept() : ActionValidation.reject("委托人未登记或当前不可互动");
+        }
         if (action instanceof AcceptQuest accept) return quest(state, accept.questId(), ApQuest.Status.AVAILABLE) != null ? ActionValidation.accept() : ActionValidation.reject("Quest is not available");
         if (action instanceof ProgressQuest progress) {
             ApQuest current = quest(state, progress.questId(), ApQuest.Status.ACTIVE);
@@ -139,8 +145,12 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         }
         if (action instanceof CompleteQuest complete) {
             ApQuest current = quest(state, complete.questId(), ApQuest.Status.ACTIVE);
-            return current != null && current.objectives().stream().allMatch(ApQuest.Objective::complete)
-                    ? ActionValidation.accept() : ActionValidation.reject("Quest is not active or objectives are incomplete");
+            if (current == null || current.objectives().stream().anyMatch(objective -> !objective.complete())) {
+                return ActionValidation.reject("Quest is not active or objectives are incomplete");
+            }
+            if (!current.questGiverNpcId().equals(complete.npcId())) return ActionValidation.reject("验收人与绑定的委托人不一致");
+            return canInteractWithNpc(state, complete.npcId())
+                    ? ActionValidation.accept() : ActionValidation.reject("委托人未登记或当前不可互动");
         }
         if (action instanceof FailQuest fail) return quest(state, fail.questId(), ApQuest.Status.ACTIVE) != null ? ActionValidation.accept() : ActionValidation.reject("Quest is not active");
         if (action instanceof RegisterNpc npc) return npc.npcId() != null && !npc.npcId().isBlank() && npc.name() != null && !npc.name().isBlank()
@@ -351,7 +361,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             return result(next, new ApEvent("quest_completed", q.reward().experience(),
                     "完成「" + q.title() + "」，获得 " + q.reward().experience() + " 点经验、" + q.reward().copper()
                             + " 枚铜币、" + q.reward().rations() + " 份口粮和 " + q.reward().potions() + " 瓶药水。",
-                    "player", q.questId()));
+                    complete.npcId(), q.questId()));
         }
         if (action instanceof FailQuest fail) return questTransition(state, fail.questId(), q -> q.fail(fail.reason()), "quest_failed");
         if (action instanceof RegisterNpc register) return result(state.withSystems(state.systems().withNpc(createNpc(register, content))),
@@ -819,6 +829,15 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     }
     private ApQuest quest(ApState state, String id, ApQuest.Status status) { return state.systems().questLog().stream().filter(q -> q.questId().equals(id) && q.status() == status).findFirst().orElse(null); }
     private ApNpc npc(ApState state, String id) { return state.systems().npcs().stream().filter(n -> n.npcId().equals(id)).findFirst().orElse(null); }
+
+    /** 检查当前权威状态中的 NPC 是否可互动。
+     * @param state 当前 AP 状态
+     * @param npcId NPC 实例标识
+     */
+    private boolean canInteractWithNpc(ApState state, String npcId) {
+        ApNpc current = npc(state, npcId);
+        return current != null && current.status() == ApNpc.Status.ACTIVE;
+    }
     private int weaponDamage(ApState state) { return state.inventory().stream().filter(i -> i.name().equals(state.equipment().weapon())).mapToInt(i -> i.weaponDamageBonus() > 0 ? i.weaponDamageBonus() : parseDamage(i.damage(), 3)).findFirst().orElse(3); }
     private int armorMitigation(ApState state) { return state.inventory().stream().filter(i -> i.name().equals(state.equipment().armor())).mapToInt(i -> i.armorMitigationBonus()).findFirst().orElse(state.archetype().equals("swordsman") || "custom".equals(state.archetype()) ? 1 : 0); }
     private int parseDamage(String raw, int fallback) { try { return Integer.parseInt(raw == null ? "" : raw.replace("+", "").trim()); } catch (NumberFormatException exception) { return fallback; } }
@@ -934,7 +953,14 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     public record OfferQuest(ApQuest quest) implements ApAction { public String type() { return "offer_quest"; } }
     public record AcceptQuest(String questId) implements ApAction { public String type() { return "accept_quest"; } }
     public record ProgressQuest(String questId, int objectiveIndex, int amount) implements ApAction { public String type() { return "progress_quest"; } }
-    public record CompleteQuest(String questId) implements ApAction { public String type() { return "complete_quest"; } }
+    /** 根据已验收的剧情请求完成一张委托。
+     * @param questId 委托实例标识
+     * @param npcId 本轮验收的委托人实例标识
+     */
+    public record CompleteQuest(String questId, String npcId) implements ApAction {
+        /** 返回完成委托的动作标识。 */
+        public String type() { return "complete_quest"; }
+    }
     public record FailQuest(String questId, String reason) implements ApAction { public String type() { return "fail_quest"; } }
     /** 登记一个 NPC 及其初始资产。
      * @param npcId 稳定的 NPC 实例标识

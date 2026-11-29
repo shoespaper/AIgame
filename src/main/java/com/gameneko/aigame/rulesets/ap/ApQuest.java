@@ -2,17 +2,21 @@ package com.gameneko.aigame.rulesets.ap;
 
 import java.util.List;
 
-/** AP quest record with explicit lifecycle, objectives, deadline, and one-time reward settlement. */
-public record ApQuest(String questId, String title, String description, String region, Status status,
+/** 保存 AP 委托的发布内容、验收人、生命周期与奖励。 */
+public record ApQuest(String questId, String title, String region,
+                      String questGiverNpcId, String goal, String handInInstructions, Status status,
                       List<Objective> objectives, Reward reward, long generatedDay,
                       long deadlineDays, long daysRemaining, String failureReason) {
     public enum Status { AVAILABLE, ACTIVE, COMPLETED, FAILED }
 
+    /** 检查委托标识、验收人、目标和期限，并复制目标列表。 */
     public ApQuest {
         if (questId == null || questId.isBlank()) throw new IllegalArgumentException("Quest id is required");
         title = title == null ? questId : title;
-        description = description == null ? "" : description;
         region = region == null ? "" : region;
+        if (questGiverNpcId == null || questGiverNpcId.isBlank()) throw new IllegalArgumentException("委托人标识必填");
+        if (goal == null || goal.isBlank()) throw new IllegalArgumentException("委托目标必填");
+        handInInstructions = handInInstructions == null ? "" : handInInstructions;
         status = status == null ? Status.AVAILABLE : status;
         objectives = objectives == null ? List.of() : List.copyOf(objectives);
         reward = reward == null ? Reward.none() : reward;
@@ -20,10 +24,10 @@ public record ApQuest(String questId, String title, String description, String r
         failureReason = failureReason == null ? "" : failureReason;
     }
 
+    /** 接取可用委托并启动其期限。 */
     public ApQuest accept() {
         if (status != Status.AVAILABLE) throw new IllegalArgumentException("Quest is not available");
-        return new ApQuest(questId, title, description, region, Status.ACTIVE, objectives, reward,
-                generatedDay, deadlineDays, deadlineDays, "");
+        return copy(Status.ACTIVE, objectives, deadlineDays, "");
     }
 
     public ApQuest progress(int objectiveIndex, int amount) {
@@ -55,8 +59,14 @@ public record ApQuest(String questId, String title, String description, String r
         return copy(Status.FAILED, objectives, daysRemaining, reason);
     }
 
+    /** 在保留委托发布内容的情况下更新生命周期数据。
+     * @param nextStatus 更新后的任务状态
+     * @param nextObjectives 更新后的规则目标列表
+     * @param remaining 剩余游戏天数
+     * @param reason 失败原因，未失败时为空字符串
+     */
     private ApQuest copy(Status nextStatus, List<Objective> nextObjectives, long remaining, String reason) {
-        return new ApQuest(questId, title, description, region, nextStatus, nextObjectives,
+        return new ApQuest(questId, title, region, questGiverNpcId, goal, handInInstructions, nextStatus, nextObjectives,
                 reward, generatedDay, deadlineDays, remaining, reason);
     }
 

@@ -327,7 +327,7 @@
         "description": "村民请求旅人查明失联商队的下落。",
         "engines": {
           "ap": {
-            "template_id": "quest_exploration_reward"
+            "template_id": "quest_resource_reward"
           }
         }
       }

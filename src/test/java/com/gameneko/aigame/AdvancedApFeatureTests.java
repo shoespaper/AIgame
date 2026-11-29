@@ -6,6 +6,7 @@ import com.gameneko.aigame.engine.PriceModifier;
 import com.gameneko.aigame.engine.TimedEvent;
 import com.gameneko.aigame.engine.WorldState;
 import com.gameneko.aigame.rulesets.ap.ApBattle;
+import com.gameneko.aigame.rulesets.ap.ApContent;
 import com.gameneko.aigame.rulesets.ap.ApItemEffect;
 import com.gameneko.aigame.rulesets.ap.ApNpc;
 import com.gameneko.aigame.rulesets.ap.ApQuest;
@@ -38,19 +39,26 @@ class AdvancedApFeatureTests {
         assertEquals(0, next.inventory().size());
     }
 
+    /** 验证结构化目标仍是委托验收的前置条件，奖励只能结算一次。 */
     @Test
     void questLifecycleRequiresObjectivesAndPaysOnce() {
-        var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
-        var quest = new ApQuest("q1", "Clear", "", "forest", ApQuest.Status.AVAILABLE,
+        ApContent content = ApTemplateFixture.confirmed(catalog);
+        ApRulesetRuntime.ApState state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), content);
+        state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("guide", "向导", "merchant", "forest", 1,
+                List.of(), 0), 0, content).nextState();
+        ApQuest quest = new ApQuest("q1", "Clear", "forest", "guide", "清理道路", "", ApQuest.Status.AVAILABLE,
                 List.of(new ApQuest.Objective("wolves", "", 0, 2)), new ApQuest.Reward(50, 7, 1, 0), 1, 5, 0, "");
         state = runtime.resolve(state, new ApRulesetRuntime.OfferQuest(quest), 0, ApTemplateFixture.confirmed(catalog)).nextState();
         state = runtime.resolve(state, new ApRulesetRuntime.AcceptQuest("q1"), 0, ApTemplateFixture.confirmed(catalog)).nextState();
+        ApRulesetRuntime.ApState beforeObjectives = state;
+        assertThrows(IllegalArgumentException.class, () -> runtime.resolve(beforeObjectives,
+                new ApRulesetRuntime.CompleteQuest("q1", "guide"), 0, content));
         state = runtime.resolve(state, new ApRulesetRuntime.ProgressQuest("q1", 0, 2), 0, ApTemplateFixture.confirmed(catalog)).nextState();
-        state = runtime.resolve(state, new ApRulesetRuntime.CompleteQuest("q1"), 0, ApTemplateFixture.confirmed(catalog)).nextState();
+        state = runtime.resolve(state, new ApRulesetRuntime.CompleteQuest("q1", "guide"), 0, content).nextState();
         assertEquals(ApQuest.Status.COMPLETED, state.systems().questLog().getFirst().status());
         assertEquals(22, state.resources().copper());
-        var completed = state;
-        assertThrows(IllegalArgumentException.class, () -> runtime.resolve(completed, new ApRulesetRuntime.CompleteQuest("q1"), 0, ApTemplateFixture.confirmed(catalog)));
+        ApRulesetRuntime.ApState completed = state;
+        assertThrows(IllegalArgumentException.class, () -> runtime.resolve(completed, new ApRulesetRuntime.CompleteQuest("q1", "guide"), 0, content));
     }
 
     @Test

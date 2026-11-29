@@ -15,6 +15,7 @@ const gameId = computed(() => !showSaves.value && typeof route.params.gameId ===
 const answer = ref(''); const error = ref('')
 const answerField = ref<HTMLInputElement | null>(null)
 const currentWorld = computed(() => store.game?.world)
+const otherChoices = computed(() => (store.game?.actionChoices ?? []).filter(choice => !choice.id.startsWith('accept_quest:')))
 
 /** 将候选行动填入输入框，供玩家编辑和发送。 */
 /** @param label 候选行动的文本 */
@@ -85,7 +86,8 @@ watch(gameId, async (id, _, onCleanup) => {
   <section v-else-if="store.game?.gameId === gameId" class="play-page">
     <div v-if="store.error || store.notice" class="message-bar" :class="{ error: store.error }" role="status">{{ store.error || store.notice }}</div>
     <div class="play-layout">
-      <StatusSidebar :ruleset-state="store.game.rulesetState" :world="store.game.world" :ruleset-id="store.game.rulesetId" />
+      <StatusSidebar :ruleset-state="store.game.rulesetState" :world="store.game.world" :ruleset-id="store.game.rulesetId"
+        :action-choices="store.game.actionChoices" :acting="store.acting || !!store.pendingTurn" @execute="execute" />
       <main class="story-column">
         <div class="story-heading">
           <h2>GM 对话</h2>
@@ -106,9 +108,9 @@ watch(gameId, async (id, _, onCleanup) => {
           </div>
           <p v-if="!store.conversation.length && !store.acting" class="empty-timeline">还没有对话。</p>
         </div>
-        <div v-if="store.narration || store.game.actionChoices.length" class="current-options">
+        <div v-if="store.narration || otherChoices.length" class="current-options">
           <NarrativeTurn :turn="store.narration && { ...store.narration, narration: '' }"
-            :action-choices="store.game.actionChoices" :acting="store.acting || !!store.pendingTurn" @choose="choose" @execute="execute" />
+            :action-choices="otherChoices" :acting="store.acting || !!store.pendingTurn" @choose="choose" @execute="execute" />
         </div>
         <NarrationRetryNotice :hint="store.retryHint" :message="store.turnError"
           :can-resume="!!store.pendingTurn && !store.acting" @resume="resumeTurn" />

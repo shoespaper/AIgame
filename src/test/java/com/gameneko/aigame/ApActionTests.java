@@ -105,11 +105,15 @@ class ApActionTests {
         ApContent world = ApTemplateFixture.confirmed(catalog);
         ApRulesetRuntime.ApState initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
                 "旅人", 16, "未定", "swordsman", "adventure"), world);
-        ApQuest quest = new ApQuest("quest-1", "商队委托", "", "forest", ApQuest.Status.AVAILABLE, List.of(),
+        initial = runtime.resolve(initial, new ApRulesetRuntime.RegisterNpc("guide", "向导", "merchant", "forest", 1,
+                List.of(), 0), 0, world).nextState();
+        ApQuest quest = new ApQuest("quest-1", "商队委托", "forest", "guide", "调查商队", "", ApQuest.Status.AVAILABLE, List.of(),
                 new ApQuest.Reward(100, 5, 2, 1), 1, 0, 0, "");
         ApRulesetRuntime.ApState offered = runtime.resolve(initial, new ApRulesetRuntime.OfferQuest(quest), 0, world).nextState();
         ApRulesetRuntime.ApState active = runtime.resolve(offered, new ApRulesetRuntime.AcceptQuest(quest.questId()), 0, world).nextState();
-        ApRulesetRuntime.CompleteQuest complete = new ApRulesetRuntime.CompleteQuest(quest.questId());
+        ApRulesetRuntime.CompleteQuest complete = new ApRulesetRuntime.CompleteQuest(quest.questId(), "guide");
+        assertThrows(IllegalArgumentException.class, () -> runtime.resolve(active,
+                new ApRulesetRuntime.CompleteQuest(quest.questId(), "other"), 0, world));
         ApRulesetRuntime.ApState next = runtime.resolve(active, complete, 0, world).nextState();
 
         assertEquals(2, next.level());

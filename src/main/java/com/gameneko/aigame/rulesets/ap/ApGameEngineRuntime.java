@@ -37,9 +37,18 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             new SupportedAction.Parameter("questId", "text", "任务实例标识，同一委托沿用原标识", true),
             new SupportedAction.Parameter("questTemplateId", "text", "任务素材标识，有模板时省略则取任务实例标识", false),
             new SupportedAction.Parameter("questTitle", "text", "任务标题，无模板时必填", false),
-            new SupportedAction.Parameter("questDescription", "text", "任务描述", false),
+            new SupportedAction.Parameter("questGiverNpcId", "text", "当前快照中已登记且可互动的委托人 NPC 标识", true),
+            new SupportedAction.Parameter("questGoal", "text", "面向玩家的任务目标", true),
+            new SupportedAction.Parameter("handInInstructions", "text", "可选的汇报或展示线索要求，不得要求转移玩家资产", false),
             new SupportedAction.Parameter("questRegion", "text", "任务区域", false),
             new SupportedAction.Parameter("deadlineDays", "integer", "期限天数，无模板时省略", false));
+    private static final Set<String> QUEST_OFFER_FIELDS = QUEST_OFFER_PARAMETERS.stream()
+            .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
+    private static final List<SupportedAction.Parameter> QUEST_COMPLETION_PARAMETERS = List.of(
+            new SupportedAction.Parameter("questId", "text", "进行中委托的实例标识", true),
+            new SupportedAction.Parameter("npcId", "text", "本轮实际验收的委托人 NPC 标识，须与委托绑定一致", true));
+    private static final Set<String> QUEST_COMPLETION_FIELDS = QUEST_COMPLETION_PARAMETERS.stream()
+            .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
     private static final List<SupportedAction.Parameter> BATCH_QUEST_OFFER_PARAMETERS = batchOfferParameters();
     private static final Set<String> BATCH_QUEST_OFFER_FIELDS = BATCH_QUEST_OFFER_PARAMETERS.stream()
             .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
@@ -185,9 +194,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("accept_quest", "仅接取当前快照 engineProjection.state.systems.questLog 中状态为 AVAILABLE 的任务。"
                         + "复用条目中的 questId，禁止猜测。没有匹配时说明登记途径；有多个匹配时请玩家选定。", List.of(
                         new SupportedAction.Parameter("questId", "text", "当前可接任务的实例标识", true))),
-                new SupportedAction("complete_quest", "完成一个任务。", List.of(
-                        new SupportedAction.Parameter("questId", "text", "任务标识", true))),
-                new SupportedAction("fail_quest", "使一个任务失败。", List.of(
+                new SupportedAction("complete_quest", "仅当玩家在当前对话中向绑定的委托人汇报，且委托人根据已确认的经历和证据接受时提交。"
+                        + "普通交谈、依据不足或玩家单方面宣称完成时，只描写对话。结算确认前勿宣布完成或发奖。",
+                        QUEST_COMPLETION_PARAMETERS),
+                new SupportedAction("fail_quest", "任务已明确失败时提交。委托人暂不接受汇报时保持任务进行中。", List.of(
                         new SupportedAction.Parameter("questId", "text", "任务标识", true),
                         new SupportedAction.Parameter("reason", "text", "失败原因", false))),
                 new SupportedAction("acquire_item", "拾取或发现一件物品。NPC 交付的物品使用 exchange_with_npc。", List.of(
@@ -195,11 +205,21 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         new SupportedAction.Parameter("itemCategory", "text", "世界道具素材标识", true),
                         new SupportedAction.Parameter("itemTier", "text", "物品品质", true))),
                 new SupportedAction("offer_quest", "展示一项新的可接委托前先提交登记。"
-                        + "templateMaterials 为 null 时省略 questTemplateId 和 deadlineDays，提供标题和内容，由 AP 使用通用委托规则。"
+                        + "委托人未登记时先登记 NPC，后续回合再发布。仅支持汇报或展示凭据，不得要求交出玩家资产。"
+                        + "templateMaterials 为 null 时省略 questTemplateId 和 deadlineDays，提供标题和目标，由 AP 使用通用委托规则。"
                         + "接取按钮由引擎生成。传闻和暂未开放的委托无需登记。", QUEST_OFFER_PARAMETERS),
                 new SupportedAction("offer_quests", "一次发布 2 至 4 项新委托。参数沿用 offer_quest，"
                         + "每项字段名加对应序号（1 至 4），例如 questId1、questTitle1、questId2、questTitle2。"
-                        + "从 1 连续编号，每组 questId 必填。已经登记的委托直接沿用，无需再次提交。", BATCH_QUEST_OFFER_PARAMETERS));
+                        + "从 1 连续编号，每组必须提供任务标识、委托人和目标。仅支持汇报或展示凭据。"
+                        + "已经登记的委托直接沿用，无需再次提交。", BATCH_QUEST_OFFER_PARAMETERS));
+    }
+
+    /** 将对话验收动作限定为 GM 提案。
+     * @param intent 待校验的动作意图
+     */
+    @Override
+    public boolean requiresNarrativeProposal(ActionIntent intent) {
+        return "complete_quest".equalsIgnoreCase(intent.type());
     }
 
     /** 为每一项批量发布的委托生成带序号的结构化参数。 */
@@ -385,11 +405,17 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case "equip_item" -> new ApRulesetRuntime.EquipItem(textArg(intent, "itemName", intent.target()), textArg(intent, "slot", "weapon"));
             case "use_item" -> itemAction(state, textArg(intent, "itemName", intent.target()));
             case "accept_quest" -> new ApRulesetRuntime.AcceptQuest(textArg(intent, "questId", intent.target()));
-            case "complete_quest" -> new ApRulesetRuntime.CompleteQuest(textArg(intent, "questId", intent.target()));
+            case "complete_quest" -> {
+                if (!QUEST_COMPLETION_FIELDS.containsAll(fields)) throw new IllegalArgumentException("委托验收包含不支持的参数");
+                yield new ApRulesetRuntime.CompleteQuest(textArg(intent, "questId", intent.target()), textArg(intent, "npcId", ""));
+            }
             case "fail_quest" -> new ApRulesetRuntime.FailQuest(textArg(intent, "questId", intent.target()), textArg(intent, "reason", ""));
             case "acquire_item" -> new ApRulesetRuntime.AcquireItem(textArg(intent, "itemName", "item"),
                     textArg(intent, "itemCategory", "material"), textArg(intent, "itemTier", "common"), longArg(intent, "proposalSeed", longArg(intent, "seed", 0)));
-            case "offer_quest" -> offerQuest(intent, day, region);
+            case "offer_quest" -> {
+                if (!QUEST_OFFER_FIELDS.containsAll(fields)) throw new IllegalArgumentException("委托包含不支持的发布参数");
+                yield offerQuest(intent, day, region);
+            }
             default -> throw new IllegalArgumentException("Unsupported AP intent: " + intent.type());
         };
     }
@@ -473,15 +499,18 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         boolean generic = materials.isMissingNode() && templateId.isBlank();
         JsonNode quest = generic ? MissingNode.getInstance()
                 : material("quest_templates", templateId.isBlank() ? id : templateId);
-        ApQuest.Reward reward = generic ? ApQuest.Reward.none() : new ApQuest.Reward(
-                ApTemplateContent.ruleFor(quest, rules).path("parameters").path("experience").longValue(), 0, 0, 0);
+        JsonNode rewardParameters = generic ? MissingNode.getInstance() : ApTemplateContent.ruleFor(quest, rules).path("parameters");
+        ApQuest.Reward reward = new ApQuest.Reward(rewardParameters.path("experience").longValue(),
+                rewardParameters.path("copper").longValue(), rewardParameters.path("rations").longValue(),
+                rewardParameters.path("potions").longValue());
         String title = textArg(intent, "questTitle", quest.path("name").asText());
         if (generic && title.isBlank()) throw new IllegalArgumentException("无模板委托需要任务标题。");
         long proposedDeadline = longArg(intent, "deadlineDays", 0);
         long deadline = generic ? 0 : proposedDeadline;
         return new ApRulesetRuntime.OfferQuest(new ApQuest(id, title,
-                textArg(intent, "questDescription", quest.path("description").asText()),
-                textArg(intent, "questRegion", region), ApQuest.Status.AVAILABLE, List.of(),
+                textArg(intent, "questRegion", region), textArg(intent, "questGiverNpcId", ""),
+                textArg(intent, "questGoal", ""), textArg(intent, "handInInstructions", ""),
+                ApQuest.Status.AVAILABLE, List.of(),
                 reward, day, deadline, deadline, ""));
     }
 

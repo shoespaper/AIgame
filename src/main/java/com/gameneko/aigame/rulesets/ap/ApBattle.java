@@ -10,7 +10,7 @@ public final class ApBattle {
     public enum Result { ACTIVE, VICTORY, DEFEAT, ESCAPED }
 
     /** 区分已由规则核心确认的战斗行动。 */
-    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE, REST, INSPECT, CHARGE, RELEASE }
+    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE, REST, INSPECT, CHARGE, RELEASE, RETREAT }
 
     /** 本场战斗的弱点发现与一次性暴击资格。 */
     public enum Weakness { UNSEEN, READY, SPENT }
@@ -53,10 +53,11 @@ public final class ApBattle {
      * @param result 当前战斗结果
      * @param encounterName 遭遇名称
      * @param tactics 本场观察和蓄势状态
+     * @param retreatOpen 遭遇开始时确认的退路是否畅通
      */
     public record Snapshot(int round, int turnIndex, List<String> turnOrder,
                            List<Combatant> combatants, List<BattleEvent> log,
-                           boolean active, Result result, String encounterName, Tactics tactics) {
+                           boolean active, Result result, String encounterName, Tactics tactics, boolean retreatOpen) {
         public Snapshot {
             if (round < 1 || turnIndex < 0) throw new IllegalArgumentException("Invalid combat turn");
             turnOrder = turnOrder == null ? List.of() : List.copyOf(turnOrder);
@@ -86,7 +87,7 @@ public final class ApBattle {
         public Snapshot with(int nextRound, int nextTurnIndex, List<Combatant> nextCombatants,
                              List<BattleEvent> nextLog, boolean nextActive, Result nextResult, Tactics nextTactics) {
             return new Snapshot(nextRound, nextTurnIndex, turnOrder, nextCombatants, nextLog,
-                    nextActive, nextResult, encounterName, nextActive ? nextTactics : nextTactics.withCharge(null));
+                    nextActive, nextResult, encounterName, nextActive ? nextTactics : nextTactics.withCharge(null), retreatOpen);
         }
     }
 

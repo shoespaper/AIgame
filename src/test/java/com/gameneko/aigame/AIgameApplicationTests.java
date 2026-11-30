@@ -881,6 +881,154 @@ class AIgameApplicationTests {
                 .andExpect(jsonPath("$.confirmedEvents[0].amount").value(16));
     }
 
+    /** 验证更多行动可架盾应对扑击，并分别扣除背包药剂与基础药水。 */
+    @Test
+    void mockedBattleChoicesUseShieldAndPotions() throws Exception {
+        String gameId = "battle-items-" + UUID.randomUUID();
+        openApInTown(gameId);
+        performAction(gameId, 0, "create_skill", Map.of("abilityId", "guard", "name", "架盾", "template_id", "skill_guard"))
+                .andExpect(status().isOk());
+        performAction(gameId, 1, "acquire_item", Map.of("itemName", "山草药剂", "itemCategory", "herbal_draught", "itemTier", "common"))
+                .andExpect(status().isOk());
+        NarrativeResponse description = new NarrativeResponse("你完成了行动。", null, List.of("观察局势"));
+        when(narrativeProvider.respond(any()))
+                .thenReturn(new NarrativeResponse("灰背狼靠近。", openWolfEncounter(), List.of("观察局势")), description);
+        assertTrue(stream(mockMvc, gameId, UUID.randomUUID(), Map.of("expectedRevision", 2, "playerInput", "沿路前进"))
+                .getLast().at("/result/game/rulesetState/systems/battle/retreatOpen").asBoolean());
+        performAction(gameId, 3, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk());
+        performAction(gameId, 4, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics.pendingCharge.releaseRound").value(3));
+
+        JsonNode shielded = stream(mockMvc, gameId, UUID.randomUUID(),
+                Map.of("expectedRevision", 5, "choiceId", "use_skill:guard")).getLast().path("result");
+        assertEquals("player", shielded.at("/confirmedEvents/0/target").asText());
+        assertEquals(4, shielded.at("/confirmedEvents/0/amount").asInt());
+        assertEquals("battle_charge_released", shielded.at("/confirmedEvents/2/type").asText());
+        assertEquals(3, shielded.at("/confirmedEvents/2/amount").asInt());
+        assertEquals(28, shielded.at("/game/rulesetState/hpCurrent").asInt());
+        JsonNode remedy = choiceWithLabel(shielded.at("/game/actionChoices"), "使用山草药剂");
+        assertTrue(remedy.at("/presentation/secondary").asBoolean());
+
+        UUID useTurn = UUID.randomUUID();
+        Map<String, Object> useRemedy = Map.of("expectedRevision", 6, "choiceId", remedy.path("id").asText());
+        JsonNode healed = stream(mockMvc, gameId, useTurn, useRemedy).getLast().path("result");
+        assertEquals(5, healed.at("/confirmedEvents/0/amount").asInt());
+        assertEquals(33, healed.at("/game/rulesetState/hpCurrent").asInt());
+        assertEquals(2, healed.at("/game/rulesetState/inventory").size());
+        assertEquals("行动点不足", choiceWithLabel(healed.at("/game/actionChoices"), "撤退")
+                .at("/presentation/unavailableReason").asText());
+        assertRejected(gameId, 7, "retreat", Map.of(), "行动点不足");
+
+        JsonNode potion = stream(mockMvc, gameId, UUID.randomUUID(),
+                Map.of("expectedRevision", 7, "choiceId", "use_potion")).getLast().path("result");
+        assertEquals(1, potion.at("/confirmedEvents/0/amount").asInt());
+        assertEquals(1, potion.at("/game/rulesetState/resources/potions").asInt());
+        assertEquals("battle_rest", potion.at("/game/actionChoices/0/id").asText());
+        assertEquals(1, potion.at("/game/actionChoices").size());
+        verify(narrativeProvider, times(5)).respond(any());
+    }
+
+    /** 验证更多行动绑定敌方或自身目标，技能致胜时当轮发放奖励。 */
+    @Test
+    void mockedBattleChoicesTargetDamageAndSelfHeal() throws Exception {
+        String gameId = "battle-abilities-" + UUID.randomUUID();
+        openApInTown(gameId);
+        performAction(gameId, 0, "create_skill", Map.of("abilityId", "strike", "name", "突刺", "template_id", "skill_single_target_strike"))
+                .andExpect(status().isOk());
+        performAction(gameId, 1, "create_skill", Map.of("abilityId", "heal", "name", "回春", "template_id", "spell_self_heal"))
+                .andExpect(status().isOk());
+        performAction(gameId, 2, "start_battle", Map.of("monsterId", "high")).andExpect(status().isOk());
+        when(narrativeProvider.respond(any())).thenReturn(new NarrativeResponse("你完成了行动。", null, List.of("继续战斗")));
+        JsonNode strike = stream(mockMvc, gameId, UUID.randomUUID(),
+                Map.of("expectedRevision", 3, "choiceId", "use_skill:strike")).getLast().path("result");
+        assertEquals("enemy-1", strike.at("/confirmedEvents/0/target").asText());
+        assertEquals(7, strike.at("/game/rulesetState/systems/battle/combatants/1/hp").asInt());
+        JsonNode heal = stream(mockMvc, gameId, UUID.randomUUID(),
+                Map.of("expectedRevision", 4, "choiceId", "cast_spell:heal")).getLast().path("result");
+        assertEquals("player", heal.at("/confirmedEvents/0/target").asText());
+        assertEquals(7, heal.at("/game/rulesetState/spCurrent").asInt());
+        performAction(gameId, 5, "use_skill", Map.of("abilityId", "strike")).andExpect(status().isOk());
+        JsonNode victory = stream(mockMvc, gameId, UUID.randomUUID(),
+                Map.of("expectedRevision", 6, "choiceId", "use_skill:strike")).getLast().path("result");
+        assertEquals("VICTORY", victory.at("/game/rulesetState/systems/battle/result").asText());
+        assertEquals(2, victory.at("/confirmedEvents/0/amount").asInt());
+        assertEquals(10, victory.at("/game/rulesetState/xp").asInt());
+        assertTrue(victory.at("/game/actionChoices").isEmpty());
+    }
+
+    /** 验证撤退只使用开战确认的退路，且已保存的撤退不会重做或触发扑击。 */
+    @Test
+    void mockedRetreatRejectsBlockedAndEscapesBeforePounce() throws Exception {
+        String blockedGame = "retreat-blocked-" + UUID.randomUUID();
+        openApInTown(blockedGame);
+        mockMvc.perform(post("/api/games/{gameId}/actions", blockedGame).contentType(APPLICATION_JSON).content("""
+                {"expectedRevision":0,"type":"start_battle","arguments":[
+                  {"name":"monsterId","type":"text","text":"greyback_wolf"},
+                  {"name":"retreatOpen","type":"flag","flag":true}]}
+                """)).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error").value("退路须由 GM 在开战时确认"));
+        performAction(blockedGame, 0, "start_battle", Map.of("monsterId", "greyback_wolf"))
+                .andExpect(status().isOk());
+        JsonNode blocked = stream(mockMvc, blockedGame, UUID.randomUUID(),
+                Map.of("expectedRevision", 1, "choiceId", "retreat")).getLast();
+        assertEquals("ENGINE_ACTION_REJECTED", blocked.path("code").asText());
+        assertEquals("退路尚未确认畅通", blocked.path("message").asText());
+        mockMvc.perform(get("/api/games/{gameId}", blockedGame)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value(1))
+                .andExpect(jsonPath("$.rulesetState.systems.battle.log.length()").value(0));
+        verifyNoInteractions(narrativeProvider);
+
+        String openGame = "retreat-open-" + UUID.randomUUID();
+        openApInTown(openGame);
+        when(narrativeProvider.respond(any()))
+                .thenReturn(new NarrativeResponse("灰背狼挡在前方。", openWolfEncounter(), List.of("观察弱点")),
+                        new NarrativeResponse("灰背狼逼近，但身后的道路仍然畅通。", null, List.of("观察弱点")))
+                .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
+        JsonNode opened = stream(mockMvc, openGame, UUID.randomUUID(), "走向林边").getLast().path("result");
+        assertTrue(opened.at("/game/rulesetState/systems/battle/retreatOpen").asBoolean());
+        performAction(openGame, 1, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk());
+        performAction(openGame, 2, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics.pendingCharge.releaseRound").value(3));
+        UUID retreatTurn = UUID.randomUUID();
+        Map<String, Object> retreat = Map.of("expectedRevision", 3, "choiceId", "retreat");
+        JsonNode receipt = stream(mockMvc, openGame, retreatTurn, retreat).getLast().path("result");
+        assertTrue(receipt.path("receiptOnly").asBoolean());
+        assertEquals(4, receipt.at("/game/revision").asInt());
+        assertEquals("ESCAPED", receipt.at("/game/rulesetState/systems/battle/result").asText());
+        assertEquals(2, receipt.at("/game/rulesetState/systems/battle/combatants/0/currentAp").asInt());
+        assertEquals(5, receipt.at("/game/rulesetState/systems/battle/log").size());
+        assertTrue(receipt.at("/game/rulesetState/systems/battle/tactics/pendingCharge").isNull());
+        assertEquals(31, receipt.at("/game/rulesetState/hpCurrent").asInt());
+        assertEquals(10, receipt.at("/game/rulesetState/spCurrent").asInt());
+        assertEquals(2, receipt.at("/game/rulesetState/resources/potions").asInt());
+        assertEquals(0, receipt.at("/game/rulesetState/xp").asInt());
+        assertEquals(15, receipt.at("/game/rulesetState/resources/copper").asInt());
+        assertEquals("battle_retreated", receipt.at("/confirmedEvents/0/type").asText());
+        assertEquals(1, receipt.path("confirmedEvents").size());
+        MockMvc fresh = MockMvcBuilders.standaloneSetup(new NarrationStreamController(narrativeApplication)).build();
+        assertEquals(receipt, stream(fresh, openGame, retreatTurn, retreat).getLast().path("result"));
+        verify(narrativeProvider, times(12)).respond(any());
+        performAction(openGame, 4, "start_battle", Map.of("monsterId", "high")).andExpect(status().isOk());
+    }
+
+    /** 创建 GM 发起的灰背狼遭遇，确认场景允许撤退。 */
+    private static ActionIntent openWolfEncounter() {
+        return new ActionIntent("start_battle", "", List.of(
+                new ActionIntent.Argument("monsterId", new InitializationValue.Text("greyback_wolf")),
+                new ActionIntent.Argument("retreatOpen", new InitializationValue.Flag(true))));
+    }
+
+    /** 按显示标签查找某个既有选项，用于读取服务器生成的标识。
+     * @param choices 服务器返回的选项数组
+     * @param label 要查找的选项显示名称
+     */
+    private static JsonNode choiceWithLabel(JsonNode choices, String label) {
+        for (JsonNode choice : choices) {
+            if (label.equals(choice.path("label").asText())) return choice;
+        }
+        throw new AssertionError("缺少候选行动：" + label);
+    }
+
     /** 验证直接接取只结算一次，遇到过长选项后可以在第十次补全描写。 */
     @Test
     void streamedChoiceUsesTenDescriptionAttemptsWithoutReapplyingAction() throws Exception {

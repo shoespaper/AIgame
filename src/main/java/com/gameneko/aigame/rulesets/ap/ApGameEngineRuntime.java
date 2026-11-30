@@ -1,6 +1,7 @@
 package com.gameneko.aigame.rulesets.ap;
 
 import com.gameneko.aigame.rulesets.ap.ApContent.AbilityDefinition;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.Ability;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ExchangeSide;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ExchangeWithNpc;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.Item;
@@ -23,6 +24,7 @@ import com.gameneko.aigame.engine.WorldState;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.MissingNode;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -38,9 +40,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     private static final String NARRATIVE_BATTLE_ACTION = "narrative_battle_action";
     private static final String BATTLE_REST = "battle_rest";
     private static final String INSPECT_ENEMY = "inspect_enemy";
+    private static final String RETREAT = "retreat";
     private static final Set<String> BATTLE_ACTIONS = Set.of(
             "attack", "defend", "use_skill", "cast_spell", "use_item", "use_potion",
-            NARRATIVE_BATTLE_ACTION, BATTLE_REST, INSPECT_ENEMY);
+            NARRATIVE_BATTLE_ACTION, BATTLE_REST, INSPECT_ENEMY, RETREAT);
     private static final int MAX_QUEST_OFFERS = 4;
     private static final String EXCHANGE = "exchange_with_npc";
     private static final String CONFIRM_EXCHANGE = "confirm_npc_exchange";
@@ -172,11 +175,13 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("grant_experience", "获得经验值。", List.of(
                         new SupportedAction.Parameter("amount", "integer", "经验值数量", true))),
                 new SupportedAction("start_battle", "场景发生遭遇时，选择一只符合叙事的怪物素材。场景中有其他怪物时，当前战斗结束后再决定是否开下一场。由 AP 按模板生成并结算。",
-                        List.of(new SupportedAction.Parameter("monsterId", "text", "世界素材 monster_types 中的怪物 ID", true))),
+                        List.of(new SupportedAction.Parameter("monsterId", "text", "世界素材 monster_types 中的怪物 ID", true),
+                                new SupportedAction.Parameter("retreatOpen", "flag", "根据开战场景确认有可用退路时填 true；省略按未确认处理，本场沿用该事实", false))),
                 new SupportedAction("attack", "普通攻击。", List.of(new SupportedAction.Parameter("targetId", "text", "战斗目标标识", true))),
                 new SupportedAction("use_skill", "使用已学技能，包括防御技。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
                 new SupportedAction("cast_spell", "施放已学法术。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
                 new SupportedAction(BATTLE_REST, "战斗中用整回合喘息，恢复最多 3 点行动点，敌方照常行动。零行动点时只能休息。", List.of()),
+                new SupportedAction(RETREAT, "玩家明确选择撤退时使用。开战时已确认退路畅通且有至少 2 AP 才能撤退。成功后结束本场且不发胜利奖励。", List.of()),
                 new SupportedAction(INSPECT_ENEMY, "玩家明确观察弱点、战斗习惯或预判敌方动作时使用。观察消耗 2 AP；必须根据确认事件描写实际发现及已蓄势的征兆。",
                         List.of(new SupportedAction.Parameter("targetId", "text", "本场存活敌方单位的标识", true))),
                 new SupportedAction(NARRATIVE_BATTLE_ACTION, "玩家在战斗中选择喊话、虚张声势或随口观望等通用叙事行动时使用本动作。"
@@ -232,7 +237,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         + "已经登记的委托直接沿用，无需再次提交。", BATCH_QUEST_OFFER_PARAMETERS));
     }
 
-    /** 约束委托验收与交换方案的来源，并保护交换确认入口。
+    /** 校验委托验收、交换确认和开战退路条件的动作来源。
      * @param intent 待校验的动作意图
      * @param source 由服务端确定的提交来源
      */
@@ -244,6 +249,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         }
         if ((CONFIRM_EXCHANGE.equals(type) || CANCEL_EXCHANGE.equals(type)) && source != ActionSource.PLAYER_CHOICE) {
             throw new IllegalArgumentException("须由玩家通过当前确认卡处理交易");
+        }
+        if ("start_battle".equals(type) && source != ActionSource.NARRATIVE_PROPOSAL
+                && intent.arguments().stream().anyMatch(argument -> "retreatOpen".equals(argument.name()))) {
+            throw new IllegalArgumentException("退路须由 GM 在开战时确认");
         }
     }
 
@@ -283,7 +292,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 .toList();
     }
 
-    /** 从当前玩家回合生成合法的普攻、防御和战斗休息选项。
+    /** 从权威战斗状态生成常用、可展开及暂不可用的撤退选项。
      * @param state 当前正在战斗的权威 AP 状态
      */
     private List<EngineActionChoice> battleChoices(ApRulesetRuntime.ApState state) {
@@ -303,7 +312,54 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         if (runtime.validate(state, toAction(rest, state, null), content).accepted()) {
             choices.add(new EngineActionChoice(BATTLE_REST, "战斗休息", rest));
         }
+        ApBattle.Combatant player = state.battle().currentActor();
+        if (player.player() && player.alive() && player.currentAp() > 0) addMoreBattleChoices(state, choices);
         return List.copyOf(choices);
+    }
+
+    /** 追加已学技能、背包道具和撤退，按钮与回合均绑定权威标识。
+     * @param state 当前玩家可行动的 AP 状态
+     * @param choices 累加展示所用的列表
+     */
+    private void addMoreBattleChoices(ApRulesetRuntime.ApState state, List<EngineActionChoice> choices) {
+        ApBattle.Combatant player = state.battle().currentActor();
+        ApBattle.Combatant enemy = state.battle().combatants().stream()
+                .filter(unit -> !unit.player() && unit.alive()).findFirst().orElseThrow();
+        List<Ability> abilities = new ArrayList<>(state.skills());
+        abilities.addAll(state.spells());
+        for (Ability ability : abilities) {
+            boolean spell = "spell".equals(ability.kind());
+            String type = spell ? "cast_spell" : "use_skill";
+            String target = ApRulesetRuntime.targetsOpponent(ability) ? enemy.id() : player.id();
+            ActionIntent intent = new ActionIntent(type, ability.id(),
+                    List.of(new ActionIntent.Argument("targetId", new InitializationValue.Text(target))));
+            addMoreChoice(state, choices, type + ":" + ability.id(),
+                    (spell ? "施放" : "使用") + ability.name(), intent);
+        }
+        addMoreChoice(state, choices, "use_potion", "喝药水", new ActionIntent("use_potion", "", List.of()));
+        for (String name : state.inventory().stream().filter(item -> !ApRulesetRuntime.isPotion(item.name()))
+                .map(Item::name).distinct().toList()) {
+            String id = "use_item:" + UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+            addMoreChoice(state, choices, id, "使用" + name, new ActionIntent("use_item", name, List.of()));
+        }
+        ActionIntent retreat = new ActionIntent(RETREAT, "", List.of());
+        ActionValidation valid = runtime.validate(state, toAction(retreat, state, null), content);
+        choices.add(new EngineActionChoice(RETREAT, "撤退", retreat, null,
+                new EngineActionChoice.Presentation(true, valid.accepted() ? null : valid.reason())));
+    }
+
+    /** 仅将通过当前 AP 规则校验的动作放到更多行动中。
+     * @param state 当前玩家可行动的 AP 状态
+     * @param choices 累加合法选项的列表
+     * @param id 选项标识
+     * @param label 玩家看到的行动文字
+     * @param intent 当前选项绑定的动作
+     */
+    private void addMoreChoice(ApRulesetRuntime.ApState state, List<EngineActionChoice> choices,
+                               String id, String label, ActionIntent intent) {
+        if (runtime.validate(state, toAction(intent, state, null), content).accepted()) {
+            choices.add(new EngineActionChoice(id, label, intent, null, new EngineActionChoice.Presentation(true, null)));
+        }
     }
 
     /** 拒绝战斗中省略结构化行动的模型提案。
@@ -515,13 +571,17 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case "use_potion" -> itemAction(state, "potion");
             case "advance_day" -> new ApRulesetRuntime.AdvanceDay();
             case "grant_experience" -> new ApRulesetRuntime.GrantExperience(longArg(intent, "amount", 0));
-            case "start_battle" -> new ApRulesetRuntime.StartBattle("遭遇", textArg(intent, "monsterId", ""));
+            case "start_battle" -> new ApRulesetRuntime.StartBattle("遭遇", textArg(intent, "monsterId", ""), retreatOpen(intent));
             case "attack" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.ATTACK, textArg(intent, "targetId", intent.target()), "", "");
             case "use_skill" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SKILL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");
             case "cast_spell" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SPELL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");
             case BATTLE_REST -> {
                 if (!fields.isEmpty() || !intent.target().isBlank()) throw new IllegalArgumentException("战斗休息无需参数或结算目标。");
                 yield new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.REST, "", "", "");
+            }
+            case RETREAT -> {
+                if (!fields.isEmpty() || !intent.target().isBlank()) throw new IllegalArgumentException("撤退无需参数或目标。");
+                yield new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.RETREAT, "", "", "");
             }
             case INSPECT_ENEMY -> {
                 if (!Set.of("targetId").containsAll(fields)) throw new IllegalArgumentException("战术观察只接受目标标识。");
@@ -718,5 +778,17 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             throw new IllegalArgumentException("动作参数必须是整数：" + name);
         }
         return fallback;
+    }
+
+    /** 读取开战时已确认的退路条件，缺省表示未确认。
+     * @param intent 发起遭遇的结构化意图
+     */
+    private static boolean retreatOpen(ActionIntent intent) {
+        for (ActionIntent.Argument argument : intent.arguments()) {
+            if (!"retreatOpen".equals(argument.name())) continue;
+            if (argument.value() instanceof InitializationValue.Flag flag) return flag.value();
+            throw new IllegalArgumentException("retreatOpen 必须是布尔值");
+        }
+        return false;
     }
 }

@@ -276,6 +276,10 @@ public final class NarrativeApplicationService {
         EngineActionChoice choice = gameActionService.actionChoices(instance).stream()
                 .filter(candidate -> candidate.id().equals(choiceId)).findFirst()
                 .orElseThrow(() -> GameRequestException.invalid("此行动已不可用，请选择当前可用的行动。"));
+        if (choice.presentation() != null && choice.presentation().unavailableReason() != null) {
+            throw GameRequestException.action(GameRequestException.Code.ENGINE_ACTION_REJECTED,
+                    choice.presentation().unavailableReason(), instance, choice.intent().type(), expectedRevision);
+        }
         GameActionService.AppliedAction applied = gameActionService.applyChoice(
                 gameId, expectedRevision, choice.intent(), turnId);
         GameInstance<?> committed = applied.instance();

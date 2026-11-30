@@ -117,7 +117,7 @@ public final class NarrationStreamController {
         } catch (GameRequestException failure) {
             terminal = failed(failure.code().name(), switch (failure.code()) {
                 case REVISION_MISMATCH -> "游戏状态已更新，请根据当前状态重新发送。";
-                case PENDING_CONFIRMATION -> failure.getMessage();
+                case PENDING_CONFIRMATION, ENGINE_ACTION_REJECTED -> failure.getMessage();
                 case MODEL_CONFIGURATION_REQUIRED -> "请在设置中启用并配置叙事模型。";
                 case SAVE_NOT_FOUND -> "这份存档已不存在。";
                 default -> session.request().choiceId() == null ? "这条消息暂时无法处理，请检查输入后重试。"

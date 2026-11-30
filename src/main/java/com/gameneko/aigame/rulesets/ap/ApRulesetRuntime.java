@@ -220,6 +220,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 ? combatAbility(state, actor, action) : null;
         int cost = switch (kind) {
             case ATTACK, DEFEND, DODGE, INSPECT -> BASIC_ATTACK_COST;
+            case RETREAT -> 2;
             case HEAVY -> 3;
             case ITEM, FOCUS, NARRATIVE -> 1;
             case REST -> 0;
@@ -230,18 +231,20 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         if (kind == ApBattle.ActionKind.REST && actor.currentAp() == actor.maxAp()) {
             throw new IllegalArgumentException("行动点已满，无需战斗休息");
         }
+        if (kind == ApBattle.ActionKind.RETREAT && (!actor.player() || !battle.retreatOpen())) {
+            throw new IllegalArgumentException("退路尚未确认畅通");
+        }
         if (actor.currentAp() < cost) throw new IllegalArgumentException("行动点不足");
         if (ability != null && actor.sp() < ability.spCost()) throw new IllegalArgumentException("法力不足");
 
         ApBattle.Combatant target = null;
-        boolean needsOpponent = kind == ApBattle.ActionKind.ATTACK || kind == ApBattle.ActionKind.HEAVY
+        boolean targetsOpponent = kind == ApBattle.ActionKind.ATTACK || kind == ApBattle.ActionKind.HEAVY
                 || kind == ApBattle.ActionKind.INSPECT || kind == ApBattle.ActionKind.RELEASE
-                || (ability != null && switch (ability.mechanic().category()) {
-                    case DAMAGE, ATTACK_MODIFIER, DAMAGE_DEBUFF, DOT, DEBUFF -> true;
-                    default -> false;
-                });
-        if (needsOpponent) {
-            target = target(battle, action.targetId());
+                || (ability != null && targetsOpponent(ability));
+        if (targetsOpponent) {
+            target = ability != null && (action.targetId() == null || action.targetId().isBlank())
+                    ? battle.combatants().stream().filter(unit -> !unit.player() && unit.alive()).findFirst().orElse(null)
+                    : target(battle, action.targetId());
             if (target == null || target.player() == actor.player()) {
                 throw new IllegalArgumentException("无效的战斗目标：" + action.targetId());
             }
@@ -253,6 +256,16 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             throw new IllegalArgumentException("战斗中没有可用的指定道具");
         }
         return new PreparedBattleAction(actor, target, ability, cost);
+    }
+
+    /** 返回能力是否指向战斗中的敌方单位。
+     * @param ability 已学或解析了绑定模板的能力
+     */
+    static boolean targetsOpponent(Ability ability) {
+        return switch (ability.mechanic().category()) {
+            case DAMAGE, ATTACK_MODIFIER, DAMAGE_DEBUFF, DOT, DEBUFF -> true;
+            default -> false;
+        };
     }
 
     /** 检查角色是否有可用于本回合的道具。
@@ -496,7 +509,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 .sorted(Comparator.comparingInt(ApBattle.Combatant::speed).reversed().thenComparing(ApBattle.Combatant::id)).toList();
         List<String> order = combatants.stream().map(ApBattle.Combatant::id).toList();
         ApBattle.Snapshot battle = new ApBattle.Snapshot(1, 0, order, combatants, List.of(), true,
-                ApBattle.Result.ACTIVE, start.encounterName(), ApBattle.Tactics.initial());
+                ApBattle.Result.ACTIVE, start.encounterName(), ApBattle.Tactics.initial(), start.retreatOpen());
         return continueBattle(result(state.withSystems(state.systems().withBattle(battle)),
                 new ApEvent("battle_started", 1, "遭遇了「" + monster.name() + "」。", "player", monster.id())), false, content);
     }
@@ -630,9 +643,14 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             values = replace(values, actor);
             eventType = "battle_charge";
             detail = known.chargeCue() + "已开始蓄势，将在第 " + releaseRound + " 轮的敌方回合尝试扑击。";
-        } else if (kind == ApBattle.ActionKind.NARRATIVE) {
+        } else if (kind == ApBattle.ActionKind.NARRATIVE || kind == ApBattle.ActionKind.RETREAT) {
             actor = actor.withAp(actor.currentAp() - cost);
             values = replace(values, actor);
+            if (kind == ApBattle.ActionKind.RETREAT) {
+                eventType = "battle_retreated";
+                outcome = "ESCAPED";
+                detail = "已成功撤出本场战斗。";
+            }
         } else if (action.action() == ApBattle.ActionKind.DODGE) {
             actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), actor.currentAp() - cost, actor.guard(), actor.exposedRounds(), false, true, actor.statuses(), actor.usedAbilities()); values = replace(values, actor);
         } else if (action.action() == ApBattle.ActionKind.FOCUS) {
@@ -716,7 +734,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 cost, spCost, powerUsed, damage, hpRestored, outcome, effect);
         List<ApBattle.BattleEvent> log = new ArrayList<>(battle.log());
         log.add(event);
-        ApBattle.Result result = battleResult(values);
+        ApBattle.Result result = kind == ApBattle.ActionKind.RETREAT ? ApBattle.Result.ESCAPED : battleResult(values);
         ApBattle.Snapshot nextBattle = battle.with(battle.round(), battle.turnIndex(), values, log,
                 result == ApBattle.Result.ACTIVE, result, tactics);
         ApState next = state.withVitality(playerHp(values, state.hpCurrent()), playerSp(values, state.spCurrent()))
@@ -730,6 +748,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             case INSPECT -> "战术观察";
             case CHARGE -> "蓄势";
             case RELEASE -> "扑击";
+            case RETREAT -> "撤退";
             case SKILL, SPELL, ITEM -> effect;
             default -> action.action().name().toLowerCase(Locale.ROOT);
         };
@@ -771,7 +790,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 events.addAll(turn.events());
             }
         }
-        if (!state.battle().active()) {
+        if (!state.battle().active() && state.battle().result() != ApBattle.Result.ESCAPED) {
             RulesetResolution<ApState, ApEvent> settled = settleBattle(state);
             state = settled.nextState();
             events.addAll(settled.events());
@@ -1131,8 +1150,9 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     /** 按 GM 指定的素材发起普通遭遇。
      * @param encounterName 遭遇展示名称
      * @param monsterId 已登记的怪物素材标识
+     * @param retreatOpen GM 已根据场景确认的退路是否畅通
      */
-    public record StartBattle(String encounterName, String monsterId) implements ApAction {
+    public record StartBattle(String encounterName, String monsterId, boolean retreatOpen) implements ApAction {
         /** 返回开始战斗的动作标识。 */
         public String type() { return "start_battle"; }
     }

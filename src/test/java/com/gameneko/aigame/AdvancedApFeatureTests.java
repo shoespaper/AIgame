@@ -108,7 +108,7 @@ class AdvancedApFeatureTests {
     @Test
     void battleUsesInitiativeAndIntegerMitigationFormula() {
         var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
-        ApRulesetRuntime.ApState started = runtime.resolve(state, new ApRulesetRuntime.StartBattle("test", "high"), 0,
+        ApRulesetRuntime.ApState started = runtime.resolve(state, new ApRulesetRuntime.StartBattle("test", "high", false), 0,
                 ApTemplateFixture.confirmed(catalog)).nextState();
         var battle = started.systems().battle();
         assertEquals(2, battle.combatants().size());

@@ -20,6 +20,7 @@ public record WorldInitializationResponse(
         String mainQuest,
         long day,
         String time,
+        WorldState.Period period,
         Map<String, Boolean> flags,
         String originScene,
         List<TimedEvent> deadlineEvents,
@@ -33,7 +34,7 @@ public record WorldInitializationResponse(
         return new WorldInitializationResponse(
                 state.worldId(), state.contentVersion(), state.revision(),
                 state.setting(), state.settingDescription(), state.location(), state.currentRegion(),
-                state.mainQuest(), state.day(), state.time(),
+                state.mainQuest(), state.day(), state.time(), state.period(),
                 state.flags(), state.originScene(), state.deadlineEvents(), state.worldEvents(), state.activePriceModifiers());
     }
 }

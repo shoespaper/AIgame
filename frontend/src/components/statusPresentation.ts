@@ -71,7 +71,6 @@ export interface QuestView {
 export interface RulesView {
   difficultyLabel: string
   talentLabel: string
-  effects: string[]
   rulesetLabel: string
 }
 
@@ -187,12 +186,47 @@ export function isApBattleActive(state: JsonMap | null): boolean {
 /** 从战斗中的玩家单位读取当前和最大 AP。
  * @param state 服务端返回的 AP 规则状态，可为空
  */
-export function parseApBattlePoints(state: JsonMap | null): { current: number; max: number } | null {
+export function parseApBattlePoints(state: JsonMap | null): { current: number; max: number; base: number } | null {
   const battle = asMap(asMap(state?.systems)?.battle)
   if (battle?.active !== true) return null
   const player = asList(battle.combatants).map(asMap).find(unit => unit?.player === true)
   if (!player || typeof player.currentAp !== 'number' || typeof player.maxAp !== 'number') return null
-  return { current: player.currentAp, max: player.maxAp }
+  return { current: player.currentAp, max: player.maxAp, base: asNum(state?.baseBattleAp, player.maxAp) }
+}
+
+/** 判断角色是否因缺粮而处于饥饿。
+ * @param state 服务端 AP 状态，可为空
+ */
+export function isApHungry(state: JsonMap | null): boolean {
+  return asMap(state?.systems)?.hungry === true
+}
+
+/** 从权威状态读取角色状态和当前战斗效果。
+ * @param state 服务端 AP 状态，可为空
+ */
+export function parseApStatuses(state: JsonMap | null): string[] {
+  const statuses: string[] = []
+  if (isApHungry(state)) statuses.push('饥饿 · AP 上限减半，无法恢复')
+  for (const entry of asList(state?.statusEffects)) {
+    const effect = asMap(entry)
+    const name = asStr(effect?.name)
+    if (!name) continue
+    const duration = asNum(effect?.duration)
+    statuses.push([name, duration > 0 ? `剩 ${duration} 天` : '', asStr(effect?.penalty)].filter(Boolean).join(' · '))
+  }
+  const battle = asMap(asMap(state?.systems)?.battle)
+  if (battle?.active !== true) return statuses
+  const player = asList(battle.combatants).map(asMap).find(unit => unit?.player === true)
+  if (player?.defending === true) statuses.push('防御 · 下次直接受击的基础减免 ×2')
+  for (const entry of asList(player?.statuses)) {
+    const status = asMap(entry)
+    const amount = asNum(status?.amount)
+    const duration = asNum(status?.duration)
+    if (status?.effect === 'poison') statuses.push(`中毒 · 行动前扣最大生命 ${amount}%，剩 ${duration} 次`)
+    else if (status?.effect === 'vulnerability') statuses.push(`破绽 · 下次直接受击的基础减免 −${amount}`)
+    else if (asStr(status?.name)) statuses.push(asStr(status?.name))
+  }
+  return statuses
 }
 
 /** 将玩家或 NPC 库存转换为界面物品列表。
@@ -292,19 +326,9 @@ export function parseRules(state: JsonMap | null, rulesetId: string | null): Rul
   const talent = asMap(state?.uniqueTalent)
   const talentName = asStr(talent?.name)
   const talentAwakened = asBool(talent?.awakened)
-  const effects = asList(state?.statusEffects).map((entry) => {
-    const effect = asMap(entry)
-    const name = asStr(effect?.name)
-    if (!name) return null
-    const duration = asNum(effect?.duration)
-    const penalty = asStr(effect?.penalty)
-    const parts = [name, duration > 0 ? `${duration} 回合` : '', penalty].filter(Boolean)
-    return parts.join(' · ')
-  }).filter((text): text is string => text !== null)
   return {
     difficultyLabel: label(DIFFICULTY_LABELS, asStr(state?.difficulty)),
     talentLabel: talentName ? `${talentName} · ${talentAwakened ? '已觉醒' : '未觉醒'}` : '无',
-    effects,
     rulesetLabel: rulesetId ? rulesetId.toUpperCase() : '纯叙事',
   }
 }

@@ -40,11 +40,12 @@ public record ApContent(Map<String, TalentDefinition> talents, Map<String, Abili
      * @param enemyApMultiplierPercent 敌方行动点倍率，以百分比表示
      * @param experienceMultiplierPercent 经验奖励倍率，以百分比表示
      * @param goldMultiplierPercent 铜币奖励倍率，以百分比表示
+     * @param poisonPercent 中毒每次扣除最大生命的百分比
      */
     record DifficultyDefinition(long startingCopper, long startingRations,
                                 long startingPotions, int hpRecoveryBonus, String label, String description,
                                 int enemyHpMultiplierPercent, int enemyPowerMultiplierPercent, int enemyApMultiplierPercent,
-                                int experienceMultiplierPercent, int goldMultiplierPercent) {}
+                                int experienceMultiplierPercent, int goldMultiplierPercent, int poisonPercent) {}
 
     /** 保存 AP 可授予角色的天赋资料。
      * @param name 天赋名称
@@ -105,8 +106,10 @@ public record ApContent(Map<String, TalentDefinition> talents, Map<String, Abili
      * @param attackPower 标准难度普通攻击威力
      * @param maxAp 标准难度行动点上限
      * @param tactics 蓄势及观察配置，普通怪物为 null
+     * @param poisonous 普通攻击命中后是否施加中毒
      */
-    public record MonsterDefinition(String id, String name, int maxHp, int attackPower, int maxAp, MonsterTactics tactics) {}
+    public record MonsterDefinition(String id, String name, int maxHp, int attackPower, int maxAp, MonsterTactics tactics,
+                                    boolean poisonous) {}
 
     /** 定义首批怪物的蓄势策略及供 GM 描写的战术线索。
      * @param chargeHpPercent 允许开始蓄势的生命百分比上限

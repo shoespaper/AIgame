@@ -5,6 +5,7 @@ import com.gameneko.aigame.application.port.GameRepository.NarrationReceipt;
 import com.gameneko.aigame.content.ContentCatalog;
 import com.gameneko.aigame.content.WorldDefinition;
 import com.gameneko.aigame.engine.*;
+import com.gameneko.aigame.engine.EngineResolution.TimeAdvance;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -129,7 +130,7 @@ public final class GameActionService {
      */
     private AppliedAction resolveTurn(GameInstance<?> loaded, ActionIntent intent,
                                       Map<String, InitializationValue> updates, ActionSource source) {
-        Map<String, InitializationValue> accepted = WorldUpdatePolicy.accepted(updates);
+        Map<String, InitializationValue> accepted = WorldUpdatePolicy.accepted(updates, loaded.worldState().period() != null);
         if (intent == null) {
             if (loaded.rulesetId() != null) {
                 GameEngineRuntime<?, ?> runtime = runtimeFor(loaded, contentCatalog.world(loaded.worldId()));
@@ -152,18 +153,29 @@ public final class GameActionService {
         EngineResolution<?> resolution = resolveRuntime(runtime, loaded, intent, source);
         long nextRevision = loaded.revision() + 1;
         WorldState world = loaded.worldState();
-        WorldState nextWorld = resolution.advancesDay()
-                ? world.advanceDay().withRevision(nextRevision) : world.withRevision(nextRevision);
-        List<WorldEvent> newEvents = nextWorld.worldEvents().subList(world.worldEvents().size(), nextWorld.worldEvents().size());
+        WorldState nextWorld = world;
         GameState nextState = resolution.nextState();
         List<ConfirmedEvent> confirmed = new ArrayList<>(resolution.events());
-        if (resolution.advancesDay()) {
+        if (resolution.timeAdvance() != TimeAdvance.NONE) {
+            if (world.period() == null) {
+                nextWorld = world.advanceDay();
+            } else {
+                do {
+                    nextWorld = nextWorld.advancePeriod();
+                    EngineResolution<?> period = onPeriodStarted(runtime, nextState, nextWorld);
+                    nextState = period.nextState();
+                    confirmed.addAll(period.events());
+                } while (resolution.timeAdvance() == TimeAdvance.NEXT_DAY && nextWorld.day() == world.day());
+            }
+        }
+        List<WorldEvent> newEvents = nextWorld.worldEvents().subList(world.worldEvents().size(), nextWorld.worldEvents().size());
+        if (nextWorld.day() != world.day()) {
             EngineResolution<?> afterAdvance = afterWorldAdvance(runtime, nextState, nextWorld.day(),
                     loaded.gameId().hashCode() ^ nextRevision, newEvents);
             nextState = afterAdvance.nextState();
             confirmed.addAll(afterAdvance.events());
         }
-        nextWorld = nextWorld.applyWorldUpdates(accepted);
+        nextWorld = nextWorld.applyWorldUpdates(accepted).withRevision(nextRevision);
         GameInstance<?> next = loaded.withProgress(nextWorld, nextState);
         return new AppliedAction(next, confirmed, newEvents);
     }
@@ -251,6 +263,16 @@ public final class GameActionService {
             throw GameRequestException.action(GameRequestException.Code.ENGINE_ACTION_REJECTED, exception.getMessage(),
                     instance, intent.type(), instance.revision());
         }
+    }
+
+    /** 将刚开始的结构化时段交给所选引擎。
+     * @param runtime 选中引擎的运行时
+     * @param state 进入时段前的引擎状态
+     * @param world 已进入新时段的世界状态
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static EngineResolution<?> onPeriodStarted(GameEngineRuntime runtime, GameState state, WorldState world) {
+        return runtime.onPeriodStarted(state, world);
     }
 
     /** 将新的一天和已确认的事件事实交给所选引擎。

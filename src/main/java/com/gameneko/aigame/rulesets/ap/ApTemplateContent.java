@@ -49,7 +49,7 @@ public final class ApTemplateContent {
                     case "npc_types" -> npcs.put(id, new NpcTemplate(List.of(description), "", 0, false, false, false, false));
                     case "talent_types" -> talents.put(id, new TalentDefinition(name, description));
                     case "item_types" -> items.put(id + ":common", new ItemTemplate(new IntRange(1, 1),
-                            params.path("healing").asInt(), 0, false, 0, 0));
+                            params.path("healing").asInt(), 0, "cure_poison".equals(rule.path("rule_type").asText()), 0, 0));
                     default -> throw new IllegalArgumentException("未知素材类别：" + group);
                 }
             }
@@ -71,7 +71,8 @@ public final class ApTemplateContent {
                         parameters.path("weakness_hint").asText(), parameters.path("attack_habit").asText())
                 : null;
         return new MonsterDefinition(id, name, parameters.path("max_hp").intValue(),
-                parameters.path("attack_power").intValue(), parameters.path("max_ap").asInt(4), tactics);
+                parameters.path("attack_power").intValue(), parameters.path("max_ap").asInt(4), tactics,
+                "poison_attack".equals(rule.path("rule_type").asText()));
     }
 
     /** 读取世界素材引用的已登记 AP 模板。
@@ -101,11 +102,17 @@ public final class ApTemplateContent {
         JsonNode p = rule.path("parameters");
         AbilityMechanic.Category category = switch (rule.path("rule_type").asText()) {
             case "single_target_damage", "spell_damage" -> AbilityMechanic.Category.DAMAGE;
+            case "poison_strike", "vulnerability_strike" -> AbilityMechanic.Category.DAMAGE_DEBUFF;
             case "self_heal" -> AbilityMechanic.Category.SELF_HEAL;
             case "defend" -> AbilityMechanic.Category.SELF_BUFF;
             default -> throw new IllegalArgumentException("无效的 AP 技能模板");
         };
-        AbilityMechanic mechanic = new AbilityMechanic(category, "", 0, 1, p.path("power").asInt(), 100,
+        String effect = switch (rule.path("rule_type").asText()) {
+            case "poison_strike" -> ApRulesetRuntime.POISON;
+            case "vulnerability_strike" -> ApRulesetRuntime.VULNERABILITY;
+            default -> "";
+        };
+        AbilityMechanic mechanic = new AbilityMechanic(category, effect, 0, 1, p.path("power").asInt(), 100,
                 p.path("healing").asInt(), "guard", p.path("guard").asInt(), false, false, "active");
         return new AbilityDefinition(id, kind, 1, p.path("ap_cost").asInt(),
                 p.path("sp_cost").asInt(), p.path("power").asInt(), Map.of(), name, description, description, mechanic);

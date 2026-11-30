@@ -10,7 +10,7 @@ public final class ApBattle {
     public enum Result { ACTIVE, VICTORY, DEFEAT, ESCAPED }
 
     /** 区分已由规则核心确认的战斗行动。 */
-    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE, REST, INSPECT, CHARGE, RELEASE, RETREAT }
+    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE, REST, INSPECT, CHARGE, RELEASE, RETREAT, WAIT }
 
     /** 本场战斗的弱点发现与一次性暴击资格。 */
     public enum Weakness { UNSEEN, READY, SPENT }
@@ -86,7 +86,8 @@ public final class ApBattle {
          */
         public Snapshot with(int nextRound, int nextTurnIndex, List<Combatant> nextCombatants,
                              List<BattleEvent> nextLog, boolean nextActive, Result nextResult, Tactics nextTactics) {
-            return new Snapshot(nextRound, nextTurnIndex, turnOrder, nextCombatants, nextLog,
+            List<Combatant> units = nextActive ? nextCombatants : nextCombatants.stream().map(Combatant::afterBattle).toList();
+            return new Snapshot(nextRound, nextTurnIndex, turnOrder, units, nextLog,
                     nextActive, nextResult, encounterName, nextActive ? nextTactics : nextTactics.withCharge(null), retreatOpen);
         }
     }
@@ -116,6 +117,18 @@ public final class ApBattle {
          */
         Combatant withAp(int ap) {
             return update(hp, sp, power, mitigation, ap, guard, exposedRounds, defending, dodging, statuses, usedAbilities);
+        }
+
+        /** 保存战斗单位当前的战斗状态列表。
+         * @param next 当前有效状态
+         */
+        Combatant withStatuses(List<CombatStatus> next) {
+            return update(hp, sp, power, mitigation, currentAp, guard, exposedRounds, defending, dodging, next, usedAbilities);
+        }
+
+        /** 清理已结束战斗的临时状态并保留结算后的资源和奖励。 */
+        private Combatant afterBattle() {
+            return update(hp, sp, power, mitigation, currentAp, 0, 0, false, false, List.of(), usedAbilities);
         }
 
         /** 用一次结算后的数值更新战斗单位，归一化各资源的边界。

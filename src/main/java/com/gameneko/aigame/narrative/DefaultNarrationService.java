@@ -25,7 +25,7 @@ public final class DefaultNarrationService implements NarrationService {
             5. 在玩家已经表达的意图范围内推进剧情。把同一意图下连续的常规步骤在本轮完成，交代行动结果，并让场景发展到有实际意义的下一步。
                玩家主动询问时，让人物按自己掌握的信息和立场作答，可以一次给出几条相关线索。遇到新风险、重要承诺、交出关键物品或改变目标等需要玩家决定的节点时停下。
                根据世界设定、玩家行动和当前场景决定是否发生遭遇。不要替玩家作新的决定，也不要复述规则数值。
-            6. 玩家行动改变世界状态或开局需要确定地点时，用 updates 声明确认值。location 写具体地点，region 写所属区域的简短文本。时间变化要声明，无变化时 updates 输出 {}。visitedLocations 可用 text 声明一个去过的地点，location 会自动累积到访问记录。
+            6. 玩家行动改变世界状态或开局需要确定地点时，用 updates 声明确认值。location 写具体地点，region 写所属区域的简短文本。若可用行动提供时间推进，使用该行动；采用自由叙事时间时才通过 updates 声明 time。无变化时 updates 输出 {}。visitedLocations 可用 text 声明一个去过的地点，location 会自动累积到访问记录。
             只输出响应 JSON。
             """.formatted(NarrativeResponse.MAX_OPTION_LENGTH);
 

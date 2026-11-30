@@ -4,6 +4,7 @@ import type { EngineActionChoice, JsonValue, WorldState } from '../api/types'
 import {
   parseCharacter,
   parseApBattlePoints,
+  parseApStatuses,
   parseInventory,
   parseAbilities,
   parseNpcGroups,
@@ -27,6 +28,7 @@ const state = computed(() => props.rulesetState)
 
 const character = computed(() => parseCharacter(state.value))
 const battlePoints = computed(() => props.rulesetId === 'ap' ? parseApBattlePoints(state.value) : null)
+const statuses = computed(() => props.rulesetId === 'ap' ? parseApStatuses(state.value) : [])
 const inventory = computed(() => parseInventory(state.value))
 const abilities = computed(() => parseAbilities(state.value))
 const npcGroups = computed(() => parseNpcGroups(state.value))
@@ -137,6 +139,13 @@ function questStatusClass(statusKey: string): string {
           <div class="kv-row"><span class="kv-key">姓名</span><span class="kv-val">{{ character.name }}</span></div>
           <div class="kv-row"><span class="kv-key">性别 / 年龄</span><span class="kv-val">{{ character.gender }} · {{ character.age }} 岁</span></div>
           <div class="kv-row"><span class="kv-key">职业 / 等级</span><span class="kv-val">{{ character.archetypeLabel }} · {{ character.level }} 级</span></div>
+          <div v-if="rulesetId === 'ap'" class="kv-row character-status">
+            <span class="kv-key">状态</span>
+            <ul v-if="statuses.length" class="character-status-list">
+              <li v-for="(status, index) in statuses" :key="index">{{ status }}</li>
+            </ul>
+            <span v-else class="kv-val">无</span>
+          </div>
           <div class="attr-grid">
             <div v-for="stat in character.stats" :key="stat.key"><b>{{ stat.label }}</b><strong>{{ stat.value }}</strong></div>
           </div>
@@ -152,6 +161,7 @@ function questStatusClass(statusKey: string): string {
             <div v-if="battlePoints">
               <div class="kv-row"><span class="kv-key" aria-label="行动点">AP</span><span class="kv-val">{{ battlePoints.current }} / {{ battlePoints.max }}</span></div>
               <div class="vital-bar" aria-hidden="true"><i class="ap" :style="{ width: pct(battlePoints.current, battlePoints.max) + '%' }" /></div>
+              <small v-if="battlePoints.max < battlePoints.base" class="base-ap">通常 {{ battlePoints.base }}</small>
             </div>
           </div>
           <template v-if="rulesetId === 'ap' && character.xpToNext > 0">
@@ -213,9 +223,15 @@ function questStatusClass(statusKey: string): string {
       <div class="side-body">
         <div class="kv-row"><span class="kv-key">难度</span><span class="kv-val">{{ rules.difficultyLabel }}</span></div>
         <div class="kv-row"><span class="kv-key">天赋</span><span class="kv-val">{{ rules.talentLabel }}</span></div>
-        <div class="kv-row"><span class="kv-key">状态效果</span><span class="kv-val">{{ rules.effects.length ? rules.effects.join('；') : '无' }}</span></div>
         <div class="kv-row"><span class="kv-key">规则集</span><span class="kv-val">{{ rules.rulesetLabel }}</span></div>
       </div>
     </details>
   </aside>
 </template>
+
+<style scoped>
+.character-status { align-items: baseline; }
+.character-status-list { display: grid; justify-items: end; gap: 4px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.character-status-list li { background: var(--surface-soft); border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; color: var(--accent-strong); text-align: right; overflow-wrap: anywhere; }
+.base-ap { color: var(--muted); font-size: 11px; }
+</style>

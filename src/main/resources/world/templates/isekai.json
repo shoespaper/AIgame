@@ -130,6 +130,12 @@
     ],
     "monster_types": [
       {
+        "id": "marsh_viper",
+        "name": "沼地毒蛇",
+        "description": "伏在浅水与芦苇交界处，咬伤会使冒险者中毒。",
+        "engines": { "ap": { "template_id": "monster_poison_attack" } }
+      },
+      {
         "id": "lone_greyback_wolf",
         "name": "独行灰背狼",
         "description": "单独沿林缘觅食，常在有人靠近时退入灌木，受逼迫时会反扑。",
@@ -232,6 +238,18 @@
     ],
     "skill_types": [
       {
+        "id": "vulnerability_strike",
+        "name": "破势打击",
+        "description": "攻击后扰乱对手的架势，为下一次直接命中制造破绽。",
+        "engines": { "ap": { "template_id": "skill_vulnerability_strike" } }
+      },
+      {
+        "id": "poison_strike",
+        "name": "淬毒轻击",
+        "description": "造成直接伤害，命中存活目标后施加中毒。",
+        "engines": { "ap": { "template_id": "skill_poison_strike" } }
+      },
+      {
         "id": "skill_offense",
         "name": "裂骨斩",
         "description": "把全身重量压进一击，砸在骨节最脆的地方。",
@@ -329,6 +347,12 @@
       }
     ],
     "item_types": [
+      {
+        "id": "antidote",
+        "name": "解毒剂",
+        "description": "可在战斗中清除中毒。",
+        "engines": { "ap": { "template_id": "item_antidote" } }
+      },
       {
         "id": "herbal_draught",
         "name": "山草药剂",

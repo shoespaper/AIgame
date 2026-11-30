@@ -4,6 +4,8 @@ import com.gameneko.aigame.application.GameInitializationSchemaService.Setup;
 import com.gameneko.aigame.content.ContentCatalog;
 import com.gameneko.aigame.content.WorldDefinition;
 import com.gameneko.aigame.engine.CharacterProfile;
+import com.gameneko.aigame.engine.ConfirmedEvent;
+import com.gameneko.aigame.engine.EngineResolution;
 import com.gameneko.aigame.engine.GameEngineRuntime;
 import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.engine.GameState;
@@ -17,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -110,7 +113,7 @@ public final class GameInstanceService {
         }
         requireValid(CharacterProfile.SCHEMA.validate(profile));
         Setup setup = new Setup(GameInitializationSchemaService.character(profile), Map.copyOf(engineConfig));
-        return initializeForOpening(gameId, request, engineId, setup, ignored -> {});
+        return initializeForOpening(gameId, request, engineId, setup, ignored -> {}).instance();
     }
 
     /** 在模板登记完成后按确认资料创建游戏。
@@ -120,7 +123,7 @@ public final class GameInstanceService {
      * @param setup 本局通用角色资料与引擎配置
      * @param progress 接收模板生成进度
      */
-    GameInstance<?> initializeForOpening(String gameId, InitializeWorldRequest request, String engineId, Setup setup,
+    PreparedGame initializeForOpening(String gameId, InitializeWorldRequest request, String engineId, Setup setup,
                                          Consumer<CreationProgress> progress) {
         WorldDefinition definition = contentCatalog.world(request.worldId());
         GameEngineRuntime<?, ?> runtime = runtime(engineId, definition);
@@ -134,11 +137,37 @@ public final class GameInstanceService {
         }
         WorldState worldState = worldInitializationService.initialize(request);
         if (runtime == null) {
-            return GameInstance.narrativeOnly(gameId, worldState, setup.character());
+            return new PreparedGame(GameInstance.narrativeOnly(gameId, worldState, setup.character()), List.of());
         }
-        GameState state = runtime.initialize(setup.character(), setup.engineConfig());
-        return GameInstance.initialized(gameId, worldState, setup.character(), runtime.id(), runtime.version(), state);
+        return initializeEngine(gameId, worldState, setup, runtime);
     }
+
+    /** 创建规则状态并确认开局时段。
+     * @param gameId 游戏标识
+     * @param worldState 初始世界
+     * @param setup 已确认角色资料及引擎配置
+     * @param runtime 所选规则引擎
+     * @param <S> 引擎状态类型
+     */
+    private static <S extends GameState> PreparedGame initializeEngine(
+            String gameId, WorldState worldState, Setup setup, GameEngineRuntime<S, ?> runtime) {
+        S state = runtime.initialize(setup.character(), setup.engineConfig());
+        List<ConfirmedEvent> events = List.of();
+        if (runtime.usesTimePeriods()) {
+            worldState = worldState.startPeriods();
+            EngineResolution<S> period = runtime.onPeriodStarted(state, worldState);
+            state = period.nextState();
+            events = period.events();
+        }
+        return new PreparedGame(GameInstance.initialized(
+                gameId, worldState, setup.character(), runtime.id(), runtime.version(), state), events);
+    }
+
+    /** 保存已结算的开局实例及可供开场描写的初始事件。
+     * @param instance 尚未保存的权威实例
+     * @param events 已确认的初始规则事件
+     */
+    record PreparedGame(GameInstance<?> instance, List<ConfirmedEvent> events) {}
 
     /** 按选择创建用于校验的规则引擎。
      * @param engineId 可空的引擎标识

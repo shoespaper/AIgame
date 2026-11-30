@@ -32,6 +32,17 @@ public interface GameEngineRuntime<S extends GameState, P> {
      */
     S initialize(CharacterProfile character, Map<String, InitializationValue> config);
 
+    /** 指示本引擎是否启用世界时钟的结构化时段。 */
+    default boolean usesTimePeriods() { return false; }
+
+    /** 在新时段开始时结算引擎规则，开局也调用一次。
+     * @param state 时段开始前的引擎状态
+     * @param world 已进入该时段的权威世界状态
+     */
+    default EngineResolution<S> onPeriodStarted(S state, WorldState world) {
+        return new EngineResolution<>(state, List.of());
+    }
+
     /** 返回当前引擎可执行的动作清单，供叙事层生成结构化意图。 */
     default List<SupportedAction> supportedActions() {
         return List.of();

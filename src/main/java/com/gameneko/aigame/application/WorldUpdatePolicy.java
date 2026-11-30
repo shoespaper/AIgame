@@ -16,12 +16,14 @@ final class WorldUpdatePolicy {
 
     /** 逐字段保留支持的文本声明，区域作为叙事文本保存。
      * @param updates GM 声明的类型化字段值
+     * @param structuredTime 世界是否使用结构化时钟
      * @return 可直接交给世界状态纯合并的声明
      */
-    static Map<String, InitializationValue> accepted(Map<String, InitializationValue> updates) {
+    static Map<String, InitializationValue> accepted(Map<String, InitializationValue> updates, boolean structuredTime) {
         Map<String, InitializationValue> accepted = new LinkedHashMap<>();
         updates.forEach((field, value) -> {
             if (!FIELDS.contains(field) || !(value instanceof InitializationValue.Text)) return;
+            if (structuredTime && "time".equals(field)) return;
             accepted.put(field, value);
         });
         return Map.copyOf(accepted);

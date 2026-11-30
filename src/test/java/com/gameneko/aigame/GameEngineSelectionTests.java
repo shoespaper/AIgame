@@ -6,6 +6,7 @@ import com.gameneko.aigame.application.WorldInitializationService;
 import com.gameneko.aigame.content.ClasspathContentCatalog;
 import com.gameneko.aigame.content.WorldbookDefinition;
 import com.gameneko.aigame.engine.GameInstance;
+import com.gameneko.aigame.engine.EngineResolution.TimeAdvance;
 import com.gameneko.aigame.engine.CharacterProfile;
 import com.gameneko.aigame.infrastructure.ClasspathGameEngineFactory;
 import com.gameneko.aigame.persistence.FileTemplateRepository;
@@ -26,7 +27,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** 验证引擎选择及 AP 初始化和动作结算的接入行为。 */
 class GameEngineSelectionTests {
@@ -50,8 +50,8 @@ class GameEngineSelectionTests {
         ApRulesetRuntime.ApState state = assertInstanceOf(ApRulesetRuntime.ApState.class, game.rulesetState());
 
         assertEquals("adventure", state.difficulty());
-        assertEquals(new ApRulesetRuntime.Resources(15, 3, 2), state.resources());
-        assertTrue(runtime.resolve(state, new ActionIntent("advance_day", "", List.of())).advancesDay());
+        assertEquals(new ApRulesetRuntime.Resources(15, 2, 2), state.resources());
+        assertEquals(TimeAdvance.NEXT_DAY, runtime.resolve(state, new ActionIntent("advance_day", "", List.of())).timeAdvance());
     }
 
     @Test

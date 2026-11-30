@@ -3,7 +3,6 @@ package com.gameneko.aigame.application;
 import com.gameneko.aigame.application.GameInitializationSchemaService.Setup;
 import com.gameneko.aigame.application.GameInitializationSchemaService.Validation;
 import com.gameneko.aigame.application.NarrativeApplicationService.NarratedTurn;
-import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.engine.GameSelection;
 import com.gameneko.aigame.engine.InitializationField;
 import org.springframework.stereotype.Service;
@@ -102,7 +101,7 @@ public final class GameInitializationFlow {
                     progress.preparedSetup = progress.approved;
                 }
                 status.accept(new CreationProgress("opening", null, null, false, "正在生成开场"));
-                progress.confirmed = narratives.prepareOpening(progress.initial, "zh-CN");
+                progress.confirmed = narratives.prepareOpening(progress.initial.instance(), "zh-CN", progress.initial.events());
                 progress.initial = null;
             }
             status.accept(new CreationProgress("save", null, null, false, "正在保存游戏"));
@@ -148,7 +147,7 @@ public final class GameInitializationFlow {
         private long version;
         private Setup approved;
         private Setup preparedSetup;
-        private GameInstance<?> initial;
+        private GameInstanceService.PreparedGame initial;
         private NarratedTurn confirmed;
         private boolean completed;
 

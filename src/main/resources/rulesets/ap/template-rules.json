@@ -111,5 +111,29 @@
       "sp_cost": 3,
       "power": 5
     }
+  },
+  {
+    "template_id": "skill_vulnerability_strike",
+    "entity_type": "skill",
+    "rule_type": "vulnerability_strike",
+    "parameters": { "ap_cost": 2, "power": 6 }
+  },
+  {
+    "template_id": "skill_poison_strike",
+    "entity_type": "skill",
+    "rule_type": "poison_strike",
+    "parameters": { "ap_cost": 2, "power": 4 }
+  },
+  {
+    "template_id": "monster_poison_attack",
+    "entity_type": "monster",
+    "rule_type": "poison_attack",
+    "parameters": { "max_hp": 24, "attack_power": 5 }
+  },
+  {
+    "template_id": "item_antidote",
+    "entity_type": "item",
+    "rule_type": "cure_poison",
+    "parameters": {}
   }
 ]

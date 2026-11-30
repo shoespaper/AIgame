@@ -17,6 +17,7 @@ import com.gameneko.aigame.narrative.NarrativeSnapshotFactory;
 import com.gameneko.aigame.narrative.NarrationService;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -295,20 +296,45 @@ public final class NarrativeApplicationService {
      * @param locale 开场叙事语言标识
      */
     public NarratedTurn prepareOpening(GameInstance<?> instance, String locale) {
+        return prepareOpening(instance, locale, List.of());
+    }
+
+    /** 使用开局已确认的事实生成开场，并结算模型提交的后续变化。
+     * @param instance 已完成初始规则结算的游戏实例
+     * @param locale 开场叙事语言标识
+     * @param initialEvents 开局初始化产生的引擎确认事件
+     */
+    NarratedTurn prepareOpening(GameInstance<?> instance, String locale,
+                                 List<com.gameneko.aigame.engine.ConfirmedEvent> initialEvents) {
+        NarrativeSnapshot opening = snapshot(instance, initialEvents);
         NarrativeResponse response = narrationService.opening(
-                new NarrativeRequest(instance.gameId(), instance.revision(), "", locale, snapshot(instance)), supportedActions(instance));
+                new NarrativeRequest(instance.gameId(), instance.revision(), "", locale, opening), supportedActions(instance));
         if (response.action() == null && response.updates().isEmpty()) {
-            return turn(instance, response.narration(), response.options(), List.of());
+            return turn(instance, response.narration(), response.options(), opening.confirmedEvents());
         }
         GameActionService.AppliedAction applied = gameActionService.resolveNarrativeTurn(instance, response.action(), response.updates());
-        return toTurn(applied, response, "游戏开始", locale, List.of());
+        if (applied.events().isEmpty() && applied.worldEvents().isEmpty()) {
+            return turn(applied.instance(), response.narration(), response.options(), opening.confirmedEvents());
+        }
+        List<com.gameneko.aigame.engine.ConfirmedEvent> events = new ArrayList<>(initialEvents);
+        events.addAll(applied.events());
+        return describeTurn(new GameActionService.AppliedAction(applied.instance(), events, applied.worldEvents()),
+                "游戏开始", locale, List.of());
     }
 
     /** 将权威实例、世界书和已登记素材转换为只读的模型快照。
      * @param instance 当前权威游戏实例
      */
     private NarrativeSnapshot snapshot(GameInstance<?> instance) {
-        return NarrativeSnapshotFactory.from(instance, List.of(), instance.worldState().worldEvents(), projection(instance))
+        return snapshot(instance, List.of());
+    }
+
+    /** 构建带当前确认事件的模型快照。
+     * @param instance 当前权威实例
+     * @param events 本轮已确认的引擎事件
+     */
+    private NarrativeSnapshot snapshot(GameInstance<?> instance, List<com.gameneko.aigame.engine.ConfirmedEvent> events) {
+        return NarrativeSnapshotFactory.from(instance, events, instance.worldState().worldEvents(), projection(instance))
                 .withWorldbook(contentCatalog.worldBook(instance.worldId()).narrative())
                 .withMaterials(templates == null ? null : templates.world(instance.gameId()));
     }

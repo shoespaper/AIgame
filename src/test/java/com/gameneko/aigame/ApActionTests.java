@@ -13,6 +13,8 @@ import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.content.ClasspathContentCatalog;
 import com.gameneko.aigame.rulesets.ap.ApContent;
 import com.gameneko.aigame.engine.GameInstance;
+import com.gameneko.aigame.engine.WorldState;
+import com.gameneko.aigame.rulesets.ap.ApGameEngineRuntime;
 import com.gameneko.aigame.rulesets.ap.ApQuest;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime;
 import org.junit.jupiter.api.Test;
@@ -28,17 +30,19 @@ class ApActionTests {
     private final ClasspathContentCatalog catalog = new ClasspathContentCatalog(
             new ObjectMapper(), new DefaultResourceLoader());
 
+    /** 验证开局时段扣粮返回新状态，保留原始背包。 */
     @Test
-    void typedActionsResolveWithoutMutatingTheOriginalState() {
+    void periodRationsResolveWithoutMutatingTheOriginalState() {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
                 "旅人", 16, "未定", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
 
-        var resolution = runtime.resolve(initial, new ApRulesetRuntime.ConsumeRation());
+        var world = new WorldInitializationService(catalog).initialize(InitializeWorldRequest.defaults("isekai_grey")).startPeriods();
+        var resolution = new ApGameEngineRuntime().onPeriodStarted(initial, world);
 
         assertEquals(3, initial.resources().rations());
         assertEquals(2, resolution.nextState().resources().rations());
-        assertEquals("consume_ration", resolution.events().getFirst().type());
+        assertEquals("period_ration", resolution.events().getFirst().type());
     }
 
     @Test
@@ -124,16 +128,23 @@ class ApActionTests {
         assertThrows(IllegalArgumentException.class, () -> runtime.resolve(next, complete, 0, world));
     }
 
+    /** 验证新时段缺粮会施加饥饿，补给结算后立即解除。 */
     @Test
-    void advanceDayAddsHungerWhenRationsAreMissing() {
+    void periodAddsHungerWhenRationsAreMissing() {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
                 "旅人", 16, "未定", "swordsman", "hard"), ApTemplateFixture.confirmed(catalog));
         var empty = initial.withResources(new ApRulesetRuntime.Resources(0, 0, 0));
 
-        var resolution = runtime.resolve(empty, new ApRulesetRuntime.AdvanceDay());
-        assertEquals(0, resolution.nextState().resources().rations());
-        assertEquals("饥饿", resolution.nextState().statusEffects().getFirst().name());
+        WorldState world = new WorldInitializationService(catalog).initialize(InitializeWorldRequest.defaults("isekai_grey")).startPeriods();
+        ApGameEngineRuntime engine = new ApGameEngineRuntime();
+        ApRulesetRuntime.ApState hungry = engine.onPeriodStarted(empty, world).nextState();
+        assertEquals(0, hungry.resources().rations());
+        assertEquals(true, hungry.systems().hungry());
+        ApRulesetRuntime.ApState resupplied = hungry.withResources(hungry.resources().withRations(1));
+        ApRulesetRuntime.ApState recovered = engine.onPeriodStarted(resupplied, world.advancePeriod()).nextState();
+        assertEquals(0, recovered.resources().rations());
+        assertEquals(false, recovered.systems().hungry());
     }
 
     @Test
@@ -174,7 +185,7 @@ class ApActionTests {
 
         assertEquals(1, updated.revision());
         assertEquals(2, updated.worldState().day());
-        assertEquals(2, updated.rulesetState().resources().rations());
+        assertEquals(0, updated.rulesetState().resources().rations());
         assertEquals(GameInstance.Lifecycle.ACTIVE, updated.lifecycle());
     }
 
@@ -202,7 +213,8 @@ class ApActionTests {
         for (int day = 0; day < 8; day++) {
             GameActionService.AppliedAction settlement = actions.applyIntent(
                     "daily", updated.revision(), new ActionIntent("advance_day", "", List.of()));
-            assertEquals(List.of(day < 3 ? "advance_day" : "advance_day_hunger"),
+            assertEquals(day == 0 ? List.of("period_ration", "period_ration", "period_hunger", "advance_day")
+                            : List.of("period_hunger", "period_hunger", "period_hunger", "advance_day"),
                     settlement.events().stream().map(ConfirmedEvent::type).toList());
             updated = settlement.instance();
         }
@@ -212,7 +224,7 @@ class ApActionTests {
         assertEquals(state.hpMax(), state.hpCurrent());
         assertEquals(state.spMax(), state.spCurrent());
         assertEquals(0, state.resources().rations());
-        assertEquals(List.of("饥饿"), state.statusEffects().stream().map(ApRulesetRuntime.StatusEffect::name).toList());
+        assertEquals(true, state.systems().hungry());
     }
 
     @Test

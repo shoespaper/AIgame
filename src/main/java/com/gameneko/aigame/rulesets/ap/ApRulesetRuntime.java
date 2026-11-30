@@ -1,5 +1,6 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.gameneko.aigame.rulesets.ap.ApContent.AbilityMechanic;
@@ -11,6 +12,8 @@ import com.gameneko.aigame.engine.ActionValidation;
 import com.gameneko.aigame.engine.GameState;
 import com.gameneko.aigame.engine.RulesetResolution;
 import com.gameneko.aigame.engine.RulesetRuntime;
+import com.gameneko.aigame.rulesets.ap.ApBattle.Combatant;
+import com.gameneko.aigame.rulesets.ap.ApBattle.CombatStatus;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -21,6 +24,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.SplittableRandom;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.IntSupplier;
 import java.util.random.RandomGenerator;
 
 /** 执行 AP 规则，使用不可变状态和类型化事件记录结算结果。 */
@@ -33,13 +38,19 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             "alchemist", new Archetype(9, 10, 15, 9, 11, 13, "投石索", "+1", "工作围裙"));
     private static final Archetype DEFAULT = new Archetype(10, 10, 10, 10, 10, 10, "铁匕首", "+2", "旅行衫");
     private static final Map<String, DifficultyDefinition> DEFAULT_DIFFICULTIES = Map.of(
-            "story", new DifficultyDefinition(50, 5, 3, 2, "叙事", "敌人很软，钱好赚，很少真的会死。用来讲故事。", 70, 70, 50, 150, 130),
-            "adventure", new DifficultyDefinition(15, 3, 2, 0, "冒险", "标准难度。会受伤，会缺钱，走错一步可能就没了。", 100, 100, 100, 100, 100),
-            "hard", new DifficultyDefinition(5, 2, 1, -1, "艰难", "敌人更硬更狠，战利品更少。每一场都要算。", 140, 130, 130, 120, 80),
-            "nightmare", new DifficultyDefinition(0, 1, 0, -2, "噩梦", "敌人远超同阶。能活下来就是运气。", 200, 180, 160, 150, 50));
+            "story", new DifficultyDefinition(50, 5, 3, 2, "叙事", "敌人很软，钱好赚，很少真的会死。用来讲故事。", 70, 70, 50, 150, 130, 5),
+            "adventure", new DifficultyDefinition(15, 3, 2, 0, "冒险", "标准难度。会受伤，会缺钱，走错一步可能就没了。", 100, 100, 100, 100, 100, 7),
+            "hard", new DifficultyDefinition(5, 2, 1, -1, "艰难", "敌人更硬更狠，战利品更少。每一场都要算。", 140, 130, 130, 120, 80, 8),
+            "nightmare", new DifficultyDefinition(0, 1, 0, -2, "噩梦", "敌人远超同阶。能活下来就是运气。", 200, 180, 160, 150, 50, 10));
     private static final int BASIC_ATTACK_COST = 2;
     private static final int REST_RECOVERY = 3;
+    static final String POISON = "poison";
+    static final String VULNERABILITY = "vulnerability";
+    private static final int VULNERABILITY_LOSS = 2;
+    private static final int POISON_MIN_TICKS = 3;
+    private static final int POISON_MAX_TICKS = 10;
     private final JsonNode rules;
+    private final IntSupplier poisonDuration;
 
     /** 创建用于 AP 底层动作的运行时。 */
     public ApRulesetRuntime() {
@@ -50,7 +61,16 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param rules 按稳定标识索引的 AP 模板，未登记时为缺失节点
      */
     ApRulesetRuntime(JsonNode rules) {
+        this(rules, () -> ThreadLocalRandom.current().nextInt(POISON_MIN_TICKS, POISON_MAX_TICKS + 1));
+    }
+
+    /** 创建使用指定抽取器的规则运行时。
+     * @param rules 已登记的规则模板
+     * @param poisonDuration 独立于难度的中毒时长抽取器，返回 3 至 10
+     */
+    ApRulesetRuntime(JsonNode rules, IntSupplier poisonDuration) {
         this.rules = rules;
+        this.poisonDuration = poisonDuration;
     }
 
     @Override public String id() { return "ap"; }
@@ -124,7 +144,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                     ? ActionValidation.accept() : ActionValidation.reject("Item is unavailable or has no usable effect");
         }
         if (action instanceof GrantExperience grant) return grant.amount() > 0 ? ActionValidation.accept() : ActionValidation.reject("Experience must be positive");
-        if (action instanceof ConsumeRation) return state.resources().rations() > 0 ? ActionValidation.accept() : ActionValidation.reject("Not enough rations");
         if (action instanceof Rest || action instanceof AdvanceDay) {
             return state.battle() == null || !state.battle().active()
                     ? ActionValidation.accept() : ActionValidation.reject("战斗中不能休息或推进日期");
@@ -221,11 +240,18 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             case RETREAT -> 2;
             case HEAVY -> 3;
             case ITEM, FOCUS, NARRATIVE -> 1;
-            case REST -> 0;
+            case REST, WAIT -> 0;
             case CHARGE -> Objects.requireNonNull(monsterTactics(content, actor)).chargeCost();
             case RELEASE -> Objects.requireNonNull(battle.tactics().pendingCharge()).releaseCost();
             case SPELL, SKILL -> Math.max(1, Objects.requireNonNull(ability).apCost());
         };
+        boolean hungry = actor.player() && state.systems().hungry();
+        if (kind == ApBattle.ActionKind.REST && hungry) {
+            throw new IllegalArgumentException("饥饿时无法恢复行动力");
+        }
+        if (kind == ApBattle.ActionKind.WAIT && (!hungry || actor.currentAp() != 0)) {
+            throw new IllegalArgumentException("只有饥饿且行动力耗尽时才能等待");
+        }
         if (kind == ApBattle.ActionKind.REST && actor.currentAp() == actor.maxAp()) {
             throw new IllegalArgumentException("行动点已满，无需战斗休息");
         }
@@ -356,7 +382,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             return result(state.withVitality(state.hpCurrent() + hp, state.spCurrent() + sp),
                     new ApEvent("rest", hp, "休息恢复了 " + hp + " 点生命和 " + sp + " 点法力。", "player", "player"));
         }
-        if (action instanceof ConsumeRation) return result(state.withResources(state.resources().withRations(state.resources().rations() - 1)), new ApEvent("consume_ration", 1));
         if (action instanceof AdvanceDay) return advanceDay(state, hpRecoveryBonus);
         if (action instanceof OfferQuest offer) {
             ApQuest quest = offer.quest();
@@ -468,7 +493,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 && item.quantity() > 0 && item.effect().usable()).findFirst().orElseThrow();
     }
 
-    /** 结算 AP 的恢复、口粮、状态和任务倒计时。
+    /** 结算 AP 的恢复、状态和任务倒计时。
      * @param state 本轮开始时的 AP 角色状态
      * @param bonus 难度提供的额外生命恢复点数
      */
@@ -477,12 +502,9 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         int spRecovery = state.spMax() / 2;
         ApState next = state.withVitality(Math.min(state.hpMax(), state.hpCurrent() + hpRecovery), Math.min(state.spMax(), state.spCurrent() + spRecovery))
                 .withStatusEffects(tickStatusEffects(state.statusEffects()));
-        if (next.resources().rations() > 0) next = next.withResources(next.resources().withRations(next.resources().rations() - 1));
-        else next = next.withStatusEffect(new StatusEffect("饥饿", 1, "所有判定-2"));
         List<ApQuest> quests = next.systems().questLog().stream().map(ApQuest::tickDay).toList();
         next = next.withSystems(next.systems().withQuests(quests));
-        ApEvent day = new ApEvent(next.resources().rations() >= state.resources().rations() ? "advance_day_hunger" : "advance_day", 1);
-        return result(next, day);
+        return result(next, new ApEvent("advance_day", 1));
     }
 
     private RulesetResolution<ApState, ApEvent> questTransition(ApState state, String id, java.util.function.UnaryOperator<ApQuest> transition, String event) {
@@ -525,7 +547,8 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     private ApBattle.Combatant playerCombatant(ApState state) {
         int power = state.strength() + weaponDamage(state);
         int mitigation = Math.floorDiv(state.constitution(), 3) + armorMitigation(state);
-        int maxAp = Math.min(12, 4 + state.dexterity() / 3 + state.level() / 3);
+        int baseAp = state.getBaseBattleAp();
+        int maxAp = state.systems().hungry() ? Math.max(1, baseAp / 2) : baseAp;
         return new ApBattle.Combatant("player", state.characterName(), true, "", state.hpCurrent(), state.hpMax(), state.spCurrent(), state.spMax(), power, mitigation, state.dexterity() + state.level(), maxAp, maxAp, 0, 0, false, false, List.of(), 0, 0, List.of(), Set.of());
     }
 
@@ -571,6 +594,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         String effect = "";
         String eventType = "battle_action";
         String detail = "";
+        List<ApEvent> statusEvents = new ArrayList<>();
         if (kind == ApBattle.ActionKind.ATTACK || kind == ApBattle.ActionKind.HEAVY || kind == ApBattle.ActionKind.RELEASE) {
             int power = switch (kind) {
                 case HEAVY -> scale(actor.power(), 150);
@@ -593,13 +617,23 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 eventType = "battle_charge_released";
             }
             damage = Math.min(target.hp(), appliedDamage);
-            target = target.update(target.hp() - damage, target.sp(), target.power(), target.mitigation(), target.currentAp(), target.guard(), target.exposedRounds(), false, false, target.statuses(), target.usedAbilities());
+            detail += hit.description();
+            target = applyDirectHit(target, hit, damage);
+            MonsterDefinition monster = !actor.player() && content != null ? content.monsters().get(actor.monsterType()) : null;
+            if (!actor.player() && kind == ApBattle.ActionKind.ATTACK && damage > 0 && target.alive()
+                    && monster != null && monster.poisonous()) {
+                target = applyStrikeStatus(state, actor, target, POISON, statusEvents);
+            }
             actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), actor.currentAp() - cost, actor.guard(), action.action() == ApBattle.ActionKind.HEAVY ? 1 : actor.exposedRounds(), actor.defending(), actor.dodging(), actor.statuses(), actor.usedAbilities());
             values = replace(replace(values, actor), target);
         } else if (action.action() == ApBattle.ActionKind.DEFEND) {
             actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), actor.currentAp() - cost,
                     actor.guard(), actor.exposedRounds(), true, false, actor.statuses(), actor.usedAbilities());
             values = replace(values, actor);
+            detail = "下一次直接命中的基础防御减免翻倍。";
+        } else if (kind == ApBattle.ActionKind.WAIT) {
+            eventType = "battle_wait";
+            detail = "饥饿时等待不会恢复行动力。";
         } else if (kind == ApBattle.ActionKind.REST) {
             apRestored = Math.min(REST_RECOVERY, actor.maxAp() - actor.currentAp());
             actor = actor.withAp(actor.currentAp() + apRestored);
@@ -662,6 +696,9 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 hpRestored = Math.min(itemEffect.hpRecovery(), actor.maxHp() - actor.hp());
                 spRestored = Math.min(itemEffect.spRecovery(), actor.maxSp() - actor.sp());
                 List<ApBattle.CombatStatus> statuses = itemEffect.clearStatuses() ? List.of() : actor.statuses();
+                if (itemEffect.clearStatuses() && hasStatus(actor, POISON)) {
+                    detail = "解除中毒。";
+                }
                 actor = actor.update(actor.hp() + hpRestored, actor.sp() + spRestored, actor.power(), actor.mitigation(), actor.currentAp() - cost, actor.guard(), actor.exposedRounds(), actor.defending(), actor.dodging(), statuses, actor.usedAbilities());
                 state = state.withInventory(consumeItem(state.inventory(), used));
             }
@@ -682,8 +719,12 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                     powerUsed = power;
                     DamageResult hit = damage(power, target);
                     damage = Math.min(target.hp(), hit.damage()); outcome = hit.outcome();
-                    target = target.update(target.hp() - damage, target.sp(), target.power(), target.mitigation(), target.currentAp(), target.guard(), target.exposedRounds(), false, false, target.statuses(), target.usedAbilities());
-                    if (mechanic.category() == AbilityMechanic.Category.DAMAGE_DEBUFF || mechanic.category() == AbilityMechanic.Category.DOT) {
+                    detail += hit.description();
+                    target = applyDirectHit(target, hit, damage);
+                    if (damage > 0 && target.alive() && (POISON.equals(mechanic.effect()) || VULNERABILITY.equals(mechanic.effect()))) {
+                        target = applyStrikeStatus(state, actor, target, mechanic.effect(), statusEvents);
+                    } else if (damage > 0 && target.alive()
+                            && (mechanic.category() == AbilityMechanic.Category.DAMAGE_DEBUFF || mechanic.category() == AbilityMechanic.Category.DOT)) {
                         String statusEffect = mechanic.effect().isBlank() ? "hp_drain" : mechanic.effect();
                         List<ApBattle.CombatStatus> targetStatuses = new ArrayList<>(target.statuses());
                         targetStatuses.add(new ApBattle.CombatStatus(ability.name(), statusEffect, mechanic.amount(), Math.max(1, mechanic.duration())));
@@ -741,6 +782,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             case CHARGE -> "蓄势";
             case RELEASE -> "扑击";
             case RETREAT -> "撤退";
+            case WAIT -> "等待";
             case SKILL, SPELL, ITEM -> effect;
             default -> action.action().name().toLowerCase(Locale.ROOT);
         };
@@ -753,7 +795,56 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         if (result == ApBattle.Result.DEFEAT) description += "玩家已被击败。";
         long amount = kind == ApBattle.ActionKind.REST ? apRestored
                 : target != null ? damage : Math.max(hpRestored + spRestored, guard);
-        return result(next, new ApEvent(eventType, amount, description, actor.id(), targetId));
+        List<ApEvent> confirmed = new ArrayList<>();
+        confirmed.add(new ApEvent(eventType, amount, description, actor.id(), targetId));
+        confirmed.addAll(statusEvents);
+        return new RulesetResolution<>(next, confirmed);
+    }
+
+    /** 结算直接命中并消耗这次命中使用的防御和破绽。
+     * @param target 受击目标
+     * @param hit 直接攻击的判定
+     * @param damage 实际生命损失
+     */
+    private static Combatant applyDirectHit(Combatant target, DamageResult hit, int damage) {
+        boolean landed = !"DODGE".equals(hit.outcome());
+        List<CombatStatus> statuses = landed ? target.statuses().stream()
+                .filter(status -> !VULNERABILITY.equals(status.effect())).toList() : target.statuses();
+        return target.update(target.hp() - damage, target.sp(), target.power(), target.mitigation(), target.currentAp(),
+                target.guard(), target.exposedRounds(), target.defending() && !landed, false, statuses, target.usedAbilities());
+    }
+
+    /** 对存活且刚被命中的目标施加单份破绽或中毒。
+     * @param state 当前 AP 角色状态，提供本局难度
+     * @param actor 施加状态的战斗单位
+     * @param target 被命中的存活目标
+     * @param effect 稳定的破绽或中毒标识
+     * @param events 累积待返回的状态确认事件
+     */
+    private Combatant applyStrikeStatus(ApState state, Combatant actor, Combatant target, String effect,
+                                       List<ApEvent> events) {
+        boolean poison = POISON.equals(effect);
+        int amount = poison ? difficultyPresets().get(state.difficulty()).poisonPercent() : VULNERABILITY_LOSS;
+        int ticks = poison ? poisonDuration.getAsInt() : 2;
+        int duration = target.statuses().stream().filter(status -> effect.equals(status.effect()))
+                .mapToInt(CombatStatus::duration).max().orElse(0);
+        int remaining = Math.max(ticks, duration);
+        String name = poison ? "中毒" : "破绽";
+        List<CombatStatus> statuses = new ArrayList<>(target.statuses());
+        statuses.removeIf(status -> effect.equals(status.effect()));
+        statuses.add(new CombatStatus(name, effect, amount, remaining));
+        String detail = poison ? "，每次行动前扣最大生命的 " + amount + "%，剩 " + remaining + " 次。" : "，下次直接受击减免降低 " + amount + " 点。";
+        events.add(new ApEvent(poison ? "battle_poison_applied" : "battle_vulnerability_applied", remaining,
+                "「" + target.name() + "」获得" + name + detail, actor.id(), target.id()));
+        return target.withStatuses(statuses);
+    }
+
+    /** 查询战斗单位是否持有指定的状态。
+     * @param unit 当前战斗单位
+     * @param effect 状态稳定标识
+     */
+    private static boolean hasStatus(Combatant unit, String effect) {
+        return unit.statuses().stream().anyMatch(status -> effect.equals(status.effect()));
     }
 
     /** 自动轮转到玩家下一次行动，或在当前结算内发放胜利奖励。
@@ -832,8 +923,11 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         boolean newRound = next <= battle.turnIndex();
         int selected = next;
         if (newRound) round++;
+        List<ApEvent> events = new ArrayList<>();
         List<ApBattle.Combatant> refreshed = new ArrayList<>();
-        for (ApBattle.Combatant combatant : battle.combatants()) refreshed.add(tickCombatant(combatant, newRound, combatant.id().equals(battle.turnOrder().get(selected))));
+        for (ApBattle.Combatant combatant : battle.combatants()) {
+            refreshed.add(tickCombatant(combatant, newRound, combatant.id().equals(battle.turnOrder().get(selected)), events));
+        }
         ApBattle.Result outcome = battleResult(refreshed);
         boolean active = outcome == ApBattle.Result.ACTIVE;
         String nextId = battle.turnOrder().get(next);
@@ -844,7 +938,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 ApBattle.Combatant alive = refreshed.stream().filter(unit -> unit.id().equals(candidate) && unit.alive())
                         .findFirst().orElse(null);
                 if (alive == null) continue;
-                refreshed = replace(refreshed, tickCombatant(alive, false, true));
+                refreshed = replace(refreshed, tickCombatant(alive, false, true, events));
                 break;
             }
         }
@@ -852,12 +946,14 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         ApState updated = state.withVitality(playerHp(refreshed, state.hpCurrent()), playerSp(refreshed, state.spCurrent()))
                 .withSystems(state.systems().withBattle(snapshot));
         if (!active) {
-            return result(updated, new ApEvent(outcome == ApBattle.Result.VICTORY ? "battle_victory" : "battle_defeat", 0,
+            events.add(new ApEvent(outcome == ApBattle.Result.VICTORY ? "battle_victory" : "battle_defeat", 0,
                     outcome == ApBattle.Result.VICTORY ? "敌方已被击败。" : "玩家已被击败。", "", ""));
+            return new RulesetResolution<>(updated, events);
         }
         ApBattle.Combatant actor = snapshot.currentActor();
-        return result(updated, new ApEvent("battle_turn", round, "第 " + round + " 轮，轮到「" + actor.name() + "」行动。",
+        events.add(new ApEvent("battle_turn", round, "第 " + round + " 轮，轮到「" + actor.name() + "」行动。",
                 actor.id(), ""));
+        return new RulesetResolution<>(updated, events);
     }
 
     /** 确认战斗结束并结算一次战利奖励。
@@ -891,28 +987,56 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param target 受到攻击的存活战斗单位
      */
     private DamageResult damage(int power, ApBattle.Combatant target) {
-        if (target.dodging() && target.speed() >= power) return new DamageResult(0, "DODGE");
-        int mitigation = target.mitigation() + target.guard() + (target.defending() ? 2 : 0);
+        if (target.dodging() && target.speed() >= power) return new DamageResult(0, "DODGE", "");
+        boolean vulnerable = hasStatus(target, VULNERABILITY);
+        int base = Math.max(0, target.mitigation() - (vulnerable ? VULNERABILITY_LOSS : 0));
+        int mitigation = base * (target.defending() ? 2 : 1) + target.guard();
+        String description = vulnerable ? "命中破绽，基础减免降低 " + (target.mitigation() - base) + " 点。" : "";
+        if (target.defending()) description += "防御使基础减免从 " + base + " 翻倍至 " + base * 2 + "，防御已消耗。";
         int effectivePower = target.exposedRounds() > 0 ? scale(power, 150) : power;
         int value = Math.max(1, effectivePower - mitigation);
-        if (mitigation > 0 && effectivePower > mitigation * 3) return new DamageResult(Math.multiplyExact(value, 2), "OVERWHELM");
-        return new DamageResult(value, "HIT");
+        if (mitigation > 0 && effectivePower > mitigation * 3) return new DamageResult(Math.multiplyExact(value, 2), "OVERWHELM", description);
+        return new DamageResult(value, "HIT", description);
     }
 
     /** 推进状态效果，轮到该单位时清除上一行动保留的防御姿态。
      * @param combatant 当前战斗单位
      * @param newRound 是否开始新的战斗轮次
      * @param active 是否轮到该单位行动
+     * @param events 累积的战斗确认事件
      */
-    private ApBattle.Combatant tickCombatant(ApBattle.Combatant combatant, boolean newRound, boolean active) {
+    private ApBattle.Combatant tickCombatant(ApBattle.Combatant combatant, boolean newRound, boolean active, List<ApEvent> events) {
         int hp = combatant.hp();
         int ap = combatant.currentAp();
         int mitigation = combatant.mitigation();
         int exposed = Math.max(0, combatant.exposedRounds() - (newRound ? 1 : 0));
         List<ApBattle.CombatStatus> statuses = new ArrayList<>();
+        if (active && combatant.defending()) {
+            events.add(new ApEvent("battle_defense_expired", 0,
+                    "「" + combatant.name() + "」的防御姿态已结束。", combatant.id(), combatant.id()));
+        }
         for (ApBattle.CombatStatus status : combatant.statuses()) {
+            if (POISON.equals(status.effect()) || VULNERABILITY.equals(status.effect())) {
+                if (!active) {
+                    statuses.add(status);
+                    continue;
+                }
+                int remaining = status.duration() - 1;
+                if (POISON.equals(status.effect())) {
+                    int damage = Math.min(hp, Math.max(1, (int) ((long) combatant.maxHp() * status.amount() / 100)));
+                    hp -= damage;
+                    events.add(new ApEvent("battle_poison_tick", damage,
+                            "「" + combatant.name() + "」在行动前受到 " + damage + " 点毒伤，剩 " + remaining + " 次。",
+                            combatant.id(), combatant.id()));
+                } else if (remaining == 0) {
+                    events.add(new ApEvent("battle_vulnerability_expired", 0,
+                            "「" + combatant.name() + "」的破绽已消失。", combatant.id(), combatant.id()));
+                }
+                if (remaining > 0) statuses.add(new CombatStatus(status.name(), status.effect(), status.amount(), remaining));
+                continue;
+            }
             int nextDuration = status.duration() > 0 && newRound ? status.duration() - 1 : status.duration();
-            if (newRound && ("hp_drain".equals(status.effect()) || "poison".equals(status.effect()))) hp = Math.max(0, hp - status.amount());
+            if (newRound && "hp_drain".equals(status.effect())) hp = Math.max(0, hp - status.amount());
             if (newRound && "ap_drain".equals(status.effect())) ap = Math.max(0, ap - status.amount());
             if (newRound && "mitigation_restore".equals(status.effect()) && nextDuration <= 0) mitigation += status.amount();
             if (nextDuration != 0) statuses.add(new ApBattle.CombatStatus(status.name(), status.effect(), status.amount(), nextDuration));
@@ -924,7 +1048,8 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
 
     private int playerHp(List<ApBattle.Combatant> combatants, int fallback) { return combatants.stream().filter(ApBattle.Combatant::player).mapToInt(ApBattle.Combatant::hp).findFirst().orElse(fallback); }
     private int playerSp(List<ApBattle.Combatant> combatants, int fallback) { return combatants.stream().filter(ApBattle.Combatant::player).mapToInt(ApBattle.Combatant::sp).findFirst().orElse(fallback); }
-    private record DamageResult(int damage, String outcome) {}
+    /** 记录直接攻击的伤害和用于叙事的减免说明。 */
+    private record DamageResult(int damage, String outcome, String description) {}
 
     private ApBattle.Combatant target(ApBattle.Snapshot battle, String id) { return id == null ? null : battle.combatants().stream().filter(c -> c.id().equals(id) && c.alive()).findFirst().orElse(null); }
     private List<ApBattle.Combatant> replace(List<ApBattle.Combatant> values, ApBattle.Combatant replacement) { return values.stream().map(c -> c.id().equals(replacement.id()) ? replacement : c).toList(); }
@@ -993,6 +1118,10 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             return copy(hpCurrent + bonus, hpMax + bonus, spCurrent, spMax, inventory, equipment, resources,
                     uniqueTalent, statusEffects, skills, spells, systems);
         }
+        /** 计算未受饥饿影响的战斗行动力上限。 */
+        @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+        public int getBaseBattleAp() { return Math.min(12, 4 + dexterity / 3 + level / 3); }
+
         public ApState withVitality(int hp, int sp) { return copy(hp, hpMax, sp, spMax, inventory, equipment, resources, uniqueTalent, statusEffects, skills, spells, systems); }
         public ApState withResources(Resources value) { return copy(hpCurrent, hpMax, spCurrent, spMax, inventory, equipment, value, uniqueTalent, statusEffects, skills, spells, systems); }
         public ApState withStatusEffect(StatusEffect effect) { var next = new ArrayList<>(statusEffects); next.add(effect); return withStatusEffects(next); }
@@ -1045,7 +1174,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                           String effectHint, String description, AbilityMechanic mechanic, String templateId) {}
 
     /** AP 入口从结构化意图解析出的类型化动作。 */
-    public sealed interface ApAction permits SupplyEvent, Rest, ConsumeRation, AdvanceDay, GrantExperience, LearnAbility, EquipItem, UseItem, OfferQuest, AcceptQuest, ProgressQuest, CompleteQuest, FailQuest, RegisterNpc, InteractNpc, ExchangeWithNpc, TickNpcs, RecordNpcLifeEvent, SetNpcStatus, AcquireItem, StartBattle, BattleAction { String type(); }
+    public sealed interface ApAction permits SupplyEvent, Rest, AdvanceDay, GrantExperience, LearnAbility, EquipItem, UseItem, OfferQuest, AcceptQuest, ProgressQuest, CompleteQuest, FailQuest, RegisterNpc, InteractNpc, ExchangeWithNpc, TickNpcs, RecordNpcLifeEvent, SetNpcStatus, AcquireItem, StartBattle, BattleAction { String type(); }
     /** 表示一次由已登记事件发放的补给。
      * @param id 世界补给事件素材标识
      * @param name 用于叙事的事件名称
@@ -1056,7 +1185,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         public String type() { return "supply_event"; }
     }
     public record Rest() implements ApAction { public String type() { return "rest"; } }
-    public record ConsumeRation() implements ApAction { public String type() { return "consume_ration"; } }
     public record AdvanceDay() implements ApAction { public String type() { return "advance_day"; } }
     public record GrantExperience(long amount) implements ApAction { public String type() { return "grant_experience"; } }
     /** 表示一次学习已登记能力或 AI 创作的能力。

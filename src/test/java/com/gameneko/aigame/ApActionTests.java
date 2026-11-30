@@ -2,6 +2,7 @@ package com.gameneko.aigame;
 
 import java.util.List;
 import com.gameneko.aigame.engine.ActionIntent;
+import com.gameneko.aigame.engine.ConfirmedEvent;
 import com.gameneko.aigame.infrastructure.ClasspathGameEngineFactory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.application.GameActionService;
@@ -177,24 +178,41 @@ class ApActionTests {
         assertEquals(GameInstance.Lifecycle.ACTIVE, updated.lifecycle());
     }
 
+    /** 验证连续日结继续推进日期、恢复资源并处理缺粮。 */
     @Test
-    void applicationDailySettlementEscalatesThreatAtInterval() {
+    void applicationDailySettlementPreservesRecoveryAndHungerAcrossDays() {
         AtomicReference<GameInstance<?>> saved = new AtomicReference<>();
         GameRepository repository = new GameRepository() {
+            /** 读取本测试的内存存档。
+             * @param gameId 测试游戏标识
+             */
             @Override public Optional<GameInstance<?>> load(String gameId) { return Optional.ofNullable(saved.get()); }
+            /** 保存本测试的内存存档。
+             * @param instance 最新权威实例
+             */
             @Override public void save(GameInstance<?> instance) { saved.set(instance); }
         };
-        var instanceService = new GameInstanceService(new WorldInitializationService(catalog), catalog, new com.gameneko.aigame.infrastructure.ClasspathGameEngineFactory());
-        var initial = instanceService.initialize("threat", InitializeWorldRequest.defaults("isekai_grey"), "ap", apAnswers());
+        GameInstanceService instanceService = new GameInstanceService(new WorldInitializationService(catalog), catalog, new ClasspathGameEngineFactory());
+        GameInstance<?> opened = instanceService.initialize("daily", InitializeWorldRequest.defaults("isekai_grey"), "ap", apAnswers());
+        ApRulesetRuntime.ApState injured = ((ApRulesetRuntime.ApState) opened.rulesetState()).withVitality(5, 0);
+        GameInstance<?> initial = opened.withProgress(opened.worldState(), injured);
         repository.save(initial);
         GameActionService actions = new GameActionService(repository, catalog, new ClasspathGameEngineFactory());
         GameInstance<?> updated = initial;
-        for (int day = 0; day < 7; day++) {
-            updated = actions.applyIntent("threat", updated.revision(), new ActionIntent("advance_day", "", List.of())).instance();
+        for (int day = 0; day < 8; day++) {
+            GameActionService.AppliedAction settlement = actions.applyIntent(
+                    "daily", updated.revision(), new ActionIntent("advance_day", "", List.of()));
+            assertEquals(List.of(day < 3 ? "advance_day" : "advance_day_hunger"),
+                    settlement.events().stream().map(ConfirmedEvent::type).toList());
+            updated = settlement.instance();
         }
         ApRulesetRuntime.ApState state = (ApRulesetRuntime.ApState) updated.rulesetState();
-        assertEquals(1, state.systems().threatStage());
-        assertEquals(0, state.systems().threatDays());
+        assertEquals(initial.worldState().day() + 8, updated.worldState().day());
+        assertEquals(initial.revision() + 8, updated.revision());
+        assertEquals(state.hpMax(), state.hpCurrent());
+        assertEquals(state.spMax(), state.spCurrent());
+        assertEquals(0, state.resources().rations());
+        assertEquals(List.of("饥饿"), state.statusEffects().stream().map(ApRulesetRuntime.StatusEffect::name).toList());
     }
 
     @Test

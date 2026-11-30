@@ -28,8 +28,7 @@ public record ApContent(Map<String, TalentDefinition> talents, Map<String, Abili
         return new ApContent(Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
     }
 
-    /** 定义 AP 难度的初始资源、恢复、威胁和战斗倍率。
-     * @param threatInterval 威胁升级间隔，单位为天
+    /** 定义 AP 难度的初始资源、恢复和战斗倍率。
      * @param startingCopper 初始铜币
      * @param startingRations 初始口粮份数
      * @param startingPotions 初始药水瓶数
@@ -42,7 +41,7 @@ public record ApContent(Map<String, TalentDefinition> talents, Map<String, Abili
      * @param experienceMultiplierPercent 经验奖励倍率，以百分比表示
      * @param goldMultiplierPercent 铜币奖励倍率，以百分比表示
      */
-    record DifficultyDefinition(long threatInterval, long startingCopper, long startingRations,
+    record DifficultyDefinition(long startingCopper, long startingRations,
                                 long startingPotions, int hpRecoveryBonus, String label, String description,
                                 int enemyHpMultiplierPercent, int enemyPowerMultiplierPercent, int enemyApMultiplierPercent,
                                 int experienceMultiplierPercent, int goldMultiplierPercent) {}

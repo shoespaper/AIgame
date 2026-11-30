@@ -48,6 +48,15 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     private static final String EXCHANGE = "exchange_with_npc";
     private static final String CONFIRM_EXCHANGE = "confirm_npc_exchange";
     private static final String CANCEL_EXCHANGE = "cancel_npc_exchange";
+    private static final String QUEST_SELECTION_GUIDANCE =
+            "结合地点、已经发生的剧情和角色等级、装备、已学能力选择合适的任务素材。"
+                    + "角色受伤或资源不足且情境允许时，提供补给线索或风险更低的选择。"
+                    + "已登记的委托沿用原实例和条件；传闻与尚未开放的委托只作叙事线索。";
+    private static final List<SupportedAction.Parameter> START_BATTLE_PARAMETERS = List.of(
+            new SupportedAction.Parameter("monsterId", "text", "本局世界素材 monster_types 中的怪物 ID", true),
+            new SupportedAction.Parameter("retreatOpen", "flag", "根据开战场景确认有可用退路时填 true；省略按未确认处理，本场沿用该事实", false));
+    private static final Set<String> START_BATTLE_FIELDS = START_BATTLE_PARAMETERS.stream()
+            .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
     private static final List<SupportedAction.Parameter> QUEST_OFFER_PARAMETERS = List.of(
             new SupportedAction.Parameter("questId", "text", "任务实例标识，同一委托沿用原标识", true),
             new SupportedAction.Parameter("questTemplateId", "text", "任务素材标识，有模板时省略则取任务实例标识", false),
@@ -174,9 +183,11 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("advance_day", "推进到下一天，触发世界推进。", List.of()),
                 new SupportedAction("grant_experience", "获得经验值。", List.of(
                         new SupportedAction.Parameter("amount", "integer", "经验值数量", true))),
-                new SupportedAction("start_battle", "场景发生遭遇时，选择一只符合叙事的怪物素材。场景中有其他怪物时，当前战斗结束后再决定是否开下一场。由 AP 按模板生成并结算。",
-                        List.of(new SupportedAction.Parameter("monsterId", "text", "世界素材 monster_types 中的怪物 ID", true),
-                                new SupportedAction.Parameter("retreatOpen", "flag", "根据开战场景确认有可用退路时填 true；省略按未确认处理，本场沿用该事实", false))),
+                new SupportedAction("start_battle", "由玩家行动和场景决定是否发生遭遇。结合角色等级、能力和当前生命、法力、口粮、状态，选择符合已知环境的一只怪物。"
+                        + "危险可提前发现时，给出足迹、地形等具体线索；情境允许时可给受伤角色绕路或暂缓的机会。"
+                        + "保留已确认的敌人和危险；玩家主动挑战时按已确认事实选择素材。"
+                        + "AP 按素材模板和本局开局难度生成敌人。场景中有其他怪物时，当前战斗结束后再决定是否开下一场。",
+                        START_BATTLE_PARAMETERS),
                 new SupportedAction("attack", "普通攻击。", List.of(new SupportedAction.Parameter("targetId", "text", "战斗目标标识", true))),
                 new SupportedAction("use_skill", "使用已学技能，包括防御技。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
                 new SupportedAction("cast_spell", "施放已学法术。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
@@ -228,13 +239,15 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         new SupportedAction.Parameter("itemCategory", "text", "世界道具素材标识", true),
                         new SupportedAction.Parameter("itemTier", "text", "物品品质", true))),
                 new SupportedAction("offer_quest", "展示一项新的可接委托前先提交登记。"
+                        + QUEST_SELECTION_GUIDANCE
                         + "委托人未登记时先登记 NPC，后续回合再发布。仅支持汇报或展示凭据，不得要求交出玩家资产。"
                         + "templateMaterials 为 null 时省略 questTemplateId 和 deadlineDays，提供标题和目标，由 AP 使用通用委托规则。"
                         + "接取按钮由引擎生成。传闻和暂未开放的委托无需登记。", QUEST_OFFER_PARAMETERS),
                 new SupportedAction("offer_quests", "一次发布 2 至 4 项新委托。参数沿用 offer_quest，"
+                        + QUEST_SELECTION_GUIDANCE
                         + "每项字段名加对应序号（1 至 4），例如 questId1、questTitle1、questId2、questTitle2。"
-                        + "从 1 连续编号，每组必须提供任务标识、委托人和目标。仅支持汇报或展示凭据。"
-                        + "已经登记的委托直接沿用，无需再次提交。", BATCH_QUEST_OFFER_PARAMETERS));
+                        + "从 1 连续编号，每组必须提供任务标识、委托人和目标。仅支持汇报或展示凭据。",
+                        BATCH_QUEST_OFFER_PARAMETERS));
     }
 
     /** 校验委托验收、交换确认和开战退路条件的动作来源。
@@ -571,7 +584,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case "use_potion" -> itemAction(state, "potion");
             case "advance_day" -> new ApRulesetRuntime.AdvanceDay();
             case "grant_experience" -> new ApRulesetRuntime.GrantExperience(longArg(intent, "amount", 0));
-            case "start_battle" -> new ApRulesetRuntime.StartBattle("遭遇", textArg(intent, "monsterId", ""), retreatOpen(intent));
+            case "start_battle" -> {
+                if (!START_BATTLE_FIELDS.containsAll(fields)) throw new IllegalArgumentException("遭遇包含不支持的参数");
+                yield new ApRulesetRuntime.StartBattle("遭遇", textArg(intent, "monsterId", ""), retreatOpen(intent));
+            }
             case "attack" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.ATTACK, textArg(intent, "targetId", intent.target()), "", "");
             case "use_skill" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SKILL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");
             case "cast_spell" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SPELL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");

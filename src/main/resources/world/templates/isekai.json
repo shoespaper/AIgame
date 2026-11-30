@@ -130,6 +130,16 @@
     ],
     "monster_types": [
       {
+        "id": "lone_greyback_wolf",
+        "name": "独行灰背狼",
+        "description": "单独沿林缘觅食，常在有人靠近时退入灌木，受逼迫时会反扑。",
+        "engines": {
+          "ap": {
+            "template_id": "monster_basic_beast"
+          }
+        }
+      },
+      {
         "id": "greyback_wolf",
         "name": "灰背狼",
         "description": "常沿林边旧道觅食，灰黑色的背毛上留着旧伤。",
@@ -332,9 +342,19 @@
     ],
     "quest_templates": [
       {
+        "id": "town_message",
+        "name": "带口信到谷仓",
+        "description": "在镇内把口信带给谷仓看守，再向委托人汇报，无需穿越野外或交出物品。",
+        "engines": {
+          "ap": {
+            "template_id": "quest_exploration_reward"
+          }
+        }
+      },
+      {
         "id": "lost_caravan",
         "name": "失踪的商队",
-        "description": "村民请求旅人查明失联商队的下落。",
+        "description": "村民请求旅人沿城外商路查明失联商队的下落。林边路段有野兽活动的迹象。",
         "engines": {
           "ap": {
             "template_id": "quest_resource_reward"

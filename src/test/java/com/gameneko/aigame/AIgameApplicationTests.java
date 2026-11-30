@@ -5,12 +5,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.gameneko.aigame.api.NarrationStreamController;
 import com.gameneko.aigame.application.NarrativeApplicationService;
 import com.gameneko.aigame.application.port.NarrativeProvider;
+import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.engine.ActionIntent;
+import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.narrative.NarrativePrompt;
 import com.gameneko.aigame.narrative.NarrativeProviderException;
 import com.gameneko.aigame.narrative.NarrativeResponse;
 import com.gameneko.aigame.persistence.ConfirmedTemplateRegistry;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApState;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -41,6 +44,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.AdditionalAnswers.returnsElementsOf;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -70,6 +74,9 @@ class AIgameApplicationTests {
 
     @Autowired
     private NarrativeApplicationService narrativeApplication;
+
+    @Autowired
+    private GameRepository gameRepository;
 
     @MockitoBean
     private NarrativeProvider narrativeProvider;
@@ -585,12 +592,168 @@ class AIgameApplicationTests {
                 .andExpect(jsonPath("$.world.worldEvents[0].materialId").value("caravan_arrival"))
                 .andExpect(jsonPath("$.world.worldEvents[0].effects").doesNotExist())
                 .andExpect(jsonPath("$.rulesetState.resources.rations").value(3))
-                .andExpect(jsonPath("$.rulesetState.systems.threatDays").value(1))
+                .andExpect(jsonPath("$.rulesetState.systems.threatDays").doesNotExist())
+                .andExpect(jsonPath("$.rulesetState.systems.threatStage").doesNotExist())
+                .andExpect(jsonPath("$.rulesetState.threatInterval").doesNotExist())
                 .andExpect(jsonPath("$.confirmedEvents[1].type").value("supply_event"));
 
         performAction(gameId, 3, "advance_day", Map.of()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.world.worldEvents.length()").value(1))
                 .andExpect(jsonPath("$.rulesetState.resources.rations").value(2));
+    }
+
+    /** 验证 GM 可按同级角色的近况发布不同委托，已登记委托和已知敌人保持一致。 */
+    @Test
+    void apGmSelectsChallengesFromCurrentConditionAndHonorsEstablishedDanger() throws Exception {
+        String ready = prepareChallengeGame(false);
+        String injured = prepareChallengeGame(true);
+        String boardInput = "查看适合我现在接的委托";
+        String encounterInput = "我知道有狼，还是沿标记去找那只灰背狼";
+        NarrativeResponse confirmed = new NarrativeResponse("已确认这次行动的结果。", null, List.of("继续行动"));
+
+        doAnswer(invocation -> {
+            NarrativePrompt prompt = invocation.getArgument(0);
+            if (prompt.systemInstruction().contains("描写本轮已经发生的结果")) return confirmed;
+            JsonNode snapshot = mapper.valueToTree(prompt.snapshot());
+            JsonNode state = snapshot.at("/engineProjection/state");
+            assertEquals(3, state.path("level").asInt());
+            assertEquals("adventure", state.path("difficulty").asText());
+            assertEquals("town", snapshot.at("/world/region").asText());
+            assertFalse(state.path("inventory").isEmpty());
+            assertTrue(state.path("skills").isArray());
+            assertTrue(state.path("spells").isArray());
+            assertTrue(state.path("statusEffects").isArray());
+            assertTrue(state.path("spCurrent").isIntegralNumber());
+            assertTrue(state.at("/systems/threatDays").isMissingNode());
+            assertTrue(state.at("/systems/threatStage").isMissingNode());
+            assertTrue(state.path("threatInterval").isMissingNode());
+            assertEquals("watch", state.at("/systems/questLog/0/questId").asText());
+            assertTrue(prompt.systemInstruction().contains("已登记的委托沿用原实例和条件"));
+            assertTrue(prompt.systemInstruction().contains("保留已确认的敌人和危险"));
+            if (boardInput.equals(prompt.userInput())) {
+                boolean lowOnResources = state.at("/resources/rations").asInt() == 0;
+                assertEquals(lowOnResources ? 7 : state.path("hpMax").asInt(), state.path("hpCurrent").asInt());
+                String materialId = lowOnResources ? "town_message" : "lost_caravan";
+                JsonNode materials = snapshot.at("/templateMaterials/quest_templates");
+                assertTrue(materials.valueStream().anyMatch(node -> materialId.equals(node.path("id").asText())));
+                return new NarrativeResponse("委托人介绍了一项新委托。", new ActionIntent("offer_quest", "", List.of(
+                        new ActionIntent.Argument("questId", new InitializationValue.Text("new_job")),
+                        new ActionIntent.Argument("questTemplateId", new InitializationValue.Text(materialId)),
+                        new ActionIntent.Argument("questGiverNpcId", new InitializationValue.Text("clerk")),
+                        new ActionIntent.Argument("questGoal", new InitializationValue.Text(
+                                lowOnResources ? "到镇内谷仓带口信" : "沿城外商路查找商队")))),
+                        List.of("查看委托"));
+            }
+            assertEquals(encounterInput, prompt.userInput());
+            assertTrue(prompt.history().stream().anyMatch(entry -> entry.text().contains("灰背狼")));
+            return new NarrativeResponse("你来到留下灰背狼足迹的林缘。", new ActionIntent("start_battle", "", List.of(
+                    new ActionIntent.Argument("monsterId", new InitializationValue.Text("greyback_wolf")))),
+                    List.of("观察灰背狼"));
+        }).when(narrativeProvider).respond(any());
+
+        JsonNode readyBoard = stream(mockMvc, ready, UUID.randomUUID(),
+                Map.of("expectedRevision", 2, "playerInput", boardInput)).getLast().path("result");
+        JsonNode injuredBoard = stream(mockMvc, injured, UUID.randomUUID(),
+                Map.of("expectedRevision", 2, "playerInput", boardInput)).getLast().path("result");
+        String quests = "/game/rulesetState/systems/questLog/";
+        assertEquals("失踪的商队", readyBoard.at(quests + "1/title").asText());
+        assertEquals("带口信到谷仓", injuredBoard.at(quests + "1/title").asText());
+        assertEquals(readyBoard.at(quests + "0"), injuredBoard.at(quests + "0"));
+        assertEquals(5, readyBoard.at(quests + "1/reward/copper").asInt());
+        assertEquals(0, injuredBoard.at(quests + "1/reward/copper").asInt());
+        assertTrue(injuredBoard.at("/game/actionChoices").valueStream()
+                .anyMatch(choice -> "accept_quest:new_job".equals(choice.path("id").asText())));
+
+        Map<String, Object> advance = Map.of("expectedRevision", 3, "playerInput", encounterInput, "history",
+                List.of(Map.of("role", "gm", "text", "猎人指出林缘的脚印来自那只灰背狼。")));
+        String enemy = "/result/game/rulesetState/systems/battle/combatants/1";
+        JsonNode readyEnemy = stream(mockMvc, ready, UUID.randomUUID(), advance).getLast().at(enemy);
+        JsonNode injuredEnemy = stream(mockMvc, injured, UUID.randomUUID(), advance).getLast().at(enemy);
+        assertEquals("greyback_wolf", readyEnemy.path("monsterType").asText());
+        assertEquals(48, readyEnemy.path("maxHp").asInt());
+        assertEquals(8, readyEnemy.path("power").asInt());
+        assertEquals(readyEnemy, injuredEnemy);
+    }
+
+    /** 验证同一怪物素材只按已选难度应用伤害和行动点等倍率。
+     * @param difficulty 开局选定的 AP 难度
+     * @param maxHp 预期敌方生命上限
+     * @param power 预期敌方攻击力
+     * @param maxAp 预期敌方行动点上限
+     */
+    @ParameterizedTest
+    @CsvSource({"adventure, 48, 8, 7", "hard, 67, 10, 9"})
+    void apEncounterScalesMonsterUsingSelectedDifficulty(String difficulty, int maxHp, int power, int maxAp) throws Exception {
+        String gameId = "challenge-difficulty-" + UUID.randomUUID();
+        String setup = """
+                {"worldId":"cinder_continent","engineId":"ap","region":"town",
+                 "answers":{"difficulty":{"type":"text","value":"%s"}}}
+                """.formatted(difficulty);
+        mockMvc.perform(post("/api/games/{gameId}/initialize", gameId).contentType(APPLICATION_JSON).content(setup))
+                .andExpect(status().isOk());
+        when(narrativeProvider.respond(any()))
+                .thenReturn(new NarrativeResponse("灰背狼挡住了林道。", new ActionIntent("start_battle", "", List.of(
+                        new ActionIntent.Argument("monsterId", new InitializationValue.Text("greyback_wolf")))),
+                        List.of("观察灰背狼")))
+                .thenReturn(new NarrativeResponse("灰背狼在林道上向你逼近。", null, List.of("观察灰背狼")));
+        JsonNode enemy = stream(mockMvc, gameId, UUID.randomUUID(), "沿着灰背狼的足迹追过去")
+                .getLast().at("/result/game/rulesetState/systems/battle/combatants/1");
+        assertEquals("greyback_wolf", enemy.path("monsterType").asText());
+        assertEquals(maxHp, enemy.path("maxHp").asInt());
+        assertEquals(power, enemy.path("power").asInt());
+        assertEquals(maxAp, enemy.path("maxAp").asInt());
+    }
+
+    /** 验证 GM 遭遇提案拒绝任意数值覆盖，结算后描写失败也只创建一次战斗。 */
+    @Test
+    void apGmEncounterRejectsOverridesAndRecoversConfirmedBattle() throws Exception {
+        String gameId = "challenge-encounter-" + UUID.randomUUID();
+        openApInTown(gameId);
+        List<ActionIntent.Argument> selection = List.of(
+                new ActionIntent.Argument("monsterId", new InitializationValue.Text("lone_greyback_wolf")));
+        when(narrativeProvider.respond(any()))
+                .thenReturn(new NarrativeResponse("你接近林缘。", new ActionIntent("start_battle", "", List.of(
+                        selection.getFirst(), new ActionIntent.Argument("maxHp", new InitializationValue.IntegerNumber(1)))),
+                        List.of("继续前进")))
+                .thenReturn(new NarrativeResponse("你接近林缘。", new ActionIntent("start_battle", "", List.of(
+                        new ActionIntent.Argument("monsterId", new InitializationValue.Text("unknown_wolf")))),
+                        List.of("继续前进")))
+                .thenReturn(new NarrativeResponse("一只独行灰背狼迎面扑来。", new ActionIntent("start_battle", "", selection),
+                        List.of("尝试防御")))
+                .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
+        UUID turnId = UUID.randomUUID();
+        List<JsonNode> events = stream(mockMvc, gameId, turnId, "靠近那只有脚印的林缘");
+        assertEquals(List.of("started", "attempt_failed", "attempt_failed", "committed"), eventTypes(events.subList(0, 4)));
+        JsonNode result = events.getLast().path("result");
+        assertTrue(result.path("receiptOnly").asBoolean());
+        assertEquals(1, result.at("/game/revision").asInt());
+        assertEquals("lone_greyback_wolf", result.at("/game/rulesetState/systems/battle/combatants/1/monsterType").asText());
+        assertEquals(12, result.at("/game/rulesetState/systems/battle/combatants/1/maxHp").asInt());
+        assertEquals(4, result.at("/game/rulesetState/systems/battle/combatants/1/power").asInt());
+        assertEquals("battle_started", result.at("/confirmedEvents/0/type").asText());
+        MockMvc fresh = MockMvcBuilders.standaloneSetup(new NarrationStreamController(narrativeApplication)).build();
+        List<JsonNode> recovered = stream(fresh, gameId, turnId, "靠近那只有脚印的林缘");
+        assertEquals(List.of("started", "complete"), eventTypes(recovered));
+        assertEquals(result.path("confirmedEvents"), recovered.getLast().at("/result/confirmedEvents"));
+        verify(narrativeProvider, times(10)).respond(any());
+    }
+
+    /** 准备同地点、同等级且已登记同一张委托的对照存档。
+     * @param injured 是否降低角色生命、法力和口粮
+     */
+    private String prepareChallengeGame(boolean injured) throws Exception {
+        String gameId = "challenge-board-" + UUID.randomUUID();
+        openApInTown(gameId);
+        performAction(gameId, 0, "register_npc", Map.of("npcId", "clerk", "npcType", "merchant", "name", "记录员"))
+                .andExpect(status().isOk());
+        performAction(gameId, 1, "offer_quest", Map.of("questId", "watch", "questTemplateId", "lost_caravan",
+                        "questGiverNpcId", "clerk", "questTitle", "林缘巡查", "questGoal", "调查林缘的足迹"))
+                .andExpect(status().isOk());
+        GameInstance<?> saved = gameRepository.load(gameId).orElseThrow();
+        ApState state = ((ApState) saved.rulesetState()).withProgression(3, 0, 300);
+        if (injured) state = state.withVitality(7, 3).withResources(state.resources().withRations(0));
+        gameRepository.save(saved.withProgress(saved.worldState(), state));
+        return gameId;
     }
 
     /** 登记下一天到期的世界事件。

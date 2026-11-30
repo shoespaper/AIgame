@@ -1,6 +1,5 @@
 package com.gameneko.aigame.rulesets.ap;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.gameneko.aigame.rulesets.ap.ApContent.AbilityMechanic;
@@ -34,11 +33,10 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             "alchemist", new Archetype(9, 10, 15, 9, 11, 13, "投石索", "+1", "工作围裙"));
     private static final Archetype DEFAULT = new Archetype(10, 10, 10, 10, 10, 10, "铁匕首", "+2", "旅行衫");
     private static final Map<String, DifficultyDefinition> DEFAULT_DIFFICULTIES = Map.of(
-            "story", new DifficultyDefinition(14, 50, 5, 3, 2, "叙事", "敌人很软，钱好赚，很少真的会死。用来讲故事。", 70, 70, 50, 150, 130),
-            "adventure", new DifficultyDefinition(7, 15, 3, 2, 0, "冒险", "标准难度。会受伤，会缺钱，走错一步可能就没了。", 100, 100, 100, 100, 100),
-            "hard", new DifficultyDefinition(5, 5, 2, 1, -1, "艰难", "敌人更硬更狠，战利品更少。每一场都要算。", 140, 130, 130, 120, 80),
-            "nightmare", new DifficultyDefinition(3, 0, 1, 0, -2, "噩梦", "敌人远超同阶。能活下来就是运气。", 200, 180, 160, 150, 50));
-    private static final String[] THREAT_LEVELS = {"Dormant", "Low", "Moderate", "High", "Severe", "Crisis"};
+            "story", new DifficultyDefinition(50, 5, 3, 2, "叙事", "敌人很软，钱好赚，很少真的会死。用来讲故事。", 70, 70, 50, 150, 130),
+            "adventure", new DifficultyDefinition(15, 3, 2, 0, "冒险", "标准难度。会受伤，会缺钱，走错一步可能就没了。", 100, 100, 100, 100, 100),
+            "hard", new DifficultyDefinition(5, 2, 1, -1, "艰难", "敌人更硬更狠，战利品更少。每一场都要算。", 140, 130, 130, 120, 80),
+            "nightmare", new DifficultyDefinition(0, 1, 0, -2, "噩梦", "敌人远超同阶。能活下来就是运气。", 200, 180, 160, 150, 50));
     private static final int BASIC_ATTACK_COST = 2;
     private static final int REST_RECOVERY = 3;
     private final JsonNode rules;
@@ -470,27 +468,21 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 && item.quantity() > 0 && item.effect().usable()).findFirst().orElseThrow();
     }
 
-    /** 结算 AP 的威胁增长、恢复、口粮和任务倒计时。
+    /** 结算 AP 的恢复、口粮、状态和任务倒计时。
      * @param state 本轮开始时的 AP 角色状态
      * @param bonus 难度提供的额外生命恢复点数
      */
     private RulesetResolution<ApState, ApEvent> advanceDay(ApState state, int bonus) {
-        ApSystems systems = state.systems().advanceThreat(difficultyPresets().get(state.difficulty()).threatInterval(),
-                THREAT_LEVELS.length - 1);
         int hpRecovery = Math.max(0, state.hpMax() / 4 + bonus);
         int spRecovery = state.spMax() / 2;
-        ApState next = state.withSystems(systems)
-                .withVitality(Math.min(state.hpMax(), state.hpCurrent() + hpRecovery), Math.min(state.spMax(), state.spCurrent() + spRecovery))
+        ApState next = state.withVitality(Math.min(state.hpMax(), state.hpCurrent() + hpRecovery), Math.min(state.spMax(), state.spCurrent() + spRecovery))
                 .withStatusEffects(tickStatusEffects(state.statusEffects()));
         if (next.resources().rations() > 0) next = next.withResources(next.resources().withRations(next.resources().rations() - 1));
         else next = next.withStatusEffect(new StatusEffect("饥饿", 1, "所有判定-2"));
         List<ApQuest> quests = next.systems().questLog().stream().map(ApQuest::tickDay).toList();
         next = next.withSystems(next.systems().withQuests(quests));
         ApEvent day = new ApEvent(next.resources().rations() >= state.resources().rations() ? "advance_day_hunger" : "advance_day", 1);
-        if (systems.threatStage() == state.systems().threatStage()) return result(next, day);
-        ApEvent threat = new ApEvent("threat_escalation", systems.threatStage(),
-                "威胁等级升至 " + THREAT_LEVELS[systems.threatStage()] + "。", "", "");
-        return new RulesetResolution<>(next, List.of(day, threat));
+        return result(next, day);
     }
 
     private RulesetResolution<ApState, ApEvent> questTransition(ApState state, String id, java.util.function.UnaryOperator<ApQuest> transition, String event) {
@@ -1001,10 +993,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             return copy(hpCurrent + bonus, hpMax + bonus, spCurrent, spMax, inventory, equipment, resources,
                     uniqueTalent, statusEffects, skills, spells, systems);
         }
-        /** 返回当前难度对应的威胁升级间隔，单位为游戏日。 */
-        @JsonProperty(access = JsonProperty.Access.READ_ONLY)
-        public long getThreatInterval() { return difficultyPresets().get(difficulty).threatInterval(); }
-
         public ApState withVitality(int hp, int sp) { return copy(hp, hpMax, sp, spMax, inventory, equipment, resources, uniqueTalent, statusEffects, skills, spells, systems); }
         public ApState withResources(Resources value) { return copy(hpCurrent, hpMax, spCurrent, spMax, inventory, equipment, value, uniqueTalent, statusEffects, skills, spells, systems); }
         public ApState withStatusEffect(StatusEffect effect) { var next = new ArrayList<>(statusEffects); next.add(effect); return withStatusEffects(next); }

@@ -70,9 +70,6 @@ export interface QuestView {
 /** 规则状态面板视图模型。 */
 export interface RulesView {
   difficultyLabel: string
-  threatLabel: string
-  threatCounter: number
-  threatInterval: number
   talentLabel: string
   effects: string[]
   rulesetLabel: string
@@ -80,7 +77,6 @@ export interface RulesView {
 
 const ARCHETYPE_LABELS: Record<string, string> = { swordsman: '剑士', mage: '法师', ranger: '游侠', alchemist: '炼金术士' }
 const DIFFICULTY_LABELS: Record<string, string> = { story: '叙事', adventure: '冒险', hard: '艰难', nightmare: '噩梦' }
-const THREAT_LABELS: Record<string, string> = { Dormant: '沉寂', Low: '低', Moderate: '中等', High: '高', Severe: '严重', Crisis: '危机' }
 const NPC_TYPE_LABELS: Record<string, string> = {
   family: '家人',
   companion: '同伴',
@@ -307,9 +303,6 @@ export function parseRules(state: JsonMap | null, rulesetId: string | null): Rul
   }).filter((text): text is string => text !== null)
   return {
     difficultyLabel: label(DIFFICULTY_LABELS, asStr(state?.difficulty)),
-    threatLabel: Object.values(THREAT_LABELS)[asNum(asMap(state?.systems)?.threatStage)] ?? '沉寂',
-    threatCounter: asNum(asMap(state?.systems)?.threatDays),
-    threatInterval: asNum(state?.threatInterval),
     talentLabel: talentName ? `${talentName} · ${talentAwakened ? '已觉醒' : '未觉醒'}` : '无',
     effects,
     rulesetLabel: rulesetId ? rulesetId.toUpperCase() : '纯叙事',

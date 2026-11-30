@@ -130,6 +130,16 @@
     ],
     "monster_types": [
       {
+        "id": "greyback_wolf",
+        "name": "灰背狼",
+        "description": "常沿林边旧道觅食，灰黑色的背毛上留着旧伤。",
+        "engines": {
+          "ap": {
+            "template_id": "monster_charging_wolf"
+          }
+        }
+      },
+      {
         "id": "low",
         "name": "low",
         "description": "异世界生物",

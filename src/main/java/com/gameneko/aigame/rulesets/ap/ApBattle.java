@@ -3,12 +3,45 @@ package com.gameneko.aigame.rulesets.ap;
 import java.util.List;
 import java.util.Set;
 
-/** Durable combat snapshot. Every action resolves against this snapshot and returns a replacement. */
+/** 保存权威战斗快照、单位状态和每次结算的行动记录。 */
 public final class ApBattle {
     private ApBattle() {}
 
     public enum Result { ACTIVE, VICTORY, DEFEAT, ESCAPED }
-    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE }
+
+    /** 区分已由规则核心确认的战斗行动。 */
+    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE, REST, INSPECT, CHARGE, RELEASE }
+
+    /** 本场战斗的弱点发现与一次性暴击资格。 */
+    public enum Weakness { UNSEEN, READY, SPENT }
+
+    /** 已向玩家预告的敌方动作。
+     * @param releaseRound 预定释放的敌方轮次，从 1 开始
+     * @param releaseCost 释放需要的行动点
+     * @param powerPercent 相对于普攻的威力百分比
+     * @param cue 对玩家公开的蓄势征兆
+     */
+    public record PendingCharge(int releaseRound, int releaseCost, int powerPercent, String cue) {}
+
+    /** 保存当前单怪遭遇中的战术事实。
+     * @param weakness 玩家对敌方弱点的利用进度
+     * @param chargeUsed 本场是否已经启动过一次蓄势
+     * @param pendingCharge 已准备的待释放动作，可为空
+     */
+    public record Tactics(Weakness weakness, boolean chargeUsed, PendingCharge pendingCharge) {
+        /** 为新遭遇创建未发现弱点且尚未蓄势的状态。 */
+        static Tactics initial() { return new Tactics(Weakness.UNSEEN, false, null); }
+
+        /** 更新本场的弱点进度。
+         * @param next 下一弱点状态
+         */
+        Tactics withWeakness(Weakness next) { return new Tactics(next, chargeUsed, pendingCharge); }
+
+        /** 登记或清除已确认的蓄势。
+         * @param charge 准备释放的动作，清除时为空
+         */
+        Tactics withCharge(PendingCharge charge) { return new Tactics(weakness, chargeUsed || charge != null, charge); }
+    }
 
     /** 保存一场遭遇当前的权威战斗状态。
      * @param round 当前轮次，从 1 开始
@@ -19,10 +52,11 @@ public final class ApBattle {
      * @param active 战斗是否仍在进行
      * @param result 当前战斗结果
      * @param encounterName 遭遇名称
+     * @param tactics 本场观察和蓄势状态
      */
     public record Snapshot(int round, int turnIndex, List<String> turnOrder,
                            List<Combatant> combatants, List<BattleEvent> log,
-                           boolean active, Result result, String encounterName) {
+                           boolean active, Result result, String encounterName, Tactics tactics) {
         public Snapshot {
             if (round < 1 || turnIndex < 0) throw new IllegalArgumentException("Invalid combat turn");
             turnOrder = turnOrder == null ? List.of() : List.copyOf(turnOrder);
@@ -47,11 +81,12 @@ public final class ApBattle {
          * @param nextLog 累积的确认动作
          * @param nextActive 结算后战斗是否仍在进行
          * @param nextResult 结算后的战斗结果
+         * @param nextTactics 更新后的观察和蓄势状态
          */
         public Snapshot with(int nextRound, int nextTurnIndex, List<Combatant> nextCombatants,
-                             List<BattleEvent> nextLog, boolean nextActive, Result nextResult) {
+                             List<BattleEvent> nextLog, boolean nextActive, Result nextResult, Tactics nextTactics) {
             return new Snapshot(nextRound, nextTurnIndex, turnOrder, nextCombatants, nextLog,
-                    nextActive, nextResult, encounterName);
+                    nextActive, nextResult, encounterName, nextActive ? nextTactics : nextTactics.withCharge(null));
         }
     }
 
@@ -74,6 +109,13 @@ public final class ApBattle {
         }
 
         public boolean alive() { return hp > 0; }
+
+        /** 替换当前行动点并沿用行动点上下限。
+         * @param ap 结算后的行动点
+         */
+        Combatant withAp(int ap) {
+            return update(hp, sp, power, mitigation, ap, guard, exposedRounds, defending, dodging, statuses, usedAbilities);
+        }
 
         /** 用一次结算后的数值更新战斗单位，归一化各资源的边界。
          * @param nextHp 生命点数

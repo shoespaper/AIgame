@@ -188,6 +188,17 @@ export function isApBattleActive(state: JsonMap | null): boolean {
   return asMap(asMap(state?.systems)?.battle)?.active === true
 }
 
+/** 从战斗中的玩家单位读取当前和最大 AP。
+ * @param state 服务端返回的 AP 规则状态，可为空
+ */
+export function parseApBattlePoints(state: JsonMap | null): { current: number; max: number } | null {
+  const battle = asMap(asMap(state?.systems)?.battle)
+  if (battle?.active !== true) return null
+  const player = asList(battle.combatants).map(asMap).find(unit => unit?.player === true)
+  if (!player || typeof player.currentAp !== 'number' || typeof player.maxAp !== 'number') return null
+  return { current: player.currentAp, max: player.maxAp }
+}
+
 /** 将玩家或 NPC 库存转换为界面物品列表。
  * @param value 规则状态中的库存数组，可为空
  */

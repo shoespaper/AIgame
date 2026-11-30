@@ -36,8 +36,11 @@ import java.util.stream.Collectors;
 /** 为 AP 规则提供引擎中立接口所需的初始化、动作校验与状态投影适配。 */
 public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRuntime.ApState, ApRulesetRuntime.ApProjection> {
     private static final String NARRATIVE_BATTLE_ACTION = "narrative_battle_action";
+    private static final String BATTLE_REST = "battle_rest";
+    private static final String INSPECT_ENEMY = "inspect_enemy";
     private static final Set<String> BATTLE_ACTIONS = Set.of(
-            "attack", "defend", "use_skill", "cast_spell", "use_item", "use_potion", NARRATIVE_BATTLE_ACTION);
+            "attack", "defend", "use_skill", "cast_spell", "use_item", "use_potion",
+            NARRATIVE_BATTLE_ACTION, BATTLE_REST, INSPECT_ENEMY);
     private static final int MAX_QUEST_OFFERS = 4;
     private static final String EXCHANGE = "exchange_with_npc";
     private static final String CONFIRM_EXCHANGE = "confirm_npc_exchange";
@@ -162,21 +165,24 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             }
         }
         return List.of(
-                new SupportedAction("rest", "就地休息，恢复生命与行动点。", List.of()),
+                new SupportedAction("rest", "战斗外就地休息，恢复少量生命和法力。", List.of()),
                 new SupportedAction("consume_ration", "吃一份口粮恢复状态。", List.of()),
                 new SupportedAction("use_potion", "使用一瓶药水。", List.of()),
                 new SupportedAction("advance_day", "推进到下一天，触发世界推进。", List.of()),
                 new SupportedAction("grant_experience", "获得经验值。", List.of(
                         new SupportedAction.Parameter("amount", "integer", "经验值数量", true))),
-                new SupportedAction("start_battle", "场景发生遭遇时，选择符合叙事的怪物素材。由 AP 按模板生成并结算。",
+                new SupportedAction("start_battle", "场景发生遭遇时，选择一只符合叙事的怪物素材。场景中有其他怪物时，当前战斗结束后再决定是否开下一场。由 AP 按模板生成并结算。",
                         List.of(new SupportedAction.Parameter("monsterId", "text", "世界素材 monster_types 中的怪物 ID", true))),
                 new SupportedAction("attack", "普通攻击。", List.of(new SupportedAction.Parameter("targetId", "text", "战斗目标标识", true))),
                 new SupportedAction("use_skill", "使用已学技能，包括防御技。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
                 new SupportedAction("cast_spell", "施放已学法术。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
-                new SupportedAction(NARRATIVE_BATTLE_ACTION, "玩家在战斗中选择不产生规则效果的叙事行动时使用本动作，例如观察、喊话或判断局势。"
+                new SupportedAction(BATTLE_REST, "战斗中用整回合喘息，恢复最多 3 点行动点，敌方照常行动。零行动点时只能休息。", List.of()),
+                new SupportedAction(INSPECT_ENEMY, "玩家明确观察弱点、战斗习惯或预判敌方动作时使用。观察消耗 2 AP；必须根据确认事件描写实际发现及已蓄势的征兆。",
+                        List.of(new SupportedAction.Parameter("targetId", "text", "本场存活敌方单位的标识", true))),
+                new SupportedAction(NARRATIVE_BATTLE_ACTION, "玩家在战斗中选择喊话、虚张声势或随口观望等通用叙事行动时使用本动作。"
                         + "战斗进行中每个玩家回合都须提交一次合法战斗动作，不能返回空 action。"
-                        + "本动作消耗本回合的行动机会，无伤害、资源消耗或状态效果。引擎自动轮转，确认后结合玩家原文描写他做了什么、获得了哪些信息或听到什么回应。"
-                        + "涉及攻击、技能、道具等规则效果时，使用相应的结构化动作。", List.of()),
+                        + "本动作消耗 1 AP 和本回合的行动机会，不施加伤害或状态。引擎自动轮转，确认后结合玩家原文描写行动与回应。"
+                        + "涉及战术观察、攻击、技能、道具等规则效果时，使用相应的结构化动作。", List.of()),
                 new SupportedAction("register_npc", "根据世界 NPC 类型创建角色。可在首次登记时按剧情设置一种已有素材的库存物品及铜币。", List.of(
                         new SupportedAction.Parameter("npcId", "text", "角色标识", true),
                         new SupportedAction.Parameter("npcType", "text", "世界素材中的角色类别", true),
@@ -277,7 +283,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 .toList();
     }
 
-    /** 从当前玩家回合生成普通攻击和防御选项。
+    /** 从当前玩家回合生成合法的普攻、防御和战斗休息选项。
      * @param state 当前正在战斗的权威 AP 状态
      */
     private List<EngineActionChoice> battleChoices(ApRulesetRuntime.ApState state) {
@@ -292,6 +298,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         ActionIntent defend = new ActionIntent("defend", "", List.of());
         if (runtime.validate(state, toAction(defend, state, null), content).accepted()) {
             choices.add(new EngineActionChoice("defend", "防御", defend));
+        }
+        ActionIntent rest = new ActionIntent(BATTLE_REST, "", List.of());
+        if (runtime.validate(state, toAction(rest, state, null), content).accepted()) {
+            choices.add(new EngineActionChoice(BATTLE_REST, "战斗休息", rest));
         }
         return List.copyOf(choices);
     }
@@ -509,6 +519,14 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case "attack" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.ATTACK, textArg(intent, "targetId", intent.target()), "", "");
             case "use_skill" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SKILL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");
             case "cast_spell" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SPELL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");
+            case BATTLE_REST -> {
+                if (!fields.isEmpty() || !intent.target().isBlank()) throw new IllegalArgumentException("战斗休息无需参数或结算目标。");
+                yield new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.REST, "", "", "");
+            }
+            case INSPECT_ENEMY -> {
+                if (!Set.of("targetId").containsAll(fields)) throw new IllegalArgumentException("战术观察只接受目标标识。");
+                yield new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.INSPECT, textArg(intent, "targetId", intent.target()), "", "");
+            }
             case NARRATIVE_BATTLE_ACTION -> {
                 if (!fields.isEmpty() || !intent.target().isBlank()) throw new IllegalArgumentException("战斗叙事动作无需参数或结算目标。");
                 yield new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.NARRATIVE, "", "", "");

@@ -24,6 +24,23 @@
     }
   },
   {
+    "template_id": "monster_charging_wolf",
+    "entity_type": "monster",
+    "rule_type": "charging_attack",
+    "parameters": {
+      "max_hp": 48,
+      "attack_power": 8,
+      "max_ap": 7,
+      "charge_hp_percent": 50,
+      "charge_cost": 2,
+      "release_cost": 3,
+      "release_power_percent": 160,
+      "charge_cue": "灰背狼退开半步，压低肩膀，后腿发力。",
+      "weakness_hint": "它压低肩膀时，腹侧会露出一瞬破绽。",
+      "attack_habit": "它通常先在近处试探，再伺机扑向对手。"
+    }
+  },
+  {
     "template_id": "skill_single_target_strike",
     "entity_type": "skill",
     "rule_type": "single_target_damage",

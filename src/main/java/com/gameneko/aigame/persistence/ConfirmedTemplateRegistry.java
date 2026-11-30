@@ -142,7 +142,7 @@ public final class ConfirmedTemplateRegistry {
         JsonNode source = catalogTemplate == null ? MissingNode.getInstance() : catalogTemplate.materials();
         ObjectNode known = copyIndex(registry.path("rules").path(engine));
         if (policy != null) {
-            if (known.isEmpty()) registerRules(policy, policy.defaults(), known);
+            registerRules(policy, policy.defaults(), known);
             if (catalogTemplate != null) registerRules(policy, catalogTemplate.registrations().path(engine), known);
         }
 

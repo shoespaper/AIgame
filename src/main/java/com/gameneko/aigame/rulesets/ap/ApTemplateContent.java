@@ -6,6 +6,7 @@ import com.gameneko.aigame.rulesets.ap.ApContent.AbilityMechanic;
 import com.gameneko.aigame.rulesets.ap.ApContent.IntRange;
 import com.gameneko.aigame.rulesets.ap.ApContent.ItemTemplate;
 import com.gameneko.aigame.rulesets.ap.ApContent.MonsterDefinition;
+import com.gameneko.aigame.rulesets.ap.ApContent.MonsterTactics;
 import com.gameneko.aigame.rulesets.ap.ApContent.NpcTemplate;
 import com.gameneko.aigame.rulesets.ap.ApContent.TalentDefinition;
 
@@ -44,8 +45,7 @@ public final class ApTemplateContent {
                 switch (group) {
                     case "skill_types", "spell_types" -> abilities.put(id, ability(id, name, description, rule,
                             rule.path("template_id").asText()));
-                    case "monster_types" -> monsters.put(id, new MonsterDefinition(id, name,
-                            params.path("max_hp").intValue(), params.path("attack_power").intValue()));
+                    case "monster_types" -> monsters.put(id, monster(id, name, rule, params));
                     case "npc_types" -> npcs.put(id, new NpcTemplate(List.of(description), "", 0, false, false, false, false));
                     case "talent_types" -> talents.put(id, new TalentDefinition(name, description));
                     case "item_types" -> items.put(id + ":common", new ItemTemplate(new IntRange(1, 1),
@@ -55,6 +55,23 @@ public final class ApTemplateContent {
             }
         }
         return new ApContent(talents, abilities, monsters, npcs, items);
+    }
+
+    /** 将怪物规则转换为已验证的战斗配置。
+     * @param id 世界怪物素材标识
+     * @param name 显示名称
+     * @param rule 已登记的 AP 怪物模板
+     * @param parameters 模板的参数对象
+     */
+    private static MonsterDefinition monster(String id, String name, JsonNode rule, JsonNode parameters) {
+        MonsterTactics tactics = "charging_attack".equals(rule.path("rule_type").asText())
+                ? new MonsterTactics(parameters.path("charge_hp_percent").intValue(),
+                        parameters.path("charge_cost").intValue(), parameters.path("release_cost").intValue(),
+                        parameters.path("release_power_percent").intValue(), parameters.path("charge_cue").asText(),
+                        parameters.path("weakness_hint").asText(), parameters.path("attack_habit").asText())
+                : null;
+        return new MonsterDefinition(id, name, parameters.path("max_hp").intValue(),
+                parameters.path("attack_power").intValue(), parameters.path("max_ap").asInt(4), tactics);
     }
 
     /** 读取世界素材引用的已登记 AP 模板。

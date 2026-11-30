@@ -8,7 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
 
-/** 持有 AP 的预置规则，并校验 AP 提案中的实体类型、规则类型和整数参数。 */
+/** 持有 AP 的预置规则，并校验 AP 提案中的实体类型、规则类型和参数。 */
 public final class ApTemplatePolicy implements EngineTemplatePolicy {
     private static final Map<String, String> REFERENCE_TYPES = Map.of(
             "npc_types", "npc", "monster_types", "monster", "skill_types", "skill",
@@ -60,16 +60,46 @@ public final class ApTemplatePolicy implements EngineTemplatePolicy {
                 throw new IllegalArgumentException("AP 规则 " + id + " 的 parameters 字段须与示例一致：" + schema);
             }
             for (Map.Entry<String, JsonNode> field : schema.properties()) {
-                JsonNode value = parameters.path(field.getKey());
-                int minimum = "max_hp".equals(field.getKey()) ? 1 : 0;
-                if (!value.isInt() || value.intValue() < minimum || value.intValue() > 1000) {
-                    throw new IllegalArgumentException("AP 规则 " + id + " 的 parameters." + field.getKey()
-                            + " 必须是 " + minimum + " 至 1000 的整数");
-                }
+                validateParameter(id, field.getKey(), field.getValue(), parameters.path(field.getKey()));
+            }
+            if ("charging_attack".equals(rule.path("rule_type").asText())
+                    && parameters.path("charge_cost").intValue() + parameters.path("release_cost").intValue()
+                    > parameters.path("max_ap").intValue()) {
+                throw new IllegalArgumentException("AP 规则 " + id + " 的蓄势与释放总消耗不能超过标准难度的行动点上限");
             }
             return;
         }
         throw new IllegalArgumentException("AP 规则 " + id + " 的 entity_type 或 rule_type 与规则示例不匹配");
+    }
+
+    /** 验证已声明的 AP 模板字段类型和范围。
+     * @param id 用于错误定位的规则标识
+     * @param name 字段名
+     * @param example 同规则预置示例中的字段值
+     * @param value 提案中的字段值
+     */
+    private static void validateParameter(String id, String name, JsonNode example, JsonNode value) {
+        String path = "AP 规则 " + id + " 的 parameters." + name;
+        if (example.isTextual()) {
+            if (!value.isTextual() || value.asText().length() > 160
+                    || ("charge_cue".equals(name) && value.asText().isBlank())) {
+                throw new IllegalArgumentException(path + " 必须是有效的文本，最多 160 字符，蓄势征兆不能为空");
+            }
+            return;
+        }
+        int minimum = switch (name) {
+            case "max_ap" -> 2;
+            case "max_hp", "ap_cost", "charge_cost", "release_cost", "charge_hp_percent" -> 1;
+            case "release_power_percent" -> 101;
+            default -> 0;
+        };
+        int maximum = switch (name) {
+            case "charge_hp_percent", "max_ap", "charge_cost", "release_cost" -> 100;
+            default -> 1000;
+        };
+        if (!value.isInt() || value.intValue() < minimum || value.intValue() > maximum) {
+            throw new IllegalArgumentException(path + " 必须是 " + minimum + " 至 " + maximum + " 的整数");
+        }
     }
 
     /** 核对素材引用的规则存在且类别符合 AP 素材池的要求。

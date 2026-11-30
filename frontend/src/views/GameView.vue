@@ -7,7 +7,7 @@ import NarrativeTurn from '../components/NarrativeTurn.vue'
 import NarrationRetryNotice from '../components/NarrationRetryNotice.vue'
 import CreateGameFlow from '../components/CreateGameFlow.vue'
 import StatusSidebar from '../components/StatusSidebar.vue'
-import { isApBattleActive } from '../components/statusPresentation'
+import { isApBattleActive, parseApBattlePoints } from '../components/statusPresentation'
 import SavesView from './SavesView.vue'
 
 const route = useRoute(); const router = useRouter(); const store = useGameStore()
@@ -17,6 +17,7 @@ const answer = ref(''); const error = ref('')
 const answerField = ref<HTMLInputElement | null>(null)
 const currentWorld = computed(() => store.game?.world)
 const battleActive = computed(() => store.game?.rulesetId === 'ap' && isApBattleActive(store.game.rulesetState))
+const apExhausted = computed(() => store.game?.rulesetId === 'ap' && parseApBattlePoints(store.game.rulesetState)?.current === 0)
 const latestGmIndex = computed(() => store.conversation.reduce(
   (latest, message, index) => message.role === 'gm' ? index : latest, -1))
 const otherChoices = computed(() => (store.game?.actionChoices ?? []).filter(choice => !choice.id.startsWith('accept_quest:')))
@@ -43,7 +44,7 @@ async function execute(choice: EngineActionChoice) {
 async function send() {
   const text = answer.value
   const id = gameId.value
-  if (!text.trim() || store.acting || store.pendingTurn || pendingConfirmation.value) return
+  if (!text.trim() || store.acting || store.pendingTurn || pendingConfirmation.value || apExhausted.value) return
   answer.value = ''
   try {
     if (await store.speak(text)) return
@@ -123,8 +124,9 @@ watch(gameId, async (id, _, onCleanup) => {
           <p v-if="!store.conversation.length && !store.acting" class="empty-timeline">还没有对话。</p>
         </div>
         <div v-if="!pendingConfirmation && (store.narration || otherChoices.length)" class="current-options">
-          <NarrativeTurn :turn="store.narration && { ...store.narration, narration: '' }"
+          <NarrativeTurn :turn="store.narration && { ...store.narration, narration: '', options: apExhausted ? [] : store.narration.options }"
             :action-choices="otherChoices" :acting="store.acting || !!store.pendingTurn" @choose="choose" @execute="execute" />
+          <p v-if="apExhausted" class="battle-rest-hint" role="status">AP 已耗尽，请选择战斗休息。</p>
         </div>
         <NarrationRetryNotice :hint="store.retryHint" :message="store.turnError"
           :can-resume="!!store.pendingTurn && !store.acting" @resume="resumeTurn" />
@@ -145,8 +147,8 @@ watch(gameId, async (id, _, onCleanup) => {
           </div>
         </section>
         <div v-else class="free-input">
-          <input ref="answerField" v-model="answer" placeholder="告诉 GM 你要做什么" :disabled="!!store.pendingTurn" @keyup.enter="send" />
-          <button class="primary-button" type="button" :disabled="store.acting || !!store.pendingTurn || !answer.trim()" @click="send">发送</button>
+          <input ref="answerField" v-model="answer" placeholder="告诉 GM 你要做什么" :disabled="!!store.pendingTurn || apExhausted" @keyup.enter="send" />
+          <button class="primary-button" type="button" :disabled="store.acting || !!store.pendingTurn || apExhausted || !answer.trim()" @click="send">发送</button>
           <button class="secondary-button" type="button" :disabled="store.saving" @click="store.save">保存游戏</button>
           <button class="quiet-button" type="button" @click="router.push('/')">退出</button>
         </div>
@@ -158,6 +160,7 @@ watch(gameId, async (id, _, onCleanup) => {
 
 <style scoped>
 .battle-label { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--accent); border-radius: 10px; color: var(--accent-strong); font: 11px/1.4 system-ui, sans-serif; vertical-align: middle; }
+.battle-rest-hint { margin: 0 20px 12px; color: var(--muted); font-size: 13px; }
 .engine-confirmation { margin: 0; padding: 16px 20px; border-top: 1px solid var(--accent); background: var(--surface); }
 .engine-confirmation h3 { margin: 0 0 10px; font-size: 15px; color: var(--accent-strong); }
 .engine-confirmation dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }

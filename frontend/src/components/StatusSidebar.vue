@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { EngineActionChoice, JsonValue, WorldState } from '../api/types'
 import {
   parseCharacter,
+  parseApBattlePoints,
   parseInventory,
   parseAbilities,
   parseNpcGroups,
@@ -25,6 +26,7 @@ const emit = defineEmits<{ execute: [choice: EngineActionChoice] }>()
 const state = computed(() => props.rulesetState)
 
 const character = computed(() => parseCharacter(state.value))
+const battlePoints = computed(() => props.rulesetId === 'ap' ? parseApBattlePoints(state.value) : null)
 const inventory = computed(() => parseInventory(state.value))
 const abilities = computed(() => parseAbilities(state.value))
 const npcGroups = computed(() => parseNpcGroups(state.value))
@@ -138,7 +140,7 @@ function questStatusClass(statusKey: string): string {
           <div class="attr-grid">
             <div v-for="stat in character.stats" :key="stat.key"><b>{{ stat.label }}</b><strong>{{ stat.value }}</strong></div>
           </div>
-          <div class="vital-pair">
+          <div class="vital-pair" :class="{ 'vital-triplet': battlePoints }">
             <div>
               <div class="kv-row"><span class="kv-key">生命</span><span class="kv-val">{{ character.hpCurrent }} / {{ character.hpMax }}</span></div>
               <div class="vital-bar"><i class="hp" :style="{ width: pct(character.hpCurrent, character.hpMax) + '%' }" /></div>
@@ -146,6 +148,10 @@ function questStatusClass(statusKey: string): string {
             <div>
               <div class="kv-row"><span class="kv-key">精神</span><span class="kv-val">{{ character.spCurrent }} / {{ character.spMax }}</span></div>
               <div class="vital-bar"><i class="sp" :style="{ width: pct(character.spCurrent, character.spMax) + '%' }" /></div>
+            </div>
+            <div v-if="battlePoints">
+              <div class="kv-row"><span class="kv-key" aria-label="行动点">AP</span><span class="kv-val">{{ battlePoints.current }} / {{ battlePoints.max }}</span></div>
+              <div class="vital-bar" aria-hidden="true"><i class="ap" :style="{ width: pct(battlePoints.current, battlePoints.max) + '%' }" /></div>
             </div>
           </div>
           <template v-if="rulesetId === 'ap' && character.xpToNext > 0">

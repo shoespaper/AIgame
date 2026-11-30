@@ -122,7 +122,7 @@ class AdvancedApFeatureTests {
         assertEquals(2, acted.systems().battle().log().size());
         assertEquals(enemy.hp(), acted.battle().combatant(enemy.id()).hp());
         assertEquals(player.hp() - 1, acted.hpCurrent());
-        assertEquals(player.maxAp(), acted.systems().battle().combatant(player.id()).currentAp());
+        assertEquals(player.maxAp() - 1, acted.systems().battle().combatant(player.id()).currentAp());
     }
 
     @Test

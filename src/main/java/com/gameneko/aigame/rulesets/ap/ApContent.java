@@ -99,7 +99,27 @@ public record ApContent(Map<String, TalentDefinition> talents, Map<String, Abili
      * @param maxHp 未应用难度倍率的生命上限
      * @param attackPower 未应用难度倍率的普通攻击威力
      */
-    public record MonsterDefinition(String id, String name, int maxHp, int attackPower) {}
+    /** 定义由世界素材和 AP 规则模板共同确定的怪物。
+     * @param id 世界素材标识
+     * @param name 怪物显示名称
+     * @param maxHp 标准难度生命上限
+     * @param attackPower 标准难度普通攻击威力
+     * @param maxAp 标准难度行动点上限
+     * @param tactics 蓄势及观察配置，普通怪物为 null
+     */
+    public record MonsterDefinition(String id, String name, int maxHp, int attackPower, int maxAp, MonsterTactics tactics) {}
+
+    /** 定义首批怪物的蓄势策略及供 GM 描写的战术线索。
+     * @param chargeHpPercent 允许开始蓄势的生命百分比上限
+     * @param chargeCost 准备动作消耗的行动点
+     * @param releaseCost 释放动作消耗的行动点
+     * @param releasePowerPercent 释放威力相对于普通攻击的百分比
+     * @param chargeCue 蓄势时公开的可见征兆
+     * @param weaknessHint 观察可揭示的弱点线索，可为空字符串
+     * @param attackHabit 未蓄势时可观察的攻击习惯，可为空字符串
+     */
+    public record MonsterTactics(int chargeHpPercent, int chargeCost, int releaseCost, int releasePowerPercent,
+                                 String chargeCue, String weaknessHint, String attackHabit) {}
 
     /** 保存 AP 创建 NPC 时使用的状态定义。
      * @param personalities 可选性格描述

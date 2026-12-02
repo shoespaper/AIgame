@@ -106,8 +106,7 @@ watch(gameId, async (id, _, onCleanup) => {
   <section v-else-if="store.game?.gameId === gameId" class="play-page">
     <div v-if="store.error || store.notice" class="message-bar" :class="{ error: store.error }" role="status">{{ store.error || store.notice }}</div>
     <div class="play-layout">
-      <StatusSidebar :ruleset-state="store.game.rulesetState" :world="store.game.world" :ruleset-id="store.game.rulesetId"
-        :action-choices="store.game.actionChoices" :acting="store.acting || !!store.pendingTurn" @execute="execute" />
+      <StatusSidebar :ruleset-state="store.game.rulesetState" :world="store.game.world" :ruleset-id="store.game.rulesetId" />
       <main class="story-column">
         <div class="story-heading">
           <h2>GM 对话 <small v-if="battleActive && latestGmIndex < 0 && !store.acting" class="battle-label">战斗中</small></h2>

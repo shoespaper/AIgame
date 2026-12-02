@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { EngineActionChoice, JsonValue, WorldState } from '../api/types'
+import type { JsonValue, WorldState } from '../api/types'
 import {
   parseCharacter,
   parseApBattlePoints,
@@ -18,10 +18,7 @@ const props = defineProps<{
   rulesetState: Record<string, JsonValue> | null
   world: WorldState
   rulesetId: string | null
-  actionChoices: EngineActionChoice[]
-  acting: boolean
 }>()
-const emit = defineEmits<{ execute: [choice: EngineActionChoice] }>()
 
 /** 规则状态根对象（直接复用，类型为通用 JSON）。 */
 const state = computed(() => props.rulesetState)
@@ -34,15 +31,6 @@ const abilities = computed(() => parseAbilities(state.value))
 const npcGroups = computed(() => parseNpcGroups(state.value))
 const quests = computed(() => parseQuests(state.value))
 const rules = computed(() => parseRules(state.value, props.rulesetId))
-const actionChoicesById = computed(() => new Map(props.actionChoices.map(choice => [choice.id, choice])))
-
-/** 提交服务端为该委托生成的直接接取选项。
- * @param questId 委托实例标识
- */
-function acceptQuest(questId: string) {
-  const choice = actionChoicesById.value.get(`accept_quest:${questId}`)
-  if (choice && !props.acting) emit('execute', choice)
-}
 
 /** 合并位置与区域为「地点」展示文案。 */
 const locationLabel = computed(() => {
@@ -122,9 +110,6 @@ function questStatusClass(statusKey: string): string {
               <div class="kv-row"><span class="kv-key">目标</span><span class="kv-val">{{ quest.goal }}</span></div>
               <div v-if="quest.handInInstructions" class="kv-row"><span class="kv-key">交付</span><span class="kv-val">{{ quest.handInInstructions }}</span></div>
               <p v-if="quest.statusKey === 'ACTIVE'" class="side-empty">完成后向{{ quest.giverName }}汇报。</p>
-              <button v-if="actionChoicesById.has(`accept_quest:${quest.id}`)" class="action-button engine-action"
-                type="button" :disabled="acting" :aria-label="`立即接取「${quest.title}」，委托人${quest.giverName}，地点${quest.region || '未指定'}`"
-                @click="acceptQuest(quest.id)">立即接取</button>
             </div>
           </details>
         </template>

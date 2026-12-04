@@ -20,11 +20,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -77,7 +79,7 @@ class AIgameApplicationTests {
     @Autowired
     private NarrativeApplicationService narrativeApplication;
 
-    @Autowired
+    @MockitoSpyBean
     private GameRepository gameRepository;
 
     @Autowired
@@ -672,6 +674,64 @@ class AIgameApplicationTests {
         verify(narrativeProvider).respond(prompt.capture());
         assertEquals("上午", prompt.getValue().snapshot().world().time());
         assertEquals("period_ration", prompt.getValue().snapshot().confirmedEvents().getFirst().type());
+    }
+
+    /** 验证开场描写失败后只重试描写，重复确认只读取同一次结算的结果。
+     * @param exhaustDescription 是否让每次描写都违反协议并耗尽预算
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void apOpeningRetriesOnlyDescriptionAndSavesOnce(boolean exhaustDescription) throws Exception {
+        GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", "ap"));
+        GameInitializationFlow.CheckedForm form = initialization.validate(session.id(),
+                Map.of("characterName", "岚", "age", 20, "gender", "未指定"),
+                Map.of("archetype", "swordsman", "difficulty", "adventure"));
+        ActionIntent register = new ActionIntent("register_npc", null, List.of(
+                new ActionIntent.Argument("npcId", new InitializationValue.Text("mara")),
+                new ActionIntent.Argument("npcType", new InitializationValue.Text("merchant")),
+                new ActionIntent.Argument("name", new InitializationValue.Text("玛拉"))));
+        NarrativeResponse proposal = new NarrativeResponse("柜台后有人抬头。", register, List.of("上前问候"));
+        NarrativeResponse invalid = new NarrativeResponse("玛拉推过登记簿。",
+                new ActionIntent("npc_registered", "mara", List.of()), List.of("查看登记簿"));
+        NarrativeResponse story = new NarrativeResponse("玛拉推过登记簿，问你要不要看看北墙的告示。",
+                null, List.of("查看告示"));
+        when(narrativeProvider.respond(any())).thenReturn(proposal, invalid, exhaustDescription ? invalid : story);
+
+        MvcResult started = mockMvc.perform(post("/api/initialization/sessions/{id}/finalize/stream", session.id())
+                        .accept("text/event-stream").contentType(APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("version", form.version()))))
+                .andExpect(request().asyncStarted()).andReturn();
+        JsonNode complete = readSse(mockMvc, started).getLast();
+        assertEquals("complete", complete.path("type").asText());
+        JsonNode response = complete.at("/result/opening");
+        assertEquals(exhaustDescription, response.path("receiptOnly").asBoolean());
+        String expectedNarration = exhaustDescription ? "第 1 天上午，消耗 1 份口粮。\n玛拉已登场。" : story.narration();
+        assertEquals(expectedNarration, response.path("narration").asText());
+
+        NarrativeApplicationService.NarratedTurn opening = initialization.confirm(session.id(), form.version());
+        assertEquals(opening, initialization.confirm(session.id(), form.version()));
+        assertEquals(opening.instance().gameId(), response.at("/game/gameId").asText());
+        assertEquals(exhaustDescription, opening.receiptOnly());
+        assertEquals(List.of("period_ration", "npc_registered"),
+                opening.confirmedEvents().stream().map(event -> event.type()).toList());
+        assertEquals(expectedNarration, opening.narration());
+        assertEquals(1, opening.instance().revision());
+        GameInstance<?> saved = gameRepository.load(opening.instance().gameId()).orElseThrow();
+        assertEquals(opening.instance().revision(), saved.revision());
+        ApState savedState = (ApState) saved.rulesetState();
+        assertEquals(2, savedState.resources().rations());
+        assertEquals(List.of("mara"), savedState.systems().npcs().stream().map(npc -> npc.npcId()).toList());
+        verify(gameRepository).save(any());
+
+        ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
+        int attempts = exhaustDescription ? NarrativeApplicationService.MAX_MODEL_ATTEMPTS : 3;
+        verify(narrativeProvider, times(attempts)).respond(prompts.capture());
+        List<NarrativePrompt> calls = prompts.getAllValues();
+        NarrativePrompt firstDescription = calls.get(1);
+        assertFalse(calls.getFirst().confirmedOnly());
+        assertTrue(calls.subList(1, calls.size()).stream().allMatch(prompt ->
+                prompt.confirmedOnly() && prompt.singleAttempt() && prompt.snapshot().equals(firstDescription.snapshot())));
+        assertTrue(calls.get(2).systemInstruction().contains("返回 `action: null` 和 `updates: {}`"));
     }
 
     /** 验证中毒抽取和跳伤随动作保存，重连不会重新结算或抽取。 */
@@ -1378,6 +1438,14 @@ class AIgameApplicationTests {
                         .accept("text/event-stream").contentType(APPLICATION_JSON)
                         .content(mapper.writeValueAsString(payload)))
                 .andExpect(request().asyncStarted()).andReturn();
+        return readSse(client, opened);
+    }
+
+    /** 等待模拟 SSE 请求完成并读取按顺序发送的 JSON 事件。
+     * @param client 发起请求的 MockMvc 实例
+     * @param opened 已进入异步模式的请求结果
+     */
+    private List<JsonNode> readSse(MockMvc client, MvcResult opened) throws Exception {
         opened.getAsyncResult(8000);
         String response = client.perform(asyncDispatch(opened)).andExpect(status().isOk()).andReturn()
                 .getResponse().getContentAsString(StandardCharsets.UTF_8);

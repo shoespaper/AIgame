@@ -35,4 +35,10 @@ public interface NarrationService {
      * @param correction 上一次描写失败的纠正指令，可为空
      */
     NarrativeResponse describeConfirmedTurnOnce(NarrativeRequest request, String correction);
+
+    /** 用一次模型调用描写已结算的开场，并保留角色的开局处境。
+     * @param request 包含已结算的开局快照和确认事件
+     * @param correction 上一次描写失败的纠正指令，可为空
+     */
+    NarrativeResponse describeConfirmedOpeningOnce(NarrativeRequest request, String correction);
 }

@@ -174,29 +174,32 @@ public final class NarrativeApplicationService {
         NarratedTurn receipt = confirmedOnly(instance, events);
         onCommit.accept(receipt);
         if (events.isEmpty()) return turn(instance, response.narration(), response.options(), events);
-        return retryDescription(applied, request.playerInput(), request.locale(), request.history(), attempt + 1, receipt, onFailure);
+        if (attempt >= MAX_MODEL_ATTEMPTS) return receipt;
+        return retryDescription(confirmedSnapshot(applied), request.playerInput(), request.locale(),
+                request.history(), attempt + 1, receipt, onFailure, false);
     }
 
     /** 在已结算的同一份快照上尝试描写，预算耗尽时返回结算回执。
-     * @param applied 本轮已经保存的权威实例和确认事件
+     * @param snapshot 本轮已结算的权威快照，重试期间保持不变
      * @param input 玩家输入或引擎行动的展示文字
      * @param locale 叙事语言标识
      * @param history 近期对话，仅作为叙事参考
      * @param firstAttempt 本阶段的首次尝试序号，从 1 起
      * @param receipt 描写无法完成时返回的结算回执
      * @param onFailure 报告单次失败及进度
+     * @param opening 是否描写游戏的第一幕
      */
-    private NarratedTurn retryDescription(GameActionService.AppliedAction applied, String input, String locale,
+    private NarratedTurn retryDescription(NarrativeSnapshot snapshot, String input, String locale,
                                           List<NarrativeRequest.ConversationMessage> history, int firstAttempt,
-                                          NarratedTurn receipt, Consumer<AttemptFailure> onFailure) {
-        if (firstAttempt > MAX_MODEL_ATTEMPTS) return receipt;
-        GameInstance<?> instance = applied.instance();
-        NarrativeSnapshot snapshot = confirmedSnapshot(applied);
+                                          NarratedTurn receipt, Consumer<AttemptFailure> onFailure, boolean opening) {
+        GameInstance<?> instance = receipt.instance();
         NarrativeRequest request = new NarrativeRequest(instance.gameId(), instance.revision(), input, locale, snapshot, history);
         String correction = null;
         for (int attempt = firstAttempt; attempt <= MAX_MODEL_ATTEMPTS; attempt++) {
             try {
-                NarrativeResponse description = narrationService.describeConfirmedTurnOnce(request, correction);
+                NarrativeResponse description = opening
+                        ? narrationService.describeConfirmedOpeningOnce(request, correction)
+                        : narrationService.describeConfirmedTurnOnce(request, correction);
                 return turn(instance, description.narration(), description.options(), snapshot.confirmedEvents());
             } catch (NarrativeProviderException failure) {
                 RetryReason reason = retryReason(failure);
@@ -288,7 +291,7 @@ public final class NarrativeApplicationService {
                 applied.worldEvents(), null).confirmedEvents();
         NarratedTurn receipt = confirmedOnly(committed, events);
         onCommit.accept(receipt);
-        return retryDescription(applied, choice.label(), locale, history, 1, receipt, onFailure);
+        return retryDescription(confirmedSnapshot(applied), choice.label(), locale, history, 1, receipt, onFailure, false);
     }
 
     /** 在尚未存档的初始实例上生成并结算开场，返回可一次性持久化的结果。
@@ -318,8 +321,11 @@ public final class NarrativeApplicationService {
         }
         List<com.gameneko.aigame.engine.ConfirmedEvent> events = new ArrayList<>(initialEvents);
         events.addAll(applied.events());
-        return describeTurn(new GameActionService.AppliedAction(applied.instance(), events, applied.worldEvents()),
-                "游戏开始", locale, List.of());
+        NarrativeSnapshot confirmed = confirmedSnapshot(
+                new GameActionService.AppliedAction(applied.instance(), events, applied.worldEvents()));
+        NarratedTurn receipt = confirmedOnly(applied.instance(), confirmed.confirmedEvents());
+        // 开场提案占用首个尝试序号，后续尝试只用于描写。
+        return retryDescription(confirmed, "游戏开始", locale, List.of(), 2, receipt, failure -> {}, true);
     }
 
     /** 将权威实例、世界书和已登记素材转换为只读的模型快照。

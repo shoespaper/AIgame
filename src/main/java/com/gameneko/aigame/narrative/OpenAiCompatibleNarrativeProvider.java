@@ -80,7 +80,9 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
      */
     @Override
     public NarrativeResponse respond(NarrativePrompt prompt) {
-        String system = prompt.systemInstruction() + "\n\n" + NarrativeProviderConfiguration.SCHEMA_DESCRIPTION;
+        String schema = prompt.confirmedOnly() ? NarrativeProviderConfiguration.CONFIRMED_SCHEMA_DESCRIPTION
+                : NarrativeProviderConfiguration.SCHEMA_DESCRIPTION;
+        String system = prompt.systemInstruction() + "\n\n" + schema;
         UserInput input = new UserInput(prompt.userInput(), prompt.locale(), prompt.snapshot(), prompt.history());
         try {
             return requestNarration("narration", system, input, prompt.repairOutput(),

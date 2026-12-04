@@ -2,6 +2,7 @@ package com.gameneko.aigame.narrative;
 
 import com.gameneko.aigame.application.port.NarrativeProvider;
 import com.gameneko.aigame.engine.SupportedAction;
+import com.gameneko.aigame.logging.DiagnosticLog;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -41,10 +42,15 @@ public final class DefaultNarrationService implements NarrationService {
             - 人物的动作随眼下的事自然发生，少用顿一顿、喉头一动、让开半步或压低声音给对白垫拍。动作已经写清时直接接着往下写，少补一句解释它的意味。承接上一轮时直接写新发生的事。
             """;
 
-    /** 开局额外提示：引导玩家做出第一个选择，其余规则与普通回合一致。 */
+    /** 两个开场阶段共用的提示，从角色的生活处境写到玩家可以回应的时刻。 */
     private static final String OPENING_HINT = """
-            这是游戏开局的第一段叙事。若 confirmedSnapshot.worldbook.descriptionHint 中有开局切入点，
-            请结合 confirmedSnapshot.character 中已确认的角色资料与世界状态从那里展开。角色背景用于叙事，请保留玩家填写的身份资料。最后引导玩家决定第一步行动。
+            ## 开场叙事
+            这是玩家读到的第一幕。根据快照里确认的角色背景、地点和时间，从主角此刻的行动或生活细节写起。
+            用一件熟悉的东西、一项日常活动或一段人物关系，让玩家看出主角平时怎么过日子。背景通过动作、对话或主角留意到的细节自然交代。
+            如果主角已在路上、到了协会或正在找人，在前几段交代为什么今天来这里、眼下想办什么。背景没有给出来意时，可以结合世界设定安排一个具体的日常缘由，避免替玩家决定长期志向。
+            如果主角还在家或其他熟悉的地方，先写清今天和往常有什么不同、这个变化怎样影响主角或身边的人。用世界书里与眼前处境有关的线索，自然引出后续。
+            保留玩家已确认的身世和关系。没有依据时，涉及重要身世、人格、亲友变故和关键决定的细节留给玩家确认。
+            停在主角现在就能回应的时刻，例如家人招呼、有人问话或发现可打听的消息。让玩家选择是否出门、接委托或冒险。已确认的开局事件融入场景，开头先写主角所在的处境。
             """;
 
     private final NarrativeProvider provider;
@@ -105,7 +111,7 @@ public final class DefaultNarrationService implements NarrationService {
      */
     @Override
     public NarrativeResponse describeConfirmedTurn(NarrativeRequest request) {
-        return describe(request, false, null);
+        return describe(request, false, false, null);
     }
 
     /** 在统一预算中尝试描写一次。
@@ -114,18 +120,32 @@ public final class DefaultNarrationService implements NarrationService {
      */
     @Override
     public NarrativeResponse describeConfirmedTurnOnce(NarrativeRequest request, String correction) {
-        return describe(request, true, correction);
+        return describe(request, true, false, correction);
+    }
+
+    /** 从同一份已确认的开局状态写出完整第一幕。
+     * @param request 包含已结算的开局快照和确认事件
+     * @param correction 上一次描写失败的纠正指令，可为空
+     */
+    @Override
+    public NarrativeResponse describeConfirmedOpeningOnce(NarrativeRequest request, String correction) {
+        return describe(request, true, true, correction);
     }
 
     /** 描写已确认结果并验证模型没有再次提出变更。
      * @param request 已结算的回合快照
      * @param singleAttempt 是否禁止提供器内部重试
+     * @param opening 是否描写玩家读到的第一幕
      * @param correction 上一次描写失败的纠正指令，可为空
      */
-    private NarrativeResponse describe(NarrativeRequest request, boolean singleAttempt, String correction) {
-        String instruction = """
-                你是文字冒险游戏的 GM。根据 confirmedSnapshot 中已结算的状态和 confirmedEvents 描写本轮已经发生的结果。
-                用自然的段落完整承接玩家已经决定的行动，先交代已确认的结果，再写与这些结果相符的人物反应和处境变化。
+    private NarrativeResponse describe(NarrativeRequest request, boolean singleAttempt, boolean opening, String correction) {
+        String introduction = opening
+                ? "你是文字冒险游戏的 GM。使用 confirmedSnapshot 和 confirmedEvents 写完整的开场。\n" + OPENING_HINT
+                : """
+                  你是文字冒险游戏的 GM。根据 confirmedSnapshot 中已结算的状态和 confirmedEvents 描写本轮已经发生的结果。
+                  用自然的段落完整承接玩家已经决定的行动，先交代已确认的结果，再写与这些结果相符的人物反应和处境变化。
+                  """;
+        String instruction = introduction + """
                 正文通常建议写 300 至 600 个汉字，重要对话或场景转折可放宽至 1000 个汉字。承接历史中的线索和人物关系，避免复述或填充。
                 规则效果以本轮确认结果为限。可以描写承接结果的对话和反应，不得添加新的规则结果、数值或世界状态变更，也不要替玩家作出新决定。
                 必须交代影响玩家下一步判断的已确认线索、行动限制和预告。根据最新快照区分仍待发生、已经发生和已取消的行动。
@@ -134,11 +154,17 @@ public final class DefaultNarrationService implements NarrationService {
                 之后给出 3 至 4 个针对当前新处境的中文文本建议，每项最多 %d 个字符，含标点。把正文和选项放在同一个 JSON 对象中，action 必须为 null，updates 必须为 {}。
                 """.formatted(NarrativeResponse.MAX_OPTION_LENGTH);
         instruction += '\n' + NARRATION_STYLE;
-        if (correction != null) instruction += "\n\n## 上一次描写与修正要求\n" + correction;
+        if (correction != null) {
+            instruction += "\n\n## 上一次描写与修正要求\n" + correction
+                    + "\n把已确认事件写入 narration，返回 `action: null` 和 `updates: {}`。";
+        }
         NarrativeResponse response = provider.respond(new NarrativePrompt(instruction, request.playerInput(),
-                request.snapshot(), request.locale(), request.history(), singleAttempt, singleAttempt));
+                request.snapshot(), request.locale(), request.history(), singleAttempt, singleAttempt, true));
         validate(response);
         if (response.action() != null || !response.updates().isEmpty()) {
+            String field = response.action() != null ? "action" : "updates";
+            DiagnosticLog.modelValidation("confirmed_narration", "invalid", "confirmed_narration_contains_changes",
+                    field, null, null);
             throw NarrativeProviderException.invalidOutput("结算叙事只能描写已确认结果", null);
         }
         return response;

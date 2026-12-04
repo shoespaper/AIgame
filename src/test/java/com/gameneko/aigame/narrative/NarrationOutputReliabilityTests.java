@@ -30,6 +30,9 @@ import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.util.List;
 
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -98,6 +101,28 @@ class NarrationOutputReliabilityTests {
         assertEquals("json_object", format.path("type").asText());
         assertFalse(NarrativeProviderConfiguration.SCHEMA_DESCRIPTION.isBlank());
         assertTrue(NarrativeProviderConfiguration.SCHEMA_DESCRIPTION.contains("narration"));
+    }
+
+    /** 验证结算描写发送的完整系统消息只允许空动作和空更新。 */
+    @Test
+    void confirmedDescriptionSendsReadOnlySchema() {
+        ObjectMapper mapper = new ObjectMapper();
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://model.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://model.test/chat/completions"))
+                .andExpect(jsonPath("$.messages[0].content").value(allOf(
+                        containsString("\"action\": must be null."),
+                        containsString("\"updates\": must be {}."),
+                        not(containsString("or an object")),
+                        not(containsString("Declare confirmed values directly")))))
+                .andRespond(modelReply(mapper, """
+                        {"narration":"玛拉把登记簿推给你。","action":null,"options":["看看登记簿"],"updates":{}}
+                        """));
+        OpenAiCompatibleNarrativeProvider provider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model");
+        DefaultNarrationService service = new DefaultNarrationService(provider);
+
+        assertEquals("玛拉把登记簿推给你。", service.describeConfirmedTurnOnce(request(), null).narration());
+        server.verify();
     }
 
     /** 验证服务端对越界模型响应抛出异常，而不是静默降级。 */

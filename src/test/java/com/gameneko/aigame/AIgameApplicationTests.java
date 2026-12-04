@@ -14,6 +14,7 @@ import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.narrative.NarrativePrompt;
 import com.gameneko.aigame.narrative.NarrativeProviderException;
 import com.gameneko.aigame.narrative.NarrativeResponse;
+import com.gameneko.aigame.narrative.NarrativeSnapshot;
 import com.gameneko.aigame.persistence.ConfirmedTemplateRegistry;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApState;
 import org.junit.jupiter.api.BeforeEach;
@@ -562,6 +563,56 @@ class AIgameApplicationTests {
         ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
         verify(narrativeProvider, times(3)).respond(prompts.capture());
         assertEquals("接取「服役巡夜」", prompts.getAllValues().getLast().userInput());
+    }
+
+    /** 验证玩家一次接取未登记委托，描写重试与重连都沿用已提交的结果。 */
+    @Test
+    void streamedQuestOfferAndAcceptanceCommitsTogetherBeforeDescription() throws Exception {
+        String gameId = "ap-quest-offer-accept-" + UUID.randomUUID();
+        UUID turnId = UUID.randomUUID();
+        openApInTown(gameId);
+        performAction(gameId, 0, "register_npc", Map.of("npcId", "clerk", "npcType", "merchant", "name", "记录员"))
+                .andExpect(status().isOk());
+        Map<String, String> fields = Map.of("questId", "watch_job", "questTemplateId", "lost_caravan",
+                "questGiverNpcId", "clerk", "questTitle", "哨站委托", "questGoal", "调查哨站");
+        assertRejected(gameId, 1, "offer_and_accept_quest", fields, "须由 GM 的叙事提案发起");
+        List<ActionIntent.Argument> arguments = fields.entrySet().stream()
+                .map(entry -> new ActionIntent.Argument(entry.getKey(), new InitializationValue.Text(entry.getValue())))
+                .toList();
+        NarrativeResponse proposal = new NarrativeResponse("你请记录员办理接取。",
+                new ActionIntent("offer_and_accept_quest", "", arguments), List.of("查看委托"));
+        NarrativeResponse description = new NarrativeResponse("记录员把办好的委托单递给你。", null, List.of("打听路线"));
+        when(narrativeProvider.respond(any())).thenReturn(proposal)
+                .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null))
+                .thenReturn(description);
+
+        Map<String, Object> input = Map.of("expectedRevision", 1, "playerInput", "接下哨站委托", "history",
+                List.of(Map.of("role", "gm", "text", "记录员请你接下调查哨站的委托。")));
+        List<JsonNode> events = stream(mockMvc, gameId, turnId, input);
+        assertEquals(List.of("started", "committed", "attempt_failed", "complete"), eventTypes(events));
+        JsonNode committed = events.get(1).path("result");
+        assertEquals(2, committed.at("/game/revision").asInt());
+        assertEquals(1, committed.at("/game/rulesetState/systems/questLog").size());
+        assertEquals("ACTIVE", committed.at("/game/rulesetState/systems/questLog/0/status").asText());
+        assertEquals("quest_offered", committed.at("/confirmedEvents/0/type").asText());
+        assertEquals("quest_accepted", committed.at("/confirmedEvents/1/type").asText());
+        assertEquals("watch_job", committed.at("/confirmedEvents/1/target").asText());
+        assertEquals(description.narration(), events.getLast().at("/result/narration").asText());
+
+        MockMvc reconnected = MockMvcBuilders.standaloneSetup(new NarrationStreamController(narrativeApplication)).build();
+        assertEquals(List.of("started", "complete"), eventTypes(stream(reconnected, gameId, turnId, input)));
+        mockMvc.perform(get("/api/games/{gameId}", gameId))
+                .andExpect(jsonPath("$.revision").value(2))
+                .andExpect(jsonPath("$.rulesetState.systems.questLog[0].status").value("ACTIVE"))
+                .andExpect(jsonPath("$.actionChoices").isEmpty());
+
+        ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
+        verify(narrativeProvider, times(3)).respond(prompts.capture());
+        List<NarrativePrompt> calls = prompts.getAllValues();
+        assertTrue(calls.getFirst().systemInstruction().contains("offer_and_accept_quest"));
+        assertEquals(List.of("quest_offered", "quest_accepted"),
+                calls.get(1).snapshot().confirmedEvents().stream().map(NarrativeSnapshot.ConfirmedEvent::type).toList());
+        assertEquals(calls.get(1).snapshot(), calls.get(2).snapshot());
     }
 
     /** 验证纯叙事世界在直接动作和模型提案两条路径都明确拒绝引擎动作。 */

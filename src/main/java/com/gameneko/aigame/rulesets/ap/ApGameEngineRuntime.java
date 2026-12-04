@@ -47,6 +47,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             "attack", "defend", "use_skill", "cast_spell", "use_item", "use_potion",
             NARRATIVE_BATTLE_ACTION, BATTLE_REST, INSPECT_ENEMY, RETREAT, WAIT);
     private static final int MAX_QUEST_OFFERS = 4;
+    private static final String OFFER_AND_ACCEPT_QUEST = "offer_and_accept_quest";
     private static final String EXCHANGE = "exchange_with_npc";
     private static final String CONFIRM_EXCHANGE = "confirm_npc_exchange";
     private static final String CANCEL_EXCHANGE = "cancel_npc_exchange";
@@ -229,7 +230,8 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("use_item", "使用一件物品。", List.of(
                         new SupportedAction.Parameter("itemName", "text", "物品名称", true))),
                 new SupportedAction("accept_quest", "仅接取当前快照 engineProjection.state.systems.questLog 中状态为 AVAILABLE 的任务。"
-                        + "复用条目中的 questId，禁止猜测。没有匹配时说明登记途径；有多个匹配时请玩家选定。", List.of(
+                        + "复用条目中的 questId，禁止猜测。剧情中已提出且唯一匹配的委托尚未登记时，见 offer_and_accept_quest。"
+                        + "有多个匹配时请玩家选定；没有明确的委托时先询问。", List.of(
                         new SupportedAction.Parameter("questId", "text", "当前可接任务的实例标识", true))),
                 new SupportedAction("complete_quest", "仅当玩家在当前对话中向绑定的委托人汇报，且委托人根据已确认的经历和证据接受时提交。"
                         + "普通交谈、依据不足或玩家单方面宣称完成时，只描写对话。结算确认前勿宣布完成或发奖。",
@@ -245,7 +247,11 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         + QUEST_SELECTION_GUIDANCE
                         + "委托人未登记时先登记 NPC，后续回合再发布。仅支持汇报或展示凭据，不得要求交出玩家资产。"
                         + "templateMaterials 为 null 时省略 questTemplateId 和 deadlineDays，提供标题和目标，由 AP 使用通用委托规则。"
-                        + "接取按钮由引擎生成。传闻和暂未开放的委托无需登记。", QUEST_OFFER_PARAMETERS),
+                        + "玩家本轮已明确接取唯一的未登记委托时，改用 offer_and_accept_quest。接取按钮由引擎生成。", QUEST_OFFER_PARAMETERS),
+                new SupportedAction(OFFER_AND_ACCEPT_QUEST, "本轮玩家明确同意接取，且能从当前场景和历史中唯一确定一项已由委托人提出、"
+                        + "当前快照尚未登记的委托时，使用此动作一次完成发布和接取。委托人须已登记且可互动。"
+                        + "沿用剧情中已给出的条件和 offer_quest 的参数规则。已登记的可接委托使用 accept_quest。"
+                        + "开场、打听详情、意图不明或存在多个匹配时，不得代玩家接取。", QUEST_OFFER_PARAMETERS),
                 new SupportedAction("offer_quests", "一次发布 2 至 4 项新委托。参数沿用 offer_quest，"
                         + QUEST_SELECTION_GUIDANCE
                         + "每项字段名加对应序号（1 至 4），例如 questId1、questTitle1、questId2、questTitle2。"
@@ -253,14 +259,15 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         BATCH_QUEST_OFFER_PARAMETERS));
     }
 
-    /** 校验委托验收、交换确认和开战退路条件的动作来源。
+    /** 校验委托、交换确认和开战退路条件的动作来源。
      * @param intent 待校验的动作意图
      * @param source 由服务端确定的提交来源
      */
     @Override
     public void validateActionSource(ActionIntent intent, ActionSource source) {
         String type = intent.type().toLowerCase(Locale.ROOT);
-        if ((EXCHANGE.equals(type) || "complete_quest".equals(type)) && source != ActionSource.NARRATIVE_PROPOSAL) {
+        if ((EXCHANGE.equals(type) || "complete_quest".equals(type) || OFFER_AND_ACCEPT_QUEST.equals(type))
+                && source != ActionSource.NARRATIVE_PROPOSAL) {
             throw new IllegalArgumentException("此动作须由 GM 的叙事提案发起");
         }
         if ((CONFIRM_EXCHANGE.equals(type) || CANCEL_EXCHANGE.equals(type)) && source != ActionSource.PLAYER_CHOICE) {
@@ -423,6 +430,9 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         if ("offer_quests".equals(type)) {
             return offerQuests(state, intent, worldState);
         }
+        if (OFFER_AND_ACCEPT_QUEST.equals(type)) {
+            return offerAndAcceptQuest(state, intent, worldState);
+        }
         if ("advance_time".equals(type) || "advance_day".equals(type)) {
             if (!intent.arguments().isEmpty() || !intent.target().isBlank()) {
                 throw new IllegalArgumentException("推进时间无需参数或目标");
@@ -486,6 +496,23 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     private EngineResolution<ApRulesetRuntime.ApState> exchangeStatus(ApRulesetRuntime.ApState state,
             ApPendingExchange pending, String type, String description) {
         return new EngineResolution<>(state, List.of(new ConfirmedEvent(id(), type, description, 0, "player", pending.exchange().npcId())));
+    }
+
+    /** 复用发布和接取的校验与结算，只返回两步都成功后的状态和事件。
+     * @param state 发布前的权威 AP 状态
+     * @param intent 包含委托实例标识和发布参数的叙事提案
+     * @param worldState 当前世界状态，可为空
+     */
+    private EngineResolution<ApRulesetRuntime.ApState> offerAndAcceptQuest(ApRulesetRuntime.ApState state,
+                                                                         ActionIntent intent, WorldState worldState) {
+        EngineResolution<ApRulesetRuntime.ApState> offered = resolve(state,
+                new ActionIntent("offer_quest", intent.target(), intent.arguments()), worldState);
+        String questId = textArg(intent, "questId", intent.target());
+        EngineResolution<ApRulesetRuntime.ApState> accepted = resolve(offered.nextState(),
+                new ActionIntent("accept_quest", questId, List.of()), worldState);
+        List<ConfirmedEvent> events = new ArrayList<>(offered.events());
+        events.addAll(accepted.events());
+        return new EngineResolution<>(accepted.nextState(), events);
     }
 
     /** 在同一次结算中发布多张委托，任意一张失败时不返回部分结果。

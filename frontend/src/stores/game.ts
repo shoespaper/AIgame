@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import type { CreationProgress } from '../api/types'
 import { loadGame, saveGame, streamNarration, ApiError, finalizeInitialization } from '../api/client'
-import type { ConfirmedEvent, GameInstanceResponse, NarrativeResponse, ConversationMessage, NarrationTurnRequest } from '../api/types'
+import type { ConfirmedEvent, GameInstanceResponse, NarrativeResponse, NarrationDisplay, ConversationMessage, NarrationTurnRequest } from '../api/types'
 
 export interface TimelineEvent {
   id: number
@@ -17,15 +17,40 @@ function conversationKey(gameId: string): string { return `aigame.conversation.$
 /** 游玩页对话记录包含玩家、GM 与系统回执。 */
 type GameConversationMessage = ConversationMessage | { role: 'system'; text: string }
 
-/** 从本地存储读取可显示的游玩对话。
- * @param gameId 对话所属存档标识
+/** 从本地恢复对话，并在修订号一致时恢复最新一轮 GM 建议。
+ * @param game 刚从服务端加载的存档，提供所属游戏标识和当前修订号
  */
-function readConversation(gameId: string): GameConversationMessage[] {
+function readConversation(game: GameInstanceResponse): { messages: GameConversationMessage[]; narration: NarrationDisplay | null } {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(conversationKey(gameId)) || '[]')
-    return Array.isArray(value) ? value.filter((item): item is GameConversationMessage => item
+    const stored: unknown = JSON.parse(localStorage.getItem(conversationKey(game.gameId)) || '[]')
+    const record = stored && typeof stored === 'object' && 'messages' in stored ? stored : null
+    const value = record ? record.messages : stored
+    const messages = Array.isArray(value) ? value.filter((item): item is GameConversationMessage => item
       && (item.role === 'player' || item.role === 'gm' || item.role === 'system') && typeof item.text === 'string') : []
-  } catch { return [] }
+    const latest = messages[messages.length - 1]
+    if (latest?.role === 'gm' && record && 'revision' in record && record.revision === game.revision && 'options' in record) {
+      const options = record.options
+      if (Array.isArray(options) && options.length && options.every((option): option is string => typeof option === 'string')) {
+        return { messages, narration: { narration: latest.text, options, receiptOnly: false } }
+      }
+    }
+    return { messages, narration: null }
+  } catch { return { messages: [], narration: null } }
+}
+
+/** 将对话和当前修订的 GM 建议写入同一份本地缓存。
+ * @param game 本轮回复对应的权威存档
+ * @param messages 包含本轮回复的对话记录
+ * @param narration 本轮的描写或系统回执，可以为空
+ */
+function writeConversation(game: GameInstanceResponse, messages: GameConversationMessage[], narration: NarrationDisplay | null) {
+  try {
+    localStorage.setItem(conversationKey(game.gameId), JSON.stringify({
+      revision: game.revision,
+      messages,
+      options: narration?.receiptOnly ? [] : narration?.options ?? [],
+    }))
+  } catch { /* 浏览器存储受限时，已确认的回合仍然可见。 */ }
 }
 function nowLabel(): string { return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' }).format(new Date()) }
 
@@ -55,7 +80,7 @@ export const useGameStore = defineStore('game', {
     acting: false,
     error: '',
     notice: '',
-    narration: null as NarrativeResponse | null,
+    narration: null as NarrationDisplay | null,
     conversation: [] as GameConversationMessage[],
     pendingTurn: null as NarrationTurnRequest | null,
     turnError: '',
@@ -124,18 +149,18 @@ export const useGameStore = defineStore('game', {
         this.clearTurnMessages()
         this.remember(this.game.gameId)
         this.conversation = []
+        this.narration = result.opening ?? null
         this.events = [event('system', '新的远征已建立', '世界状态和角色初始状态已由服务器确认。')]
         if (result.opening) {
-          this.narration = result.opening
           this.conversation.push({ role: result.opening.receiptOnly ? 'system' : 'gm', text: result.opening.narration })
           result.opening.confirmedEvents.forEach((item) => this.events.push(confirmedEvent(item)))
         }
-        localStorage.setItem(conversationKey(this.game.gameId), JSON.stringify(this.conversation))
+        writeConversation(this.game, this.conversation, this.narration)
         return this.game
       } catch (cause) { this.error = cause instanceof Error ? cause.message : '创建游戏失败'; throw cause
       }
     },
-    /** 加载指定权威存档和本地对话，清除上一次游玩留下的临时选项。
+    /** 加载指定权威存档，恢复本地对话及当前修订的候选行动。
      * @param gameId 待加载的游戏存档标识
      */
     async load(gameId: string) {
@@ -148,8 +173,9 @@ export const useGameStore = defineStore('game', {
         this.game = game
         if (this.pendingTurn?.gameId !== gameId) this.pendingTurn = null
         this.clearTurnMessages()
-        this.narration = null
-        this.conversation = readConversation(gameId)
+        const { messages, narration } = readConversation(game)
+        this.conversation = messages
+        this.narration = narration
         this.events = [event('system', '已恢复存档', `已读取第 ${game.revision} 次状态修订。`)]
         return game
       } catch (cause) {
@@ -224,9 +250,7 @@ export const useGameStore = defineStore('game', {
         this.conversation.push({ role: 'player', text: pending.playerInput },
           { role: result.receiptOnly ? 'system' : 'gm', text: result.narration })
         if (result.receiptOnly) this.turnError = '行动已结算，GM 暂未生成后续描写。你可以继续行动。'
-        try {
-          localStorage.setItem(conversationKey(pending.gameId), JSON.stringify(this.conversation))
-        } catch { /* 浏览器存储受限时，已确认的回合仍然可见。 */ }
+        writeConversation(result.game, this.conversation, result)
         result.confirmedEvents.forEach(item => this.events.push(confirmedEvent(item)))
         return result
       } catch (cause) {

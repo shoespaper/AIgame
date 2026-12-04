@@ -29,6 +29,17 @@ public final class DefaultNarrationService implements NarrationService {
             只输出响应 JSON。
             """.formatted(NarrativeResponse.MAX_OPTION_LENGTH);
 
+    /** 游玩正文共用的文风指令，适用于开场、回合提案和结算后描写。 */
+    private static final String NARRATION_STYLE = """
+            ## 正文文风
+            以下要求只适用于 narration 的旁白和对白。
+            - 按意思组织语序。同一个人的动作紧接着发生时，让同一个主语带着动作往下走。工具或方式可以直接放在动作前。把「门边站着个佣兵，水壶已经解下来，正往碗里倒水」写成「门边的佣兵解下水壶往碗里倒水」。把「她抬起灯，照向墙角，那里搁着一双湿靴」写成「她举灯照见墙角有一双湿靴」。换人物、话题或因果关系时再停顿，按需要用逗号和句号。避免为了合句只删标点，也避免把一件事拆成几句短话。
+            - 对白要听得出人物的态度。按人物的身份、彼此的关系和眼下的处境写，让惋惜、急切、怀疑或不满自然落在措辞里。人物可以用「啊」「吧」「呢」等语气词，也可以反问、抱怨或打趣。直接提问用问号，感叹和喊话按语气用感叹号。平常话照常说。
+            - 人物回答、答应或提条件时，说清具体的事。避免用「我认」「这话我记下了」「我心里有数」等空泛表态充当答复，也不要用「你做，我守着」式的承诺给对白收尾。账册、欠款和债务按实际情况写，少拿记账、算账、抵账比喻人情或立场。
+            - 旁白和完整对白都不用破折号补解释或强调，只有对白被打断时才用。不要靠三叠排比或「不是……是……」反复给句子加重音，避免把普通问答写成对仗或格言。
+            - 人物的动作随眼下的事自然发生，少用顿一顿、喉头一动、让开半步或压低声音给对白垫拍。动作已经写清时直接接着往下写，少补一句解释它的意味。承接上一轮时直接写新发生的事。
+            """;
+
     /** 开局额外提示：引导玩家做出第一个选择，其余规则与普通回合一致。 */
     private static final String OPENING_HINT = """
             这是游戏开局的第一段叙事。若 confirmedSnapshot.worldbook.descriptionHint 中有开局切入点，
@@ -120,6 +131,7 @@ public final class DefaultNarrationService implements NarrationService {
                 正文与选项里的状态和数量以快照为准，不能引用与当前状态冲突的自述或历史。引擎会另外提供直接执行的按钮。
                 之后给出 3 至 4 个针对当前新处境的中文文本建议，每项最多 %d 个字符，含标点。把正文和选项放在同一个 JSON 对象中，action 必须为 null，updates 必须为 {}。
                 """.formatted(NarrativeResponse.MAX_OPTION_LENGTH);
+        instruction += '\n' + NARRATION_STYLE;
         if (correction != null) instruction += "\n\n## 上一次描写与修正要求\n" + correction;
         NarrativeResponse response = provider.respond(new NarrativePrompt(instruction, request.playerInput(),
                 request.snapshot(), request.locale(), request.history(), singleAttempt, singleAttempt));
@@ -135,6 +147,7 @@ public final class DefaultNarrationService implements NarrationService {
     private static String systemInstruction(List<SupportedAction> engineActions, boolean opening) {
         StringBuilder builder = new StringBuilder(SYSTEM);
         if (opening) builder.append('\n').append(OPENING_HINT);
+        builder.append('\n').append(NARRATION_STYLE);
         builder.append(renderActions(engineActions));
         return builder.toString();
     }

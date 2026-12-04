@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { EngineActionChoice, NarrativeResponse } from '../api/types'
+import type { EngineActionChoice, NarrationDisplay } from '../api/types'
 
-const props = defineProps<{ turn: NarrativeResponse | null; actionChoices: EngineActionChoice[]; acting: boolean }>()
+const props = defineProps<{ turn: NarrationDisplay | null; actionChoices: EngineActionChoice[]; acting: boolean }>()
 const emit = defineEmits<{ choose: [label: string]; execute: [choice: EngineActionChoice] }>()
 
 const maxOptions = 4

@@ -2,6 +2,7 @@ package com.gameneko.aigame.application;
 
 import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.application.port.GameRepository.NarrationReceipt;
+import com.gameneko.aigame.application.port.GamePersistenceException;
 import com.gameneko.aigame.content.ContentCatalog;
 import com.gameneko.aigame.engine.EngineActionChoice;
 import com.gameneko.aigame.engine.GameInstance;
@@ -15,6 +16,7 @@ import com.gameneko.aigame.narrative.NarrativeSnapshot;
 import com.gameneko.aigame.narrative.NarrativeSnapshot.ConfirmedEvent;
 import com.gameneko.aigame.narrative.NarrativeSnapshotFactory;
 import com.gameneko.aigame.narrative.NarrationService;
+import com.gameneko.aigame.logging.DiagnosticLog;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -31,18 +33,26 @@ import org.springframework.beans.factory.annotation.Autowired;
 public final class NarrativeApplicationService {
     /** 游玩回合提案与结算后描写共用的模型调用上限，包含首次。 */
     public static final int MAX_MODEL_ATTEMPTS = 10;
+    private static final String WORLD_UPDATE_CORRECTION = "上一份回复中的世界变更被拒绝。按当前快照重新选择有效的变更；没有变更时返回空对象。";
     private final GameRepository repository;
     private final ContentCatalog contentCatalog;
     private final NarrationService narrationService;
     private final GameActionService gameActionService;
 
     private ConfirmedTemplateRegistry templates;
+    private SceneBackgroundService sceneBackgrounds;
 
     /** 注入已注册素材目录。
      * @param registry 开局确认后的模板目录
      */
     @Autowired
     void configureTemplates(ConfirmedTemplateRegistry registry) { templates = registry; }
+
+    /** 配置终轮场景展示信息的持久化服务。
+     * @param sceneBackgrounds 独立于回合结算的背景服务
+     */
+    @Autowired
+    void configureScenes(SceneBackgroundService sceneBackgrounds) { this.sceneBackgrounds = sceneBackgrounds; }
 
     /** 装配叙事、内容读取及统一回合结算依赖。
      * @param repository 游戏存档端口
@@ -120,16 +130,13 @@ public final class NarrativeApplicationService {
                 failure.pauseBeforeRetry(attempt, MAX_MODEL_ATTEMPTS);
                 continue;
             } catch (GameRequestException failure) {
-                if (failure.code() != GameRequestException.Code.ENGINE_ACTION_REJECTED
-                        && failure.code() != GameRequestException.Code.ENGINE_REQUIRED) throw failure;
+                if (!actionRejected(failure)) throw failure;
                 onFailure.accept(new AttemptFailure(attempt, "动作未通过引擎校验"));
-                correction = response != null && response.action() == null
-                        ? "当前引擎要求本轮提交一个有效动作。按权威快照和玩家意图选择可用动作，不能返回空 action。"
-                        : "上一份回复的引擎动作被拒绝。核对可用动作、参数约束和权威快照中已登记的目标标识；如无法执行，请描写可行的下一步。";
+                correction = actionCorrection(response);
                 continue;
             } catch (WorldActionRejected failure) {
                 onFailure.accept(new AttemptFailure(attempt, "世界变更未通过校验"));
-                correction = "上一份回复中的世界变更被拒绝。按当前快照重新选择有效的变更；没有变更时返回空对象。";
+                correction = WORLD_UPDATE_CORRECTION;
                 continue;
             }
             return Optional.of(finishRetriedTurn(applied, response, request, attempt, onFailure, onCommit));
@@ -167,13 +174,13 @@ public final class NarrativeApplicationService {
                                            Consumer<NarratedTurn> onCommit) {
         GameInstance<?> instance = applied.instance();
         if (instance.revision() == request.expectedRevision()) {
-            return turn(instance, response.narration(), response.options(), List.of());
+            return turn(instance, response, List.of());
         }
         List<ConfirmedEvent> events = NarrativeSnapshotFactory.fromConfirmed(instance, applied.events(),
                 applied.worldEvents(), null).confirmedEvents();
         NarratedTurn receipt = confirmedOnly(instance, events);
         onCommit.accept(receipt);
-        if (events.isEmpty()) return turn(instance, response.narration(), response.options(), events);
+        if (events.isEmpty()) return turn(instance, response, events);
         if (attempt >= MAX_MODEL_ATTEMPTS) return receipt;
         return retryDescription(confirmedSnapshot(applied), request.playerInput(), request.locale(),
                 request.history(), attempt + 1, receipt, onFailure, false);
@@ -200,7 +207,7 @@ public final class NarrativeApplicationService {
                 NarrativeResponse description = opening
                         ? narrationService.describeConfirmedOpeningOnce(request, correction)
                         : narrationService.describeConfirmedTurnOnce(request, correction);
-                return turn(instance, description.narration(), description.options(), snapshot.confirmedEvents());
+                return turn(instance, description, snapshot.confirmedEvents());
             } catch (NarrativeProviderException failure) {
                 RetryReason reason = retryReason(failure);
                 onFailure.accept(new AttemptFailure(attempt, reason.message() + "，行动已结算"));
@@ -224,7 +231,8 @@ public final class NarrativeApplicationService {
             case "empty_output" -> new RetryReason("GM 回复为空", "上一次回复只有空白。请返回完整 JSON 对象，包含叙事和有效选项。", true);
             case "output_parse_failed", "invalid_model_output", "response_decoding_failed", "missing_choice" ->
                     new RetryReason("GM 回复格式有误",
-                            "上一次回复不符合协议。请只返回一个完整 JSON 对象，检查每个必填字段、参数类型，每个候选行动最多 %d 个字符（含标点）。"
+                            "上一次回复不符合协议。" + failure.formatFieldHint()
+                                    + "请只返回一个完整 JSON 对象，检查每个必填字段、参数类型，每个候选行动最多 %d 个字符（含标点）。"
                                     .formatted(NarrativeResponse.MAX_OPTION_LENGTH), true);
             case "output_truncated", "incomplete_output" ->
                     new RetryReason("GM 回复不完整", "上一次回复没有完整结束。请缩短叙事和选项，并完整闭合 JSON 对象。", true);
@@ -232,6 +240,23 @@ public final class NarrativeApplicationService {
                     ? new RetryReason("暂时无法取得 GM 回复", "上一次请求遭遇瞬时服务错误，未取得可用回复。请根据原请求重新生成完整答复。", true)
                     : new RetryReason("GM 暂时无法回复", null, false);
         };
+    }
+
+    /** 判断提案是否被引擎校验拒绝。
+     * @param failure 应用层报告的错误
+     */
+    private static boolean actionRejected(GameRequestException failure) {
+        return failure.code() == GameRequestException.Code.ENGINE_ACTION_REJECTED
+                || failure.code() == GameRequestException.Code.ENGINE_REQUIRED;
+    }
+
+    /** 为未通过校验的引擎意图提供修正要求。
+     * @param response 已取得的提案，可为空
+     */
+    private static String actionCorrection(NarrativeResponse response) {
+        return response != null && response.action() == null
+                ? "当前引擎要求本轮提交一个有效动作。按权威快照和玩家意图选择可用动作，不能返回空 action。"
+                : "上一份回复的引擎动作被拒绝。核对可用动作、参数约束和权威快照中已登记的目标标识；如无法执行，请描写可行的下一步。";
     }
 
     /** 一次调用失败的用户可见摘要。
@@ -299,33 +324,81 @@ public final class NarrativeApplicationService {
      * @param locale 开场叙事语言标识
      */
     public NarratedTurn prepareOpening(GameInstance<?> instance, String locale) {
-        return prepareOpening(instance, locale, List.of());
+        return prepareOpening(instance, locale, List.of(), ignored -> {});
     }
 
     /** 使用开局已确认的事实生成开场，并结算模型提交的后续变化。
      * @param instance 已完成初始规则结算的游戏实例
      * @param locale 开场叙事语言标识
      * @param initialEvents 开局初始化产生的引擎确认事件
+     * @param progress 接收开场提案及后续描写的进度
      */
     NarratedTurn prepareOpening(GameInstance<?> instance, String locale,
-                                 List<com.gameneko.aigame.engine.ConfirmedEvent> initialEvents) {
+                                 List<com.gameneko.aigame.engine.ConfirmedEvent> initialEvents,
+                                 Consumer<CreationProgress> progress) {
         NarrativeSnapshot opening = snapshot(instance, initialEvents);
-        NarrativeResponse response = narrationService.opening(
-                new NarrativeRequest(instance.gameId(), instance.revision(), "", locale, opening), supportedActions(instance));
-        if (response.action() == null && response.updates().isEmpty()) {
-            return turn(instance, response.narration(), response.options(), opening.confirmedEvents());
+        NarrativeRequest request = new NarrativeRequest(instance.gameId(), instance.revision(), "", locale, opening);
+        List<SupportedAction> actions = supportedActions(instance);
+        String correction = null;
+        for (int attempt = 1; attempt <= MAX_MODEL_ATTEMPTS; attempt++) {
+            progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, false,
+                    attempt == 1 ? "正在生成开场" : "正在重试生成开场"));
+            NarrativeResponse response = null;
+            GameActionService.AppliedAction applied = null;
+            try {
+                response = narrationService.proposeOpeningOnce(request, actions, correction);
+                if (response.action() != null || !response.updates().isEmpty()) {
+                    applied = gameActionService.resolveNarrativeTurn(instance, response.action(), response.updates());
+                }
+            } catch (NarrativeProviderException failure) {
+                RetryReason reason = retryReason(failure);
+                if (!reason.retryable()) throw failure;
+                progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, true, reason.message()));
+                correction = reason.correction();
+                failure.pauseBeforeRetry(attempt, MAX_MODEL_ATTEMPTS);
+                continue;
+            } catch (GameRequestException failure) {
+                if (!actionRejected(failure)) throw failure;
+                progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, true, "开场动作未通过引擎校验"));
+                correction = actionCorrection(response);
+                continue;
+            } catch (WorldActionRejected failure) {
+                progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, true, "开场世界变更未通过校验"));
+                correction = WORLD_UPDATE_CORRECTION;
+                continue;
+            }
+            if (applied == null) return turn(instance, response, opening.confirmedEvents());
+            return finishOpening(applied, response, opening, initialEvents, locale, attempt, progress);
         }
-        GameActionService.AppliedAction applied = gameActionService.resolveNarrativeTurn(instance, response.action(), response.updates());
+        throw new GameRequestException(GameRequestException.Code.OPENING_ATTEMPTS_EXHAUSTED,
+                "多次尝试后仍未得到可用的开场，已保留开局资料。");
+    }
+
+    /** 在开场提案通过并结算后发布叙事，剩余预算只用于描写。
+     * @param applied 已完成的开场规则结算
+     * @param response 校验通过的开场提案
+     * @param opening 开场提案所用的初始快照
+     * @param initialEvents 开局初始化产生的引擎确认事件
+     * @param locale 开场叙事语言标识
+     * @param attempt 开场提案通过时的尝试序号
+     * @param progress 接收后续描写进度的回调
+     */
+    private NarratedTurn finishOpening(GameActionService.AppliedAction applied, NarrativeResponse response,
+                                       NarrativeSnapshot opening, List<com.gameneko.aigame.engine.ConfirmedEvent> initialEvents,
+                                       String locale, int attempt, Consumer<CreationProgress> progress) {
         if (applied.events().isEmpty() && applied.worldEvents().isEmpty()) {
-            return turn(applied.instance(), response.narration(), response.options(), opening.confirmedEvents());
+            return turn(applied.instance(), response, opening.confirmedEvents());
         }
         List<com.gameneko.aigame.engine.ConfirmedEvent> events = new ArrayList<>(initialEvents);
         events.addAll(applied.events());
         NarrativeSnapshot confirmed = confirmedSnapshot(
                 new GameActionService.AppliedAction(applied.instance(), events, applied.worldEvents()));
         NarratedTurn receipt = confirmedOnly(applied.instance(), confirmed.confirmedEvents());
-        // 开场提案占用首个尝试序号，后续尝试只用于描写。
-        return retryDescription(confirmed, "游戏开始", locale, List.of(), 2, receipt, failure -> {}, true);
+        if (attempt >= MAX_MODEL_ATTEMPTS) return receipt;
+        progress.accept(new CreationProgress("opening", attempt + 1, MAX_MODEL_ATTEMPTS, false, "正在描写已确认的开场"));
+        return retryDescription(confirmed, "游戏开始", locale, List.of(), attempt + 1, receipt,
+                failure -> progress.accept(new CreationProgress("opening", failure.attempt(),
+                        MAX_MODEL_ATTEMPTS, true, failure.message())), true);
     }
 
     /** 将权威实例、世界书和已登记素材转换为只读的模型快照。
@@ -342,7 +415,8 @@ public final class NarrativeApplicationService {
     private NarrativeSnapshot snapshot(GameInstance<?> instance, List<com.gameneko.aigame.engine.ConfirmedEvent> events) {
         return NarrativeSnapshotFactory.from(instance, events, instance.worldState().worldEvents(), projection(instance))
                 .withWorldbook(contentCatalog.worldBook(instance.worldId()).narrative())
-                .withMaterials(templates == null ? null : templates.world(instance.gameId()));
+                .withMaterials(templates == null ? null : templates.world(instance.gameId()))
+                .withSceneHints(sceneHints(instance));
     }
 
     /** 用结算后的快照生成叙事，描写失败时仍返回已确认的结果。
@@ -355,7 +429,7 @@ public final class NarrativeApplicationService {
     private NarratedTurn toTurn(GameActionService.AppliedAction applied, NarrativeResponse response,
                                 String playerInput, String locale, List<NarrativeRequest.ConversationMessage> history) {
         if (applied.events().isEmpty() && applied.worldEvents().isEmpty()) {
-            return turn(applied.instance(), response.narration(), response.options(), List.of());
+            return turn(applied.instance(), response, List.of());
         }
         return describeTurn(applied, playerInput, locale, history);
     }
@@ -373,7 +447,7 @@ public final class NarrativeApplicationService {
         try {
             NarrativeResponse description = narrationService.describeConfirmedTurn(new NarrativeRequest(
                     instance.gameId(), instance.revision(), playerInput, locale, snapshot, history));
-            return turn(instance, description.narration(), description.options(), snapshot.confirmedEvents());
+            return turn(instance, description, snapshot.confirmedEvents());
         } catch (NarrativeProviderException exception) {
             return confirmedOnly(instance, snapshot.confirmedEvents());
         } catch (GameRequestException exception) {
@@ -389,7 +463,20 @@ public final class NarrativeApplicationService {
         GameInstance<?> instance = applied.instance();
         return NarrativeSnapshotFactory.fromConfirmed(instance, applied.events(), applied.worldEvents(), projection(instance))
                 .withWorldbook(contentCatalog.worldBook(instance.worldId()).narrative())
-                .withMaterials(templates == null ? null : templates.world(instance.gameId()));
+                .withMaterials(templates == null ? null : templates.world(instance.gameId()))
+                .withSceneHints(sceneHints(instance));
+    }
+
+    /** 读取可选的视觉分类参考，背景存储异常时叙事仍可继续。
+     * @param instance 当前叙事所依据的权威实例
+     */
+    private NarrativeSnapshot.SceneHints sceneHints(GameInstance<?> instance) {
+        if (sceneBackgrounds == null) return null;
+        try {
+            return sceneBackgrounds.hints(instance);
+        } catch (GamePersistenceException exception) {
+            return null;
+        }
     }
 
     /** 在模型无法描写时直接展示已确认的事实，避免客户端误以为结算失败。
@@ -405,13 +492,18 @@ public final class NarrativeApplicationService {
 
     /** 使用同一份权威实例生成回合和可执行选项。
      * @param instance 当前权威实例
-     * @param narration 本轮叙事文字
-     * @param options GM 提供的文本建议
+     * @param response 本轮经过校验的 GM 描写、建议和场景信息
      * @param events 本轮已确认事件
      */
-    private NarratedTurn turn(GameInstance<?> instance, String narration, List<String> options,
-                              List<ConfirmedEvent> events) {
-        return new NarratedTurn(instance, narration, options, events, gameActionService.actionChoices(instance), false);
+    private NarratedTurn turn(GameInstance<?> instance, NarrativeResponse response, List<ConfirmedEvent> events) {
+        if (sceneBackgrounds != null) {
+            try {
+                sceneBackgrounds.observe(instance, response.scene());
+            } catch (GamePersistenceException exception) {
+                DiagnosticLog.sceneDisplayWriteFailed(instance.gameId(), exception);
+            }
+        }
+        return new NarratedTurn(instance, response.narration(), response.options(), events, gameActionService.actionChoices(instance), false);
     }
 
     /** 包含叙事、权威实例与可选动作的回合结果。

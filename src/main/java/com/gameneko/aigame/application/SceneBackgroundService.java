@@ -1,0 +1,498 @@
+package com.gameneko.aigame.application;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gameneko.aigame.application.ImageGenerationClient.Picture;
+import com.gameneko.aigame.application.ImageModelSettings.Config;
+import com.gameneko.aigame.application.port.GamePersistenceException;
+import com.gameneko.aigame.application.port.GameRepository;
+import com.gameneko.aigame.content.WorldbookDefinition;
+import com.gameneko.aigame.engine.GameInstance;
+import com.gameneko.aigame.narrative.SceneDescription;
+import com.gameneko.aigame.narrative.NarrativeSnapshot.SceneHints;
+import com.gameneko.aigame.logging.DiagnosticLog;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+/** 管理每局场景、玩家触发的生图任务和同一世界书内共享的背景素材。 */
+@Service
+public final class SceneBackgroundService {
+    private static final int MAX_ACTIVE_JOBS = 3;
+    private final GameRepository games;
+    private final ImageModelSettings settings;
+    private final ImageGenerationClient client;
+    private final ObjectMapper mapper;
+    private final Path root;
+    private final Set<Path> active = new HashSet<>();
+
+    /** 注入游戏读取端口及生图和文件存储依赖。
+     * @param games 读取权威游戏的端口
+     * @param settings 独立生图设置
+     * @param client 图片模型调用入口
+     * @param mapper 本地元数据序列化器
+     * @param root 图片、场景和任务数据目录
+     */
+    public SceneBackgroundService(GameRepository games, ImageModelSettings settings, ImageGenerationClient client,
+                                  ObjectMapper mapper, @Value("${aigame.image.assets-directory:./data/scene-backgrounds}") String root) {
+        this.games = games;
+        this.settings = settings;
+        this.client = client;
+        this.mapper = mapper;
+        this.root = Path.of(root).toAbsolutePath().normalize();
+    }
+
+    /** 同步终轮叙述的场景数据。旧修订的描写不能覆盖较新的场景。
+     * @param instance 终轮叙述对应的游戏实例
+     * @param description GM 可选的场景提议
+     */
+    public synchronized void observe(GameInstance<?> instance, SceneDescription description) {
+        if (description == null) return;
+        GameInstance<?> saved = games.load(instance.gameId()).orElse(instance);
+        if (saved.revision() != instance.revision()) return;
+        Scene previous = current(instance);
+        boolean changed = description.changed()
+                || (previous.gmType() != null && !description.type().equals(previous.gmType()));
+        Scene next = new Scene(changed ? UUID.randomUUID() : previous.id(), instance.worldState().location(),
+                instance.worldState().currentRegion(), description.type(), description.description(),
+                changed ? null : previous.selectedType(), changed ? null : previous.assetId());
+        if (!next.equals(previous)) write(scenePath(instance.gameId()), next);
+        if (description.typeLabel() != null) registerTypeLabel(instance.worldId(), description.type(), description.typeLabel());
+    }
+
+    /** 登记类型首次收到的中文名，使同一世界的界面和后续叙事共用名称。
+     * @param worldId 场景所在的世界书 ID
+     * @param type 已校验的场景类型 ID
+     * @param label 已校验的中文分类名
+     */
+    private void registerTypeLabel(String worldId, String type, String label) {
+        Index index = index(worldId);
+        if (index.typeLabels().containsKey(type)) return;
+        Map<String, String> labels = new LinkedHashMap<>(index.typeLabels());
+        labels.put(type, label);
+        write(indexPath(worldId), new Index(index.assets(), index.defaults(), labels));
+    }
+
+    /** 读取当前分类及已有背景类型，供 GM 复用稳定的类型 ID。
+     * @param instance 当前叙事快照对应的权威实例
+     */
+    public synchronized SceneHints hints(GameInstance<?> instance) {
+        Scene scene = read(scenePath(instance.gameId()), Scene.class);
+        String type = scene != null && sameLocation(scene, instance) ? typeOf(scene) : null;
+        Index index = index(instance.worldId());
+        List<String> available = Stream.concat(index.defaults().keySet().stream().sorted(),
+                index.typeLabels().keySet().stream().sorted()).distinct().limit(24).toList();
+        if (type == null && available.isEmpty()) return null;
+        Map<String, String> labels = new LinkedHashMap<>();
+        for (String id : available) {
+            if (index.typeLabels().containsKey(id)) labels.put(id, index.typeLabels().get(id));
+        }
+        if (type != null && index.typeLabels().containsKey(type)) labels.put(type, index.typeLabels().get(type));
+        return new SceneHints(type, available, labels);
+    }
+
+    /** 读取场景、匹配结果和世界书的可用素材。
+     * @param gameId 当前游戏存档标识
+     */
+    public synchronized View view(String gameId) {
+        GameInstance<?> game = game(gameId);
+        Scene scene = current(game);
+        Index index = index(game.worldId());
+        String type = typeOf(scene);
+        List<Asset> assets = availableAssets(game.worldId(), index);
+        Asset match = matchBackground(scene, index, assets);
+        String description = scene.description() == null
+                ? ("为视觉小说绘制宽幅环境背景。地点：" + Objects.toString(scene.location(), "当前场景")
+                    + "。区域：" + Objects.toString(scene.region(), "未指定") + "。时刻："
+                    + Objects.toString(game.worldState().time(), "未指定") + "。空景，无文字。")
+                : ("为视觉小说绘制宽幅环境背景。地点：" + Objects.toString(scene.location(), "当前场景")
+                    + "。" + scene.description() + "。空景，无文字。");
+        Config config = settings.read();
+        return new View(scene.id(), type, description, match, assets, index.defaults(), index.typeLabels(),
+                config.view().keyConfigured());
+    }
+
+    /** 纠正当前场景的视觉类型或手动应用已有素材。
+     * @param gameId 当前游戏标识
+     * @param update 当前场景标识、可空的人工类型和素材标识
+     */
+    public synchronized View select(String gameId, Selection update) {
+        GameInstance<?> game = game(gameId);
+        Scene scene = requireCurrent(game, update.sceneContextId());
+        String type = update.sceneType() == null ? scene.selectedType() : requireType(update.sceneType());
+        if (update.assetId() != null) requireAsset(index(game.worldId()), update.assetId());
+        write(scenePath(gameId), new Scene(scene.id(), scene.location(), scene.region(), scene.gmType(),
+                scene.description(), type, update.assetId()));
+        return view(gameId);
+    }
+
+    /** 按客户端请求 ID 去重后启动一个独立的生图任务。
+     * @param gameId 任务所属游戏标识
+     * @param request 玩家确认的场景、描述和请求 ID
+     */
+    public synchronized Job start(String gameId, Generate request) {
+        GameInstance<?> game = game(gameId);
+        if (request.requestId() == null) throw GameRequestException.invalid("缺少生图请求标识。");
+        Path path = jobPath(gameId, request.requestId());
+        Job previous = read(path, Job.class);
+        if (previous != null) {
+            if (!Objects.equals(previous.sceneContextId(), request.sceneContextId())
+                    || !Objects.equals(previous.prompt(), request.prompt() == null ? null : request.prompt().strip())) {
+                throw GameRequestException.invalid("这个生图请求标识已用于另一条请求。");
+            }
+            return job(gameId, request.requestId());
+        }
+        Scene origin = requireCurrent(game, request.sceneContextId());
+        Index index = index(game.worldId());
+        if (matchBackground(origin, index, availableAssets(game.worldId(), index)) != null) {
+            throw GameRequestException.invalid("当前场景已有可用背景。");
+        }
+        String prompt = requireText(request.prompt(), 2000, "绘图描述");
+        Config config = settings.read();
+        if (!config.view().keyConfigured()) throw GameRequestException.invalid("请先在设置中配置生图模型的 API Key。");
+        if (active.size() >= MAX_ACTIVE_JOBS) throw GameRequestException.invalid("当前生图任务较多，请稍后再试。");
+        Job created = new Job(request.requestId(), game.worldId(), request.sceneContextId(), typeOf(origin), origin.location(), prompt,
+                State.GENERATING, null, null, 0, 0);
+        write(path, created);
+        active.add(path);
+        String requestId = MDC.get("requestId");
+        Thread.startVirtualThread(() -> {
+            if (requestId != null) MDC.put("requestId", requestId);
+            try {
+                DiagnosticLog.withAsyncModelCalls(() -> generate(path, created, config));
+            } finally {
+                MDC.clear();
+            }
+        });
+        return created;
+    }
+
+    /** 查询生图任务；服务器重启中断的任务不会重复调用模型。
+     * @param gameId 任务所属游戏标识
+     * @param id 客户端生图请求标识
+     */
+    public synchronized Job job(String gameId, UUID id) {
+        Path path = jobPath(gameId, id);
+        Job job = read(path, Job.class);
+        if (job == null) throw missing("找不到该生图任务。");
+        if (job.state() == State.GENERATING && !active.contains(path)) {
+            return new Job(id, job.worldId(), job.sceneContextId(), job.sceneType(), job.location(), job.prompt(), State.FAILED,
+                    "生图任务已中断，请重新生成。", null, 0, 0);
+        }
+        return job;
+    }
+
+    /** 读取已完成但尚未确认的图片。
+     * @param gameId 任务所属游戏标识
+     * @param id 生图任务标识
+     */
+    public synchronized Picture preview(String gameId, UUID id) {
+        Job job = job(gameId, id);
+        if (job.state() != State.READY) throw missing("预览图片尚未生成。");
+        return picture(pendingFile(jobPath(gameId, id)), job.mediaType(), job.width(), job.height());
+    }
+
+    /** 将预览图片提交至发起世界的素材库，并且仅在原场景中应用。
+     * @param gameId 发起任务的游戏标识
+     * @param id 生图任务标识
+     * @param binding 玩家选择的名称和绑定类型
+     */
+    public synchronized Asset save(String gameId, UUID id, Binding binding) {
+        GameInstance<?> game = game(gameId);
+        Job job = job(gameId, id);
+        if (!game.worldId().equals(job.worldId()) || (job.state() != State.READY && job.state() != State.SAVED)) {
+            throw missing("找不到可保存的生图结果。");
+        }
+        Index index = index(job.worldId());
+        UUID assetId = key(gameId + "/" + id);
+        if (job.state() == State.SAVED) return requireAsset(index, assetId);
+        Asset saved = index.assets().stream().filter(item -> item.id().equals(assetId)).findFirst().orElse(null);
+        if (saved == null) {
+            String type = requireType(binding.sceneType());
+            String name = requireText(binding.name(), 100, "素材名称");
+            Picture picture = picture(pendingFile(jobPath(gameId, id)), job.mediaType(), job.width(), job.height());
+            saved = new Asset(assetId, type, name, picture.mediaType(), picture.width(), picture.height(), Instant.now());
+            List<Asset> assets = new ArrayList<>(index.assets());
+            assets.add(saved);
+            Map<String, UUID> defaults = new LinkedHashMap<>(index.defaults());
+            if (binding.makeDefault()) defaults.put(type, assetId);
+            else defaults.putIfAbsent(type, assetId);
+            storeBytes(assetFile(job.worldId(), assetId), picture.bytes());
+            write(indexPath(job.worldId()), new Index(assets, defaults, index.typeLabels()));
+        }
+        Scene scene = current(game);
+        if (scene.id().equals(job.sceneContextId()) && !assetId.equals(scene.assetId())) {
+            write(scenePath(gameId), new Scene(scene.id(), scene.location(), scene.region(), scene.gmType(),
+                    scene.description(), scene.selectedType(), assetId));
+        }
+        Path path = jobPath(gameId, id);
+        write(path, new Job(job.id(), job.worldId(), job.sceneContextId(), job.sceneType(), job.location(), job.prompt(),
+                State.SAVED, null, job.mediaType(), job.width(), job.height()));
+        try {
+            Files.deleteIfExists(pendingFile(path));
+        } catch (IOException exception) {
+            DiagnosticLog.sceneDisplayWriteFailed(gameId, exception);
+        }
+        return saved;
+    }
+
+    /** 更新素材的绑定和默认项，单次写入类型索引。
+     * @param gameId 用于确定素材所属世界书的存档
+     * @param id 稳定素材标识
+     * @param binding 玩家指定的名称、类型和默认项
+     */
+    public synchronized Asset rebind(String gameId, UUID id, Binding binding) {
+        String worldId = game(gameId).worldId();
+        Index index = index(worldId);
+        Asset original = requireAsset(index, id);
+        String type = requireType(binding.sceneType());
+        Asset updated = new Asset(id, type, requireText(binding.name(), 100, "素材名称"),
+                original.mediaType(), original.width(), original.height(), original.createdAt());
+        List<Asset> assets = index.assets().stream().map(asset -> asset.id().equals(id) ? updated : asset).toList();
+        Map<String, UUID> defaults = new LinkedHashMap<>(index.defaults());
+        if (!original.sceneType().equals(type) && defaults.remove(original.sceneType(), id)) {
+            assets.stream().filter(asset -> asset.sceneType().equals(original.sceneType())).findFirst()
+                    .ifPresent(asset -> defaults.put(original.sceneType(), asset.id()));
+        }
+        if (binding.makeDefault()) defaults.put(type, id);
+        else defaults.putIfAbsent(type, id);
+        write(indexPath(worldId), new Index(assets, defaults, index.typeLabels()));
+        return updated;
+    }
+
+    /** 返回当前世界书中的素材图片。
+     * @param gameId 用于确定世界书的存档标识
+     * @param id 素材标识
+     */
+    public synchronized Picture image(String gameId, UUID id) {
+        String worldId = game(gameId).worldId();
+        Asset asset = requireAsset(index(worldId), id);
+        return picture(assetFile(worldId, id), asset.mediaType(), asset.width(), asset.height());
+    }
+
+    /** 执行一次上游调用并落盘任务结果。
+     * @param path 当前任务的元数据文件
+     * @param job 正在生成的任务
+     * @param config 提交时使用的模型配置
+     */
+    private void generate(Path path, Job job, Config config) {
+        try {
+            Picture picture = client.generate(config, job.prompt());
+            storeBytes(pendingFile(path), picture.bytes());
+            write(path, new Job(job.id(), job.worldId(), job.sceneContextId(), job.sceneType(), job.location(), job.prompt(), State.READY,
+                    null, picture.mediaType(), picture.width(), picture.height()));
+        } catch (ImageGenerationClient.Failure failure) {
+            write(path, new Job(job.id(), job.worldId(), job.sceneContextId(), job.sceneType(), job.location(), job.prompt(), State.FAILED,
+                    failure.getMessage(), null, 0, 0));
+        } catch (GamePersistenceException failure) {
+            DiagnosticLog.sceneDisplayWriteFailed(null, failure);
+        } finally {
+            synchronized (this) { active.remove(path); }
+        }
+    }
+
+    /** 获取当前地点的场景，权威地点变化时创建新的标识。
+     * @param game 当前已确认的游戏实例
+     */
+    private Scene current(GameInstance<?> game) {
+        Path file = scenePath(game.gameId());
+        Scene scene = read(file, Scene.class);
+        String location = game.worldState().location();
+        String region = game.worldState().currentRegion();
+        if (scene != null && sameLocation(scene, game)) return scene;
+        Scene next = new Scene(UUID.randomUUID(), location, region, null, null, null, null);
+        write(file, next);
+        return next;
+    }
+
+    /** 确认客户端仍在指定场景。
+     * @param game 当前权威游戏实例
+     * @param id 客户端所见的场景标识
+     */
+    private Scene requireCurrent(GameInstance<?> game, UUID id) {
+        Scene scene = current(game);
+        if (!scene.id().equals(id)) throw new GameRequestException(GameRequestException.Code.REVISION_MISMATCH, "场景已切换，请刷新背景面板。");
+        return scene;
+    }
+
+    /** 返回优先采用玩家选择的类型。
+     * @param scene 用于匹配素材的当前场景
+     */
+    private static String typeOf(Scene scene) { return scene.selectedType() == null ? scene.gmType() : scene.selectedType(); }
+
+    /** 读取索引中有本地图片的素材。
+     * @param worldId 当前世界书标识
+     * @param index 当前世界书的素材索引
+     */
+    private List<Asset> availableAssets(String worldId, Index index) {
+        return index.assets().stream().filter(asset -> Files.isRegularFile(assetFile(worldId, asset.id()))).toList();
+    }
+
+    /** 按手动选择、类型默认项、同类型素材的顺序匹配背景。
+     * @param scene 当前场景
+     * @param index 当前世界书的素材索引
+     * @param available 具有本地图片的素材
+     */
+    private static Asset matchBackground(Scene scene, Index index, List<Asset> available) {
+        Asset selected = available.stream().filter(asset -> asset.id().equals(scene.assetId())).findFirst().orElse(null);
+        if (selected != null) return selected;
+        String type = typeOf(scene);
+        if (type == null) return null;
+        UUID defaultId = index.defaults().get(type);
+        return available.stream().filter(asset -> asset.id().equals(defaultId)).findFirst()
+                .orElseGet(() -> available.stream().filter(asset -> asset.sceneType().equals(type)).findFirst().orElse(null));
+    }
+
+    /** 核对已有展示场景所属地点。 @param scene 场景数据 @param game 当前权威实例 */
+    private static boolean sameLocation(Scene scene, GameInstance<?> game) {
+        return Objects.equals(scene.location(), game.worldState().location())
+                && Objects.equals(scene.region(), game.worldState().currentRegion());
+    }
+
+    /** 按游戏标识读取权威实例。
+     * @param id 游戏标识
+     */
+    private GameInstance<?> game(String id) {
+        return games.load(id).orElseThrow(() -> new GameRequestException(GameRequestException.Code.SAVE_NOT_FOUND, "找不到这份游戏存档。"));
+    }
+
+    /** 从索引获取属于该世界书的素材。
+     * @param index 当前世界书的素材索引
+     * @param id 素材标识
+     */
+    private static Asset requireAsset(Index index, UUID id) {
+        return index.assets().stream().filter(asset -> asset.id().equals(id)).findFirst()
+                .orElseThrow(() -> missing("找不到这张场景背景。"));
+    }
+
+    /** 读取世界书索引，缺失时返回空索引。
+     * @param worldId 世界书标识
+     */
+    private Index index(String worldId) {
+        return Objects.requireNonNullElseGet(read(indexPath(worldId), Index.class),
+                () -> new Index(List.of(), Map.of(), Map.of()));
+    }
+
+    /** 校验玩家指定的稳定场景类型。
+     * @param type 待校验类型 ID
+     */
+    private static String requireType(String type) {
+        if (!WorldbookDefinition.isValidTypeId(type)) throw GameRequestException.invalid("类型 ID 需以小写字母开头，长度为 2–64，仅允许小写字母、数字、下划线和连字符。");
+        return type;
+    }
+
+    /** 校验并整理表单文本。
+     * @param text 可空的原始表单文本
+     * @param limit 允许的最大字符长度
+     * @param field 面向玩家的字段名
+     */
+    private static String requireText(String text, int limit, String field) {
+        if (text == null || text.isBlank() || text.strip().length() > limit) throw GameRequestException.invalid(field + "需填写，最多 " + limit + " 个字符。");
+        return text.strip();
+    }
+
+    /** 创建缺失资源的统一错误。
+     * @param message 玩家可读提示
+     */
+    private static GameRequestException missing(String message) {
+        return new GameRequestException(GameRequestException.Code.CONTENT_NOT_FOUND, message);
+    }
+
+    /** 将外部存档标识转换为安全、稳定的文件名。
+     * @param id 原始业务标识
+     */
+    private static UUID key(String id) { return UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)); }
+
+    /** 返回场景元数据路径。 @param id 游戏标识 */
+    private Path scenePath(String id) { return root.resolve("games").resolve(key(id) + ".json"); }
+    /** 返回生图任务的元数据路径。 @param id 游戏标识 @param task 生图请求标识 */
+    private Path jobPath(String id, UUID task) { return root.resolve("jobs").resolve(key(id).toString()).resolve(task + ".json"); }
+    /** 返回世界书索引路径。 @param id 世界书标识 */
+    private Path indexPath(String id) { return root.resolve("worlds").resolve(key(id).toString()).resolve("index.json"); }
+    /** 返回素材数据的路径。 @param id 世界书标识 @param asset 素材标识 */
+    private Path assetFile(String id, UUID asset) { return indexPath(id).resolveSibling(asset + ".png"); }
+    /** 返回预览数据的路径。 @param job 生图任务元数据路径 */
+    private static Path pendingFile(Path job) { return job.resolveSibling(job.getFileName().toString().replace(".json", ".png")); }
+
+    /** 读取可空的 JSON 元数据。 @param path 文件路径 @param type 目标数据类型 */
+    private <T> T read(Path path, Class<T> type) {
+        try {
+            return Files.isRegularFile(path) ? mapper.readValue(path.toFile(), type) : null;
+        } catch (IOException exception) {
+            throw storage("read", exception);
+        }
+    }
+
+    /** 持久化 JSON 元数据。 @param path 文件路径 @param value 待写入的数据 */
+    private void write(Path path, Object value) {
+        try {
+            ImageStorageFiles.replace(path, mapper.writeValueAsBytes(value));
+        } catch (IOException exception) {
+            throw storage("write", exception);
+        }
+    }
+
+    /** 持久化完整图片。 @param path 图片路径 @param bytes 已校验的图片字节 */
+    private static void storeBytes(Path path, byte[] bytes) {
+        try {
+            ImageStorageFiles.replace(path, bytes);
+        } catch (IOException exception) {
+            throw storage("write_image", exception);
+        }
+    }
+
+    /** 读取本地图片。 @param path 图片路径 @param format 媒体类型 @param width 像素宽度 @param height 像素高度 */
+    private static Picture picture(Path path, String format, int width, int height) {
+        if (!Files.isRegularFile(path)) throw missing("找不到本地图片文件。");
+        try {
+            return new Picture(Files.readAllBytes(path), format, width, height);
+        } catch (IOException exception) {
+            throw storage("read_image", exception);
+        }
+    }
+
+    /** 封装文件错误。 @param operation 固定的操作标识 @param exception 底层 I/O 异常 */
+    private static GamePersistenceException storage(String operation, IOException exception) {
+        return new GamePersistenceException("场景背景数据读写失败", exception, "scene_background", null, operation, "store");
+    }
+
+    /** 单个游戏当前场景的展示元数据。 */
+    private record Scene(UUID id, String location, String region, String gmType, String description, String selectedType, UUID assetId) {}
+    /** 单个世界书的素材清单、默认素材和中文类型名称。 */
+    private record Index(List<Asset> assets, Map<String, UUID> defaults, Map<String, String> typeLabels) {
+        /** 将缺省的中文类型名集合读为空映射。 */
+        private Index {
+            typeLabels = typeLabels == null ? Map.of() : Map.copyOf(typeLabels);
+        }
+    }
+    /** 向界面返回当前场景、素材匹配和可用状态。 */
+    public record View(UUID sceneContextId, String sceneType, String prompt, Asset background, List<Asset> assets,
+                       Map<String, UUID> defaults, Map<String, String> typeLabels, boolean imageModelConfigured) {}
+    /** 素材 ID、场景类型与可展示的文件属性。 */
+    public record Asset(UUID id, String sceneType, String name, String mediaType, int width, int height, Instant createdAt) {}
+    /** 选择当前场景类型或图片的请求。 */
+    public record Selection(UUID sceneContextId, String sceneType, UUID assetId) {}
+    /** 创建任务的去重信息和绘图输入。 */
+    public record Generate(UUID requestId, UUID sceneContextId, String prompt) {}
+    /** 保存或修改素材绑定的请求。 */
+    public record Binding(String sceneType, String name, boolean makeDefault) {}
+    /** 生图任务的持久化状态和值。 */
+    public record Job(UUID id, String worldId, UUID sceneContextId, String sceneType, String location, String prompt, State state, String error,
+                      String mediaType, int width, int height) {}
+    /** 生图处理进度。 */
+    public enum State { GENERATING, READY, FAILED, SAVED }
+}

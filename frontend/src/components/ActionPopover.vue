@@ -71,13 +71,13 @@ onUnmounted(() => {
 
 <template>
   <div ref="anchor" class="action-anchor">
-    <button ref="trigger" class="secondary-button" type="button" :disabled="acting"
+    <button ref="trigger" class="secondary-button compact-control" type="button" :disabled="acting"
       :aria-expanded="open" aria-controls="available-actions" @click="toggle">行动</button>
     <section v-if="open" id="available-actions" ref="panel" class="action-popover"
       aria-labelledby="available-actions-title" tabindex="-1">
       <h3 id="available-actions-title">当前可执行</h3>
       <div v-if="available.length" class="action-list">
-        <button v-for="choice in available" :key="choice.id" class="secondary-button" type="button"
+        <button v-for="choice in available" :key="choice.id" class="secondary-button compact-control" type="button"
           :disabled="acting" @click="execute(choice)">{{ choice.label }}</button>
       </div>
       <p v-else-if="!hint && !unavailable.length">当前没有可执行的行动。</p>

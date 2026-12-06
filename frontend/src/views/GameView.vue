@@ -1,22 +1,39 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { EngineActionChoice } from '../api/types'
 import { useGameStore } from '../stores/game'
-import NarrativeTurn from '../components/NarrativeTurn.vue'
+import { useDisplaySettings } from '../stores/displaySettings'
 import ActionPopover from '../components/ActionPopover.vue'
 import NarrationRetryNotice from '../components/NarrationRetryNotice.vue'
 import CreateGameFlow from '../components/CreateGameFlow.vue'
 import StatusSidebar from '../components/StatusSidebar.vue'
+import SceneBackgroundPanel from '../components/SceneBackgroundPanel.vue'
 import { isApBattleActive, isApHungry, parseApBattlePoints } from '../components/statusPresentation'
 import SavesView from './SavesView.vue'
 
 const route = useRoute(); const router = useRouter(); const store = useGameStore()
+const display = useDisplaySettings()
 const showSaves = computed(() => route.query.phase === 'saves')
 const gameId = computed(() => !showSaves.value && typeof route.params.gameId === 'string' ? route.params.gameId : '')
 const answer = ref(''); const error = ref('')
 const answerField = ref<HTMLInputElement | null>(null)
 const currentWorld = computed(() => store.game?.world)
+const sceneKey = computed(() => [currentWorld.value?.currentRegion, currentWorld.value?.location].join(' / '))
+const background = ref('')
+const compactLayout = window.matchMedia('(max-width: 1000px)')
+const showStatus = ref(!compactLayout.matches)
+const showBackground = ref(!compactLayout.matches)
+const statusToggle = ref<HTMLButtonElement | null>(null)
+const showHistory = ref(false)
+const historyToggle = ref<HTMLButtonElement | null>(null)
+const historyClose = ref<HTMLButtonElement | null>(null)
+const historyLog = ref<HTMLElement | null>(null)
+const page = ref(0)
+const readingPane = ref<HTMLElement | null>(null)
+const pages = computed(() => paragraphs(store.narration?.narration ?? ''))
+const hasNext = computed(() => page.value + 1 < pages.value.length)
+const turnBusy = computed(() => store.acting || !!store.pendingTurn)
 const battleActive = computed(() => store.game?.rulesetId === 'ap' && isApBattleActive(store.game.rulesetState))
 const apExhausted = computed(() => store.game?.rulesetId === 'ap' && parseApBattlePoints(store.game.rulesetState)?.current === 0)
 const hungryInBattle = computed(() => battleActive.value && isApHungry(store.game?.rulesetState ?? null))
@@ -26,12 +43,79 @@ const battleHint = computed(() => {
     : '饥饿时无法通过战斗休息恢复行动力。'
   return apExhausted.value ? 'AP 已耗尽，可选择战斗休息。' : ''
 })
-const latestGmIndex = computed(() => store.conversation.reduce(
-  (latest, message, index) => message.role === 'gm' ? index : latest, -1))
 const otherChoices = computed(() => (store.game?.actionChoices ?? []).filter(choice => !choice.id.startsWith('accept_quest:')))
 const pendingConfirmation = computed(() => store.pendingConfirmation?.confirmation)
 const cancelChoice = computed(() => store.game?.actionChoices.find(choice => choice.id === pendingConfirmation.value?.cancelChoiceId))
 const confirmationHeading = ref<HTMLElement | null>(null)
+
+/** 分成自然段，较长的段落按句界拆分，同时保留完整正文供历史记录读取。
+ * @param text 经过确认的完整叙事正文或系统回执
+ */
+function paragraphs(text: string): string[] {
+  return text.replace(/\r\n/g, '\n').split(/\n[ \t]*\n+/).map(block => block.trim()).filter(Boolean).flatMap(block => {
+    if (block.length <= 200) return [block]
+    const result: string[] = []
+    let paragraph = ''
+    for (const sentence of block.split(/(?<=[。！？!?])/u).filter(Boolean)) {
+      if (paragraph && paragraph.length + sentence.length > 200) {
+        result.push(paragraph.trim())
+        paragraph = ''
+      }
+      paragraph += sentence
+    }
+    if (paragraph.trim()) result.push(paragraph.trim())
+    return result
+  })
+}
+
+/** 阅读下一段，选中文字时保留当前段落。 */
+function advance() {
+  if (!hasNext.value || turnBusy.value || window.getSelection()?.toString()) return
+  page.value++
+  if (readingPane.value) readingPane.value.scrollTop = 0
+}
+watch(() => store.narration, () => {
+  page.value = 0
+  if (readingPane.value) readingPane.value.scrollTop = 0
+})
+
+/** 在窄屏上收起两侧面板，在宽屏上恢复并排布局。 */
+function resetSidebars() {
+  showStatus.value = !compactLayout.matches
+  showBackground.value = !compactLayout.matches
+}
+onMounted(() => {
+  resetSidebars()
+  compactLayout.addEventListener('change', resetSidebars)
+})
+onBeforeUnmount(() => compactLayout.removeEventListener('change', resetSidebars))
+
+/** 切换侧栏，窄屏上同时只显示一个覆盖面板。
+ * @param side 要切换的侧栏，status 为状态栏，background 为背景面板
+ */
+function toggleSidebar(side: 'status' | 'background') {
+  const panel = side === 'status' ? showStatus : showBackground
+  const otherPanel = side === 'status' ? showBackground : showStatus
+  panel.value = !panel.value
+  if (panel.value && compactLayout.matches) otherPanel.value = false
+}
+
+/** 在场景中打开历史记录，并定位到最近的消息。 */
+async function openHistory() {
+  showHistory.value = true
+  await nextTick()
+  if (!showHistory.value) return
+  const log = historyLog.value
+  if (log) log.scrollTop = log.scrollHeight
+  historyClose.value?.focus({ preventScroll: true })
+}
+
+/** 关闭历史浮层，恢复正文并将焦点交回历史按钮。 */
+function closeHistory() {
+  if (!showHistory.value) return
+  showHistory.value = false
+  historyToggle.value?.focus({ preventScroll: true })
+}
 
 /** 在确认卡出现时将键盘焦点移到标题，以便先阅读交付明细。 */
 function focusConfirmation() { confirmationHeading.value?.focus() }
@@ -45,6 +129,10 @@ function choose(label: string) { answer.value = label }
  * @param choice 当前游戏状态提供的执行选项
  */
 async function execute(choice: EngineActionChoice) {
+  if (showStatus.value && compactLayout.matches) {
+    showStatus.value = false
+    statusToggle.value?.focus({ preventScroll: true })
+  }
   try { await store.speak(choice.label, choice.id) } catch { /* store 会暴露用户可见错误 */ }
 }
 
@@ -81,6 +169,9 @@ async function restoreAnswer(id: string, text: string) {
 watch(gameId, async (id, _, onCleanup) => {
   error.value = ''
   answer.value = ''
+  background.value = ''
+  page.value = 0
+  showHistory.value = false
   if (!id || (!store.loading && store.game?.gameId === id)) return
   let active = true
   onCleanup(() => { active = false })
@@ -103,38 +194,55 @@ watch(gameId, async (id, _, onCleanup) => {
     </button>
   </section>
 
-  <section v-else-if="store.game?.gameId === gameId" class="play-page">
-    <div v-if="store.error || store.notice" class="message-bar" :class="{ error: store.error }" role="status">{{ store.error || store.notice }}</div>
-    <div class="play-layout">
-      <StatusSidebar :ruleset-state="store.game.rulesetState" :world="store.game.world" :ruleset-id="store.game.rulesetId" />
-      <main class="story-column">
-        <div class="story-heading">
-          <h2>GM 对话 <small v-if="battleActive && latestGmIndex < 0 && !store.acting" class="battle-label">战斗中</small></h2>
-          <span class="revision-badge">第 {{ currentWorld?.day }} 天 · {{ currentWorld?.time || '未知时刻' }}</span>
+  <section v-else-if="store.game?.gameId === gameId" class="visual-novel">
+    <div class="novel-layout" :class="{ 'has-status': showStatus, 'has-background-settings': showBackground }">
+      <nav class="side-rail left-rail" aria-label="游戏工具">
+        <button ref="statusToggle" class="rail-button" type="button" :aria-expanded="showStatus"
+          aria-controls="game-status" :aria-label="showStatus ? '折叠状态栏' : '展开状态栏'"
+          :title="showStatus ? '折叠状态栏' : '展开状态栏'" @click="toggleSidebar('status')">
+          <span class="panel-icon" aria-hidden="true"></span>
+        </button>
+        <div class="rail-commands">
+          <button class="rail-button" type="button" :disabled="store.saving" @click="store.save">保存</button>
+          <button class="rail-button" type="button" @click="router.push('/')">退出</button>
         </div>
-        <div class="conversation-log" aria-live="polite">
-          <article v-for="(message, index) in store.conversation" :key="`${index}-${message.role}`" class="conversation-message" :class="message.role">
-            <span>
-              {{ message.role === 'player' ? '你' : message.role === 'system' ? '系统' : 'GM' }}
-              <small v-if="battleActive && !store.acting && index === latestGmIndex" class="battle-label">战斗中</small>
-            </span>
-            <p>{{ message.text }}</p>
+      </nav>
+      <StatusSidebar v-show="showStatus" id="game-status" class="status-panel-slot" aria-label="游戏状态"
+        :ruleset-state="store.game.rulesetState" :world="store.game.world" :ruleset-id="store.game.rulesetId"
+        :action-choices="store.game.actionChoices" :acting="turnBusy || !!pendingConfirmation" @execute="execute" />
+      <div class="novel-main">
+        <section class="novel-stage" aria-label="当前场景">
+          <img v-if="background" :key="background" :src="background" class="stage-image" alt="" @error="background = ''" />
+          <article class="novel-narration" :class="{ 'can-advance': hasNext && !turnBusy }" :inert="showHistory" @click="advance">
+            <div class="narration-heading">
+              <div>
+                <strong>{{ !turnBusy && store.narration?.receiptOnly ? '系统' : 'GM' }}</strong>
+                <small v-if="battleActive" class="battle-label">战斗中</small>
+              </div>
+              <span v-if="!turnBusy && pages.length > 1">第 {{ page + 1 }} / {{ pages.length }} 段</span>
+            </div>
+            <div ref="readingPane" class="narration-text" :style="{ fontSize: display.narrationFontSize + 'px' }"
+              aria-live="polite" tabindex="0">
+              {{ store.acting ? '正在回应…' : store.pendingTurn ? '正在等待本轮确认。' : pages[page] || '告诉 GM 你想做什么。' }}
+            </div>
+            <button v-if="hasNext && !turnBusy" class="quiet-button advance-button" type="button" @click.stop="advance">点击继续 ▾</button>
           </article>
-          <article v-if="store.pendingTurn" class="conversation-message player">
-            <span>你</span>
-            <p>{{ store.pendingTurn.playerInput }}</p>
-          </article>
-          <div v-if="store.acting" class="conversation-message gm">
-            <span>GM <small v-if="battleActive" class="battle-label">战斗中</small></span>
-            <p class="processing-label">正在回应…</p>
-          </div>
-          <p v-if="!store.conversation.length && !store.acting" class="empty-timeline">还没有对话。</p>
-        </div>
-        <div v-if="!pendingConfirmation && (store.narration || apExhausted)" class="current-options">
-          <NarrativeTurn :turn="store.narration && { ...store.narration, narration: '', options: apExhausted ? [] : store.narration.options }"
-            :action-choices="[]" :acting="store.acting || !!store.pendingTurn" @choose="choose" />
-          <p v-if="apExhausted" class="battle-rest-hint" role="status">{{ battleHint }}</p>
-        </div>
+          <section v-show="showHistory" id="game-history" class="history-layer"
+            aria-labelledby="history-title" @keydown.esc.stop="closeHistory">
+            <header>
+              <h2 id="history-title">历史记录</h2>
+              <button ref="historyClose" class="quiet-button history-button" type="button" @click="closeHistory">关闭</button>
+            </header>
+            <div ref="historyLog" class="history-log" tabindex="0" aria-label="历史消息">
+              <article v-for="(message, index) in store.conversation" :key="index" class="history-entry" :class="message.role">
+                <strong>{{ message.role === 'player' ? '你' : message.role === 'system' ? '系统' : 'GM' }}</strong>
+                <p>{{ message.text }}</p>
+              </article>
+              <p v-if="!store.conversation.length">还没有历史记录。</p>
+            </div>
+          </section>
+        </section>
+        <div v-if="store.error || store.notice" class="message-bar" :class="{ error: store.error }" role="status">{{ store.error || store.notice }}</div>
         <NarrationRetryNotice :hint="store.retryHint" :message="store.turnError"
           :can-resume="!!store.pendingTurn && !store.acting" @resume="resumeTurn" />
         <section v-if="pendingConfirmation && store.pendingConfirmation" class="engine-confirmation" aria-labelledby="engine-confirmation-title">
@@ -153,15 +261,41 @@ watch(gameId, async (id, _, onCleanup) => {
               @click="execute(cancelChoice)">{{ cancelChoice.label }}</button>
           </div>
         </section>
-        <div v-else class="free-input">
-          <ActionPopover v-if="store.game.rulesetId" :choices="otherChoices"
-            :acting="store.acting || !!store.pendingTurn" :hint="battleHint" @execute="execute" />
-          <input ref="answerField" v-model="answer" placeholder="告诉 GM 你要做什么" :disabled="!!store.pendingTurn || apExhausted" @keyup.enter="send" />
-          <button class="primary-button" type="button" :disabled="store.acting || !!store.pendingTurn || apExhausted || !answer.trim()" @click="send">发送</button>
-          <button class="secondary-button" type="button" :disabled="store.saving" @click="store.save">保存游戏</button>
-          <button class="quiet-button" type="button" @click="router.push('/')">退出</button>
+        <div class="novel-controls">
+          <div v-if="!pendingConfirmation && !apExhausted && store.narration?.options.length" class="novel-options">
+            <span>候选行动</span>
+            <button v-for="(option, index) in store.narration.options" :key="index" class="secondary-button compact-control" type="button"
+              :disabled="hasNext || turnBusy" :title="hasNext ? '读完本轮后可填写' : '填入输入框'" @click="choose(option)">{{ option }}</button>
+          </div>
+          <form class="novel-input" @submit.prevent="send">
+            <div class="novel-input-tools">
+              <ActionPopover v-if="!pendingConfirmation && store.game.rulesetId" :choices="otherChoices"
+                :acting="turnBusy" :hint="battleHint" @execute="execute" />
+              <button ref="historyToggle" class="quiet-button history-button compact-control" type="button"
+                :aria-expanded="showHistory" aria-controls="game-history"
+                @click="showHistory ? closeHistory() : openHistory()" @keydown.esc="closeHistory">历史记录</button>
+            </div>
+            <template v-if="!pendingConfirmation">
+              <input ref="answerField" v-model="answer" class="compact-control"
+                aria-label="告诉 GM 你要做什么" placeholder="告诉 GM 你要做什么"
+                :disabled="turnBusy || apExhausted" />
+              <button class="primary-button compact-control" type="submit" :disabled="turnBusy || apExhausted || !answer.trim()">发送</button>
+            </template>
+          </form>
+          <p v-if="apExhausted" class="battle-rest-hint" role="status">{{ battleHint }}</p>
         </div>
-      </main>
+      </div>
+      <nav class="side-rail right-rail" aria-label="背景工具">
+        <button class="rail-button" type="button" :aria-expanded="showBackground" aria-controls="game-background"
+          :aria-label="showBackground ? '折叠背景面板' : '展开背景面板'"
+          :title="showBackground ? '折叠背景面板' : '展开背景面板'" @click="toggleSidebar('background')">
+          <span class="panel-icon right" aria-hidden="true"></span>
+        </button>
+      </nav>
+      <SceneBackgroundPanel v-show="showBackground" id="game-background" class="background-panel-slot"
+        :key="gameId" :game-id="gameId" :location="sceneKey"
+        :revision="store.game.revision" :turn-count="store.conversation.length"
+        @background="background = $event" />
     </div>
   </section>
   <p v-else class="loading-state" role="status">正在加载存档…</p>
@@ -169,9 +303,103 @@ watch(gameId, async (id, _, onCleanup) => {
 
 <style scoped>
 .battle-label { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--accent); border-radius: 10px; color: var(--accent-strong); font: 11px/1.4 system-ui, sans-serif; vertical-align: middle; }
-.battle-rest-hint { margin: 0 20px 12px; color: var(--muted); font-size: 13px; }
-.free-input { flex-wrap: wrap; }
-.free-input input { min-width: min(100%, 140px); }
+.battle-rest-hint { margin: 0; color: var(--muted); font-size: 13px; }
+.visual-novel { --compact-control-height: 28px; display: flex; flex: 1 0 auto; flex-direction: column; }
+.novel-layout {
+  --rail-width: 44px;
+  --status-width: 0px;
+  --background-width: 0px;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: var(--rail-width) var(--status-width) minmax(0, 1fr) var(--background-width) var(--rail-width);
+}
+.novel-layout.has-status { --status-width: clamp(215px, 19vw, 250px); }
+.novel-layout.has-background-settings { --background-width: clamp(250px, 22vw, 290px); }
+.side-rail {
+  display: flex; flex-direction: column; align-items: center; gap: 9px;
+  padding: 5px 0; background: #171b27; border: 1px solid var(--line); border-radius: 8px;
+}
+.left-rail { grid-area: 1 / 1; }
+.right-rail { grid-area: 1 / 5; }
+.rail-button {
+  display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0;
+  color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 11px;
+}
+.rail-button:hover:not(:disabled), .rail-button[aria-expanded="true"] {
+  color: var(--accent-strong); background: var(--surface-raised); border-color: var(--line);
+}
+.rail-commands { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 6px; }
+.panel-icon {
+  display: block; width: 17px; height: 13px; position: relative; border: 1px solid currentColor; border-radius: 3px;
+}
+.panel-icon::before {
+  content: ''; position: absolute; inset: 0 auto 0 0; width: 5px; border-right: 1px solid currentColor;
+}
+.panel-icon.right::before { inset: 0 0 0 auto; border-right: 0; border-left: 1px solid currentColor; }
+.rail-button[aria-expanded="true"] .panel-icon::before { background: currentColor; opacity: .7; }
+.status-panel-slot { grid-area: 1 / 2; }
+.background-panel-slot { grid-area: 1 / 4; }
+.status-panel-slot, .background-panel-slot {
+  min-width: 0; align-self: stretch; max-height: none; overflow: auto; overflow-wrap: anywhere;
+  /* 两侧栏随中央布局定高，内容过多时在栏内滚动。 */
+  contain: size;
+}
+.novel-main { grid-area: 1 / 3; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding-inline: 10px; }
+.novel-main .message-bar { margin: 0; overflow-wrap: anywhere; }
+.novel-stage {
+  position: relative; isolation: isolate; display: flex; flex: 1 0 auto; align-items: end; justify-content: center;
+  min-height: 300px; padding: clamp(10px, 2vw, 22px); border-radius: 0 0 14px 14px; overflow: hidden;
+  border: 1px solid #3e465b; border-top: 0;
+  background: radial-gradient(ellipse at 54% 35%, #313c56 0%, #1b2335 52%, #141926 100%);
+}
+.stage-image { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.novel-stage::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(0deg, #101521bc, transparent 65%); pointer-events: none; }
+.novel-narration { position: relative; width: 100%; min-width: 0; min-height: 142px; padding: 13px 16px; background: #121725f5; border: 1px solid #767689; border-left: 3px solid var(--accent); border-radius: 9px; }
+.novel-narration.can-advance { padding-bottom: calc(13px + var(--compact-control-height)); cursor: pointer; }
+.novel-narration[inert] { visibility: hidden; }
+.narration-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--accent-strong); }
+.narration-heading span { color: #cdd1dd; font-size: 12px; }
+.narration-text { margin: 8px 0; max-height: clamp(110px, 30dvh, 230px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.advance-button { position: absolute; inset-inline-end: 16px; inset-block-end: 13px; color: var(--accent-strong); white-space: nowrap; }
+.novel-controls { display: grid; gap: 8px; padding: 10px 14px; border: 1px solid #363b4c; border-radius: 11px; background: #171b27; }
+.novel-input, .novel-input-tools, .novel-options, .history-layer header { display: flex; align-items: center; gap: 9px; }
+.novel-options { flex-wrap: wrap; min-width: 0; }
+.novel-options > span { color: var(--muted); font-size: 13px; }
+.advance-button, .novel-controls :deep(.compact-control) {
+  min-height: var(--compact-control-height); padding: 0 8px; font-size: 11px; line-height: 1.3;
+}
+.novel-options .compact-control { min-width: 0; overflow-wrap: anywhere; }
+.novel-input { flex-wrap: wrap; }
+.novel-input input { min-width: 0; width: auto; flex: 1 1 120px; }
+.history-button { min-height: 28px; padding: 3px 7px; border-color: transparent; font-size: 11px; white-space: nowrap; }
+.history-layer {
+  position: absolute; inset: 0; z-index: 1; display: grid;
+  grid-template-rows: auto minmax(0, 1fr); background: #101622ca; backdrop-filter: blur(2px);
+}
+.history-layer header { justify-content: space-between; padding: 9px clamp(12px, 3vw, 30px); border-bottom: 1px solid #c0c7db38; }
+.history-layer h2 { margin: 0; font-size: 13px; }
+.history-log { overflow-y: auto; padding: 0 clamp(12px, 3vw, 30px) 10px; font-size: 13px; }
+.history-entry { padding: 10px 0; border-bottom: 1px solid #c0c7db38; }
+.history-entry strong { color: var(--accent-strong); font-size: 12px; }
+.history-entry.player strong { color: var(--teal); }
+.history-entry p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+@media (max-width: 1000px) {
+  .novel-layout { --rail-width: 36px; grid-template-columns: var(--rail-width) 0 minmax(0, 1fr) 0 var(--rail-width); }
+  .novel-main { padding-inline: 6px; }
+  .status-panel-slot, .background-panel-slot {
+    position: absolute; top: 0; z-index: 4; grid-area: auto;
+    max-height: min(80dvh, 720px); contain: none; box-shadow: 0 8px 28px #050710ad;
+  }
+  .status-panel-slot { left: var(--rail-width); width: min(250px, calc(100% - 2 * var(--rail-width))); }
+  .background-panel-slot { right: var(--rail-width); width: min(290px, calc(100% - 2 * var(--rail-width))); }
+}
+@media (max-width: 560px) {
+  .novel-input-tools { flex-basis: 100%; }
+  .novel-input input { flex-basis: 70px; }
+  .novel-controls { padding-inline: 8px; }
+}
 .engine-confirmation { margin: 0; padding: 16px 20px; border-top: 1px solid var(--accent); background: var(--surface); }
 .engine-confirmation h3 { margin: 0 0 10px; font-size: 15px; color: var(--accent-strong); }
 .engine-confirmation dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }

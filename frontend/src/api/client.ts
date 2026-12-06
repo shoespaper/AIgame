@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import type { CreationProgress, NarrationStreamEvent, NarrationTurnRequest } from './types'
+import type { ImageJob, ImageSettings, ImageSettingsChange, ImageParameterProfile, ImageProtocol, SceneAsset, SceneBackground, SceneBinding, SceneGeneration, SceneSelection } from './types'
 import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, WorldState, NarrativeSettings, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookDraft, WorldbookDetail, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
 
 const apiRoot = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
@@ -89,6 +90,57 @@ export async function downloadLogs(): Promise<void> {
 }
 
 function gamePath(gameId: string): string { return `/games/${encodeURIComponent(gameId)}` }
+/** 创建可在回合或生图任务重连时复用的随机标识。 */
+export function createRequestId(): string {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+/** 读取生图配置，密钥由服务器保管。 */
+export function getImageSettings(): Promise<ImageSettings> { return request('/settings/image') }
+/** 保存独立生图配置。 @param settings 玩家提交的生图字段 */
+export function saveImageSettings(settings: ImageSettingsChange): Promise<ImageSettings> {
+  return request('/settings/image', { method: 'PUT', body: JSON.stringify(settings) })
+}
+/** 读取所选生图模型的高级选项和推荐值。
+ * @param protocol 生图协议标识
+ * @param model 模型或推理接入点标识
+ */
+export function getImageParameterProfile(protocol: ImageProtocol, model: string): Promise<ImageParameterProfile> {
+  const query = new URLSearchParams({ protocol, model })
+  return request(`/settings/image/parameters?${query}`)
+}
+/** 构建游戏的场景背景接口路径。 @param gameId 游戏存档标识 */
+function scenePath(gameId: string): string { return `${gamePath(gameId)}/scene-background` }
+/** 读取当前场景和素材。 @param gameId 游戏存档标识 */
+export function getSceneBackground(gameId: string): Promise<SceneBackground> { return request(scenePath(gameId)) }
+/** 修正当前类型或手动应用已有素材。 @param gameId 游戏存档标识 @param selection 玩家选项 */
+export function selectSceneBackground(gameId: string, selection: SceneSelection): Promise<SceneBackground> {
+  return request(scenePath(gameId), { method: 'PUT', body: JSON.stringify(selection) })
+}
+/** 启动独立生图任务。 @param gameId 游戏存档标识 @param input 场景、请求标识及绘图描述 */
+export function startSceneImage(gameId: string, input: SceneGeneration): Promise<ImageJob> {
+  return request(`${scenePath(gameId)}/jobs`, { method: 'POST', body: JSON.stringify(input) })
+}
+/** 查询生图任务。 @param gameId 游戏存档标识 @param id 生图任务标识 */
+export function getSceneImageJob(gameId: string, id: string): Promise<ImageJob> {
+  return request(`${scenePath(gameId)}/jobs/${encodeURIComponent(id)}`)
+}
+/** 生成本地预览地址。 @param gameId 游戏存档标识 @param id 完成的生图任务标识 */
+export function scenePreviewUrl(gameId: string, id: string): string {
+  return `${apiRoot}${scenePath(gameId)}/jobs/${encodeURIComponent(id)}/preview`
+}
+/** 生成当地素材图片地址。 @param gameId 游戏存档标识 @param id 已保存的素材标识 */
+export function sceneAssetUrl(gameId: string, id: string): string {
+  return `${apiRoot}${scenePath(gameId)}/assets/${encodeURIComponent(id)}/image`
+}
+/** 保存或改绑背景。 @param gameId 游戏存档标识 @param id 任务或素材标识 @param binding 玩家输入 @param generated 是否保存生成任务 */
+export function saveSceneBinding(gameId: string, id: string, binding: SceneBinding, generated: boolean): Promise<SceneAsset> {
+  const encoded = encodeURIComponent(id)
+  const path = generated ? `/jobs/${encoded}/asset` : `/assets/${encoded}`
+  return request(`${scenePath(gameId)}${path}`, { method: 'PUT', body: JSON.stringify(binding) })
+}
 export function health(): Promise<{ status: string }> { return request<{ status: string }>('/health') }
 export function loadGameCatalog(): Promise<GameCatalog> { return request<GameCatalog>('/games/initialization/catalog') }
 /** 读取单个世界书的完整叙事内容供编辑。

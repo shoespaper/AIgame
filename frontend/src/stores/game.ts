@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import type { CreationProgress } from '../api/types'
-import { loadGame, saveGame, streamNarration, ApiError, finalizeInitialization } from '../api/client'
+import { loadGame, saveGame, streamNarration, ApiError, finalizeInitialization, createRequestId } from '../api/client'
 import type { ConfirmedEvent, GameInstanceResponse, NarrativeResponse, NarrationDisplay, ConversationMessage, NarrationTurnRequest } from '../api/types'
 
 export interface TimelineEvent {
@@ -28,10 +28,10 @@ function readConversation(game: GameInstanceResponse): { messages: GameConversat
     const messages = Array.isArray(value) ? value.filter((item): item is GameConversationMessage => item
       && (item.role === 'player' || item.role === 'gm' || item.role === 'system') && typeof item.text === 'string') : []
     const latest = messages[messages.length - 1]
-    if (latest?.role === 'gm' && record && 'revision' in record && record.revision === game.revision && 'options' in record) {
+    if (latest && latest.role !== 'player' && record && 'revision' in record && record.revision === game.revision && 'options' in record) {
       const options = record.options
-      if (Array.isArray(options) && options.length && options.every((option): option is string => typeof option === 'string')) {
-        return { messages, narration: { narration: latest.text, options, receiptOnly: false } }
+      if (Array.isArray(options) && options.every((option): option is string => typeof option === 'string')) {
+        return { messages, narration: { narration: latest.text, options, receiptOnly: latest.role === 'system' } }
       }
     }
     return { messages, narration: null }
@@ -54,13 +54,6 @@ function writeConversation(game: GameInstanceResponse, messages: GameConversatio
 }
 function nowLabel(): string { return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' }).format(new Date()) }
 
-/** 创建可在同一回合重连时复用的随机标识。 */
-function turnId(): string {
-  if (crypto.randomUUID) return crypto.randomUUID()
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 function event(kind: TimelineEvent['kind'], title: string, detail: string): TimelineEvent {
   return { id: Date.now() + Math.floor(Math.random() * 1000), kind, title, detail, time: nowLabel() }
 }
@@ -205,7 +198,7 @@ export const useGameStore = defineStore('game', {
       if (pending && choiceId !== pending.id && choiceId !== pending.confirmation?.cancelChoiceId) return
       this.clearTurnMessages()
       this.pendingTurn = {
-        id: turnId(), gameId: this.game.gameId, expectedRevision: this.game.revision,
+        id: createRequestId(), gameId: this.game.gameId, expectedRevision: this.game.revision,
         playerInput: input, choiceId,
         history: this.conversation.filter((message): message is ConversationMessage => message.role !== 'system').slice(-40),
       }
@@ -226,7 +219,6 @@ export const useGameStore = defineStore('game', {
         if (update.type === 'committed') {
           receipt = update.result
           this.game = update.result.game
-          this.narration = update.result
         }
       })
       try {

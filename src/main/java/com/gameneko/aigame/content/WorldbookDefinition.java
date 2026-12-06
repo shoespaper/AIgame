@@ -9,7 +9,9 @@ public record WorldbookDefinition(String id, String contentVersion, String name,
                                   String tone, String descriptionHint, List<Map<String, String>> factions,
                                   List<String> originContexts, List<String> worldTropes,
                                   Map<String, Object> adventurerGuild) {
-    private static final Pattern TYPE_ID = Pattern.compile("[a-z][a-z0-9_-]{1,63}");
+    /** 世界与场景类型共用的稳定标识规则。 */
+    public static final String TYPE_ID_PATTERN = "[a-z][a-z0-9_-]{1,63}";
+    private static final Pattern TYPE_ID = Pattern.compile(TYPE_ID_PATTERN);
 
     /** 判断世界类型是否使用合法的稳定标识。
      * @param type 待校验的类型标识，可为空

@@ -74,6 +74,74 @@ export interface GameInstanceResponse { gameId: string; worldId: string; content
 /** 后端错误响应的提示、稳定错误码和可选请求 ID。 */
 export interface ApiErrorPayload { error?: string; code?: string; requestId?: string }
 export interface NarrativeSettings { apiKey: string; enabled: boolean; baseUrl: string; model: string; maxTokens: number }
+
+/** 玩家可选的生图服务协议。 */
+export type ImageProtocol = 'OPENAI' | 'VOLCENGINE_ARK'
+/** 生图请求的高级参数，服务未支持的字段为空。 */
+export interface ImageAdvancedSettings {
+  outputFormat: string | null
+  background: string | null
+  responseFormat: string | null
+  watermark: boolean | null
+  promptOptimization: string | null
+  aspectRatio: string | null
+  referenceImages: string[]
+  quality: string | null
+  outputCompression: number | null
+}
+/** 当前模型的高级参数范围及推荐值。 */
+export interface ImageParameterProfile {
+  defaultSize: string
+  sizes: string[]
+  outputFormats: string[]
+  backgrounds: string[]
+  responseFormats: string[]
+  promptOptimizations: string[]
+  aspectRatios: string[]
+  maxReferenceImages: number
+  qualities: string[]
+  defaults: ImageAdvancedSettings
+}
+/** 生图设置的公开字段。 */
+export interface ImageSettings {
+  protocol: ImageProtocol
+  baseUrl: string
+  model: string
+  size: string
+  keyConfigured: boolean
+  advanced: ImageAdvancedSettings
+}
+/** 保存配置时可替换或清除现有密钥。 */
+export type ImageSettingsChange = Omit<ImageSettings, 'keyConfigured'> & { apiKey: string; clearKey: boolean }
+/** 已保存的场景背景。 */
+export interface SceneAsset { id: string; sceneType: string; name: string; mediaType: string; width: number; height: number }
+/** 当前场景与同世界书的素材。 */
+export interface SceneBackground {
+  sceneContextId: string
+  sceneType: string | null
+  prompt: string
+  background: SceneAsset | null
+  assets: SceneAsset[]
+  defaults: Record<string, string>
+  typeLabels: Record<string, string>
+  imageModelConfigured: boolean
+}
+/** 生图任务状态。 */
+export interface ImageJob {
+  id: string
+  sceneContextId: string
+  sceneType: string | null
+  location: string | null
+  prompt: string
+  state: 'GENERATING' | 'READY' | 'FAILED' | 'SAVED'
+  error: string | null
+}
+/** 提交生成请求前确认的绘图描述和标识。 */
+export interface SceneGeneration { requestId: string; sceneContextId: string; prompt: string }
+/** 玩家发起的场景匹配选择。 */
+export interface SceneSelection { sceneContextId: string; sceneType?: string; assetId?: string }
+/** 背景名称、类型和默认项设置。 */
+export interface SceneBinding { name: string; sceneType: string; makeDefault: boolean }
 export interface SaveMetadata { gameId: string; worldId: string; engineId: string | null; day: number; revision: number; updatedAt: string }
 /** 由服务端提供的通用角色字段或引擎配置字段。 */
 export interface InitializationField {

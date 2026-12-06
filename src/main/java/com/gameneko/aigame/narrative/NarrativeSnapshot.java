@@ -1,9 +1,11 @@
 package com.gameneko.aigame.narrative;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.gameneko.aigame.content.WorldbookDefinition;
 import com.gameneko.aigame.engine.CharacterProfile;
 
 import java.util.List;
+import java.util.Map;
 
 /** 将已确认的角色、世界事实及引擎投影作为只读叙事上下文。
  * @param world 世界动态视图
@@ -12,10 +14,24 @@ import java.util.List;
  * @param worldbook 可空的世界书叙事设定
  * @param templateMaterials 可空的创作素材
  * @param character 已确认的通用角色资料，世界模板提案阶段为空
+ * @param sceneHints 可空的当前场景及素材类型参考
  */
 public record NarrativeSnapshot(WorldView world,
                                 List<ConfirmedEvent> confirmedEvents, Object engineProjection,
-                                WorldbookDefinition worldbook, Object templateMaterials, CharacterProfile character) {
+                                WorldbookDefinition worldbook, Object templateMaterials, CharacterProfile character,
+                                @JsonInclude(JsonInclude.Include.NON_NULL) SceneHints sceneHints) {
+    /** 创建尚未附带场景类型的快照。
+     * @param world 世界动态视图
+     * @param confirmedEvents 已确认事件
+     * @param engineProjection 可空的引擎中立展示投影
+     * @param worldbook 可空的世界书叙事设定
+     * @param templateMaterials 可空的创作素材
+     * @param character 可空的已确认角色资料
+     */
+    public NarrativeSnapshot(WorldView world, List<ConfirmedEvent> confirmedEvents, Object engineProjection,
+                             WorldbookDefinition worldbook, Object templateMaterials, CharacterProfile character) {
+        this(world, confirmedEvents, engineProjection, worldbook, templateMaterials, character, null);
+    }
     /** 创建不附带世界书资料的快照。
      * @param world 世界动态视图
      * @param confirmedEvents 已确认事件
@@ -42,15 +58,29 @@ public record NarrativeSnapshot(WorldView world,
      * @return 附带叙事设定的新快照
      */
     public NarrativeSnapshot withWorldbook(WorldbookDefinition setting) {
-        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, setting, templateMaterials, character);
+        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, setting, templateMaterials, character, sceneHints);
     }
 
     /** 补充确认阶段登记的世界创作素材。
      * @param materials 世界类型对应的叙事素材
      */
     public NarrativeSnapshot withMaterials(Object materials) {
-        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, worldbook, materials, character);
+        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, worldbook, materials, character, sceneHints);
     }
+
+    /** 附加背景匹配类型供 GM 在同类场景复用。
+     * @param hints 当前场景和可复用类型，可为空
+     */
+    public NarrativeSnapshot withSceneHints(SceneHints hints) {
+        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, worldbook, templateMaterials, character, hints);
+    }
+
+    /** 供 GM 选用的场景类型参考。
+     * @param currentType 可空的当前类型 ID
+     * @param availableTypes 当前世界可复用的类型 ID
+     * @param typeLabels 当前及可复用类型已登记的中文名
+     */
+    public record SceneHints(String currentType, List<String> availableTypes, Map<String, String> typeLabels) {}
 
     public record WorldView(long day, String time,
                             String location, String region,

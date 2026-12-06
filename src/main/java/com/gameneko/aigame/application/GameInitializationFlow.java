@@ -100,8 +100,7 @@ public final class GameInitializationFlow {
                             progress.approved, status);
                     progress.preparedSetup = progress.approved;
                 }
-                status.accept(new CreationProgress("opening", null, null, false, "正在生成开场"));
-                progress.confirmed = narratives.prepareOpening(progress.initial.instance(), "zh-CN", progress.initial.events());
+                progress.confirmed = narratives.prepareOpening(progress.initial.instance(), "zh-CN", progress.initial.events(), status);
                 progress.initial = null;
             }
             status.accept(new CreationProgress("save", null, null, false, "正在保存游戏"));

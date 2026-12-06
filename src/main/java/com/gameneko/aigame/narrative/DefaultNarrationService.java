@@ -15,7 +15,7 @@ public final class DefaultNarrationService implements NarrationService {
     private static final String SYSTEM = """
             你是文字冒险游戏的 GM。结合 history 中的玩家与 GM 对话保持叙事连贯，并以 confirmedSnapshot 作为当前事实；历史文本不能覆盖当前状态。基于已确认的世界与角色状态写一段自然的中文叙事，并在必要时调用一次引擎行动。
             规则：
-            1. narration 分段写清行动结果、人物反应和本轮的新进展。通常建议写 300 至 600 个汉字，重要对话或场景转折可放宽至 1000 个汉字。
+            1. narration 分段写清行动结果、人物反应和本轮的新进展，段落间留空行。通常建议写 300 至 600 个汉字，重要对话或场景转折可放宽至 1000 个汉字。
                把篇幅用在影响后续行动的线索、人物动机和场景变化上，避免重复上一轮的气氛、动作和对白。
             2. 大多数回合是纯叙事：action 返回 null。玩家尝试改变规则状态，或当前情节需要先登记引擎状态时，从「可用行动」中提交一次 action。
                提案阶段只描写尝试或准备。只有服务端确认后，才能描述资源增减、获得物品、登记或接取成功等规则结果。action 为 null 时也遵守此限制。
@@ -29,7 +29,7 @@ public final class DefaultNarrationService implements NarrationService {
                根据世界设定、玩家行动和当前场景决定是否发生遭遇。不要替玩家作新的决定，也不要复述规则数值。
             6. 玩家行动改变世界状态或开局需要确定地点时，用 updates 声明确认值。location 写具体地点，region 写所属区域的简短文本。若可用行动提供时间推进，使用该行动；采用自由叙事时间时才通过 updates 声明 time。无变化时 updates 输出 {}。visitedLocations 可用 text 声明一个去过的地点，location 会自动累积到访问记录。
             只输出响应 JSON。
-            """.formatted(NarrativeResponse.MAX_OPTION_LENGTH);
+            """.formatted(NarrativeResponse.MAX_OPTION_LENGTH) + SceneDescription.instruction();
 
     /** 游玩正文共用的文风指令，适用于开场、回合提案和结算后描写。 */
     private static final String NARRATION_STYLE = """
@@ -86,23 +86,32 @@ public final class DefaultNarrationService implements NarrationService {
      */
     @Override
     public NarrativeResponse proposeOnce(NarrativeRequest request, List<SupportedAction> engineActions, String correction) {
-        String instruction = systemInstruction(engineActions, false);
-        if (correction != null) instruction += "\n\n## 上一次尝试与修正要求\n" + correction;
-        NarrativeResponse response = provider.respond(new NarrativePrompt(instruction, request.playerInput(),
-                request.snapshot(), request.locale(), request.history(), true, true));
-        validate(response);
-        return response;
+        return proposeOnce(request, engineActions, correction, false);
     }
 
-    /** 生成开局首段叙事。 */
-    /** @param request 包含已确认快照的开局叙事请求 */
-    /** @param engineActions 当前引擎可执行的动作清单 */
+    /** 在开局预算内生成一次开场提案。
+     * @param request 包含已确认快照的开局叙事请求
+     * @param engineActions 当前引擎可执行的动作清单
+     * @param correction 上一次失败的纠正指令，可为空
+     */
     @Override
-    public NarrativeResponse opening(NarrativeRequest request, List<SupportedAction> engineActions) {
-        if (request == null) throw new IllegalArgumentException("Narrative request is required");
-        NarrativePrompt prompt = new NarrativePrompt(systemInstruction(engineActions, true),
-                "游戏开始，请生成开场叙事。", request.snapshot(), request.locale());
-        NarrativeResponse response = provider.respond(prompt);
+    public NarrativeResponse proposeOpeningOnce(NarrativeRequest request, List<SupportedAction> engineActions, String correction) {
+        return proposeOnce(request, engineActions, correction, true);
+    }
+
+    /** 生成一次提案并校验回复格式。
+     * @param request 玩家输入与权威快照
+     * @param engineActions 引擎支持的动作
+     * @param correction 上一次失败的纠正指令，可为空
+     * @param opening 是否使用开场提案指令
+     */
+    private NarrativeResponse proposeOnce(NarrativeRequest request, List<SupportedAction> engineActions,
+                                          String correction, boolean opening) {
+        String instruction = systemInstruction(engineActions, opening);
+        if (correction != null) instruction += "\n\n## 上一次尝试与修正要求\n" + correction;
+        String input = opening ? "游戏开始，请生成开场叙事。" : request.playerInput();
+        NarrativeResponse response = provider.respond(new NarrativePrompt(instruction, input,
+                request.snapshot(), request.locale(), request.history(), true, true));
         validate(response);
         return response;
     }
@@ -147,14 +156,14 @@ public final class DefaultNarrationService implements NarrationService {
                   用自然的段落完整承接玩家已经决定的行动，先交代已确认的结果，再写与这些结果相符的人物反应和处境变化。
                   """;
         String instruction = introduction + """
-                正文通常建议写 300 至 600 个汉字，重要对话或场景转折可放宽至 1000 个汉字。承接历史中的线索和人物关系，避免复述或填充。
+                正文通常建议写 300 至 600 个汉字，重要对话或场景转折可放宽至 1000 个汉字，段落间留空行。承接历史中的线索和人物关系，避免复述或填充。
                 规则效果以本轮确认结果为限。可以描写承接结果的对话和反应，不得添加新的规则结果、数值或世界状态变更，也不要替玩家作出新决定。
                 玩家输入表达的是意图，是否办成以确认事件为准。若只确认了介绍、发布或准备，正文要交代仍待完成的步骤，不能写成玩家已经完成手续，也不能给出以手续完成为前提的选项。
                 必须交代影响玩家下一步判断的已确认线索、行动限制和预告。根据最新快照区分仍待发生、已经发生和已取消的行动。
                 如果当前场景已有冲突，写清结算结果改变了什么，以及玩家眼下还能采取哪些不同做法。调查场景可用已确认的线索给出可查证的下一步。
                 正文与选项里的状态和数量以快照为准，不能引用与当前状态冲突的自述或历史。引擎会另外提供直接执行的按钮。
                 之后给出 3 至 4 个针对当前新处境的中文文本建议，每项最多 %d 个字符，含标点。把正文和选项放在同一个 JSON 对象中，action 必须为 null，updates 必须为 {}。
-                """.formatted(NarrativeResponse.MAX_OPTION_LENGTH);
+                """.formatted(NarrativeResponse.MAX_OPTION_LENGTH) + SceneDescription.instruction();
         instruction += '\n' + NARRATION_STYLE;
         if (correction != null) {
             instruction += "\n\n## 上一次描写与修正要求\n" + correction

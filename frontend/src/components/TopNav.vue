@@ -2,10 +2,13 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { downloadLogs } from '../api/client'
+import { narrationFont, useDisplaySettings } from '../stores/displaySettings'
 
 const route = useRoute()
 const router = useRouter()
+const display = useDisplaySettings()
 const settingsOpen = ref(false)
+const displayOpen = ref(false)
 const exporting = ref(false)
 const exportError = ref('')
 const settingsGroup = ref<HTMLElement | null>(null)
@@ -76,6 +79,7 @@ async function exportLogs() {
   }
 }
 
+watch(settingsOpen, open => { if (!open) displayOpen.value = false })
 watch(() => route.fullPath, () => {
   settingsOpen.value = false
   exportError.value = ''
@@ -105,12 +109,41 @@ onBeforeUnmount(() => {
         </button>
         <div v-show="settingsOpen" id="settings-options" class="nav-settings-options">
           <button type="button" @click="openModelSettings">模型配置</button>
+          <button type="button" :aria-expanded="displayOpen" aria-controls="display-settings"
+            @click="displayOpen = !displayOpen">显示设置</button>
           <button type="button" :disabled="exporting" @click="exportLogs">
             {{ exporting ? '正在导出…' : '导出日志' }}
           </button>
+          <section v-show="displayOpen" id="display-settings" class="display-settings"
+            aria-labelledby="display-settings-title">
+            <h2 id="display-settings-title">显示设置</h2>
+            <div class="font-size-row">
+              <label for="narration-font-size">正文大小</label>
+              <output for="narration-font-size">{{ display.narrationFontSize }} px</output>
+            </div>
+            <input id="narration-font-size" v-model.number="display.narrationFontSize" type="range"
+              :min="narrationFont.min" :max="narrationFont.max" step="1" />
+            <button class="reset-font-size" type="button"
+              @click="display.narrationFontSize = narrationFont.defaultSize">恢复默认</button>
+          </section>
         </div>
       </div>
     </nav>
   </header>
   <p v-if="exportError" class="form-error nav-export-error" role="alert">{{ exportError }}</p>
 </template>
+
+<style scoped>
+.top-nav { position: relative; z-index: 5; }
+.top-nav nav { white-space: nowrap; }
+.display-settings { width: 200px; margin: 4px 5px 0; padding: 10px 4px 4px; border-top: 1px solid var(--line); }
+.display-settings h2 { margin: 0 0 9px; color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600; }
+.font-size-row { display: flex; justify-content: space-between; gap: 10px; }
+.font-size-row output { color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+.display-settings input[type="range"] { display: block; margin: 8px 0; padding: 0; accent-color: var(--accent); }
+.top-nav nav .display-settings .reset-font-size { min-height: 28px; padding: 3px 5px; text-align: right; font-size: 11px; }
+@media (max-width: 460px) {
+  .top-nav { gap: 10px; padding-inline: 8px; }
+  .top-nav nav { gap: 8px; }
+}
+</style>

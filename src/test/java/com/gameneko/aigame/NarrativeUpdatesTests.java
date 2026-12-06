@@ -106,7 +106,7 @@ class NarrativeUpdatesTests {
         assertEquals(opening.instance().worldState(), turn.instance().worldState());
     }
 
-    /** 验证开场和首次写档分别失败后，同一会话可以恢复，且并发确认只提交一次。
+    /** 验证开场瞬时失败会在本次确认内重试，写档恢复时并发确认只提交一次。
      * @throws Exception 并发确认没有在测试时限内完成
      */
     @Test
@@ -128,12 +128,9 @@ class NarrativeUpdatesTests {
         assertNotNull(checked.version());
         assertEquals(0, openingCalls.get());
 
-        assertThrows(NarrativeProviderException.class, () -> flow.confirm(started.id(), checked.version()));
-        assertEquals(0, repository.writes);
-        assertNull(repository.lastAttempt);
-
         repository.failNextSave = true;
         assertThrows(GamePersistenceException.class, () -> flow.confirm(started.id(), checked.version()));
+        assertEquals(2, openingCalls.get());
         assertEquals(0, repository.writes);
         GameInstance<?> prepared = repository.lastAttempt;
         assertEquals(1, prepared.revision());
@@ -208,11 +205,9 @@ class NarrativeUpdatesTests {
         assertNull(repository.lastAttempt);
         assertTrue(Files.notExists(registryFile));
 
-        assertThrows(NarrativeProviderException.class, () -> controller.finalizeSession(started.id(), confirmation));
-        assertEquals(6, proposals.get());
-        assertEquals(0, repository.writes);
-        assertTrue(Files.exists(registryFile));
         InitializationSessionController.FinalizeResponse result = controller.finalizeSession(started.id(), confirmation);
+        assertEquals(result.game().gameId(), controller.finalizeSession(started.id(), confirmation).game().gameId());
+        assertTrue(Files.exists(registryFile));
 
         GameInstance<?> saved = repository.load(result.game().gameId()).orElseThrow();
         assertEquals("ap", saved.rulesetId());

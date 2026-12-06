@@ -19,11 +19,12 @@ public interface NarrationService {
      */
     NarrativeResponse proposeOnce(NarrativeRequest request, List<SupportedAction> engineActions, String correction);
 
-    /** 生成游戏开局的首段叙事。
+    /** 在开局预算内提出一次开场及其动作。
      * @param request 包含已确认快照的开局叙事请求
      * @param engineActions 当前引擎可执行的动作清单，纯叙事世界为空列表
+     * @param correction 上一次失败的纠正指令，可为空
      */
-    NarrativeResponse opening(NarrativeRequest request, List<SupportedAction> engineActions);
+    NarrativeResponse proposeOpeningOnce(NarrativeRequest request, List<SupportedAction> engineActions, String correction);
 
     /** 根据结算后的状态和本轮确认事件生成只读叙事。
      * @param request 包含玩家行动和结算后快照的请求

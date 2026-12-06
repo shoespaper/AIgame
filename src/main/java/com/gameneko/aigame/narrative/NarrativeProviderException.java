@@ -1,5 +1,7 @@
 package com.gameneko.aigame.narrative;
 
+import com.fasterxml.jackson.databind.JsonMappingException;
+
 /** 表示叙事模型调用或解析失败，携带可安全记录的原因码和上游状态。 */
 public final class NarrativeProviderException extends RuntimeException {
     private final boolean retryable;
@@ -60,6 +62,18 @@ public final class NarrativeProviderException extends RuntimeException {
                     "上次回复不符合输出协议。";
             default -> "上次未取得有效的模型回复。";
         };
+    }
+
+    /** 对世界更新的映射失败提供字段级纠正说明，其他失败返回空字符串。 */
+    public String formatFieldHint() {
+        if (getCause() instanceof JsonMappingException mapping && mapping.getPath().size() >= 2
+                && "updates".equals(mapping.getPath().getFirst().getFieldName())) {
+            String field = mapping.getPath().get(1).getFieldName();
+            if (field != null && field.matches("[a-zA-Z][a-zA-Z0-9_]{0,63}")) {
+                return "上次回复的 updates." + field + " 格式有误，请用协议规定的 type 和 value 对象填写。";
+            }
+        }
+        return "";
     }
 
     /** 在瞬时传输错误后短暂退避。校验失败可立即修正。

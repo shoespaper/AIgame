@@ -1,5 +1,6 @@
 package com.gameneko.aigame.narrative;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.gameneko.aigame.engine.ActionIntent;
 import com.gameneko.aigame.engine.InitializationValue;
 
@@ -11,9 +12,11 @@ import java.util.Map;
  * @param action 可空的引擎调用意图
  * @param options 玩家下一步建议，空值转为空列表
  * @param updates 本轮声明的类型化字段值，空值转为空对象
+ * @param scene 可空的场景展示提议
  */
 public record NarrativeResponse(String narration, ActionIntent action, List<String> options,
-                                Map<String, InitializationValue> updates) {
+                                Map<String, InitializationValue> updates,
+                                @JsonInclude(JsonInclude.Include.NON_NULL) SceneDescription scene) {
     /** 单条候选行动的字符上限，包含标点。 */
     public static final int MAX_OPTION_LENGTH = 24;
 
@@ -22,6 +25,17 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
         narration = narration == null ? "" : narration;
         options = options == null ? List.of() : List.copyOf(options);
         updates = updates == null ? Map.of() : Map.copyOf(updates);
+    }
+
+    /** 创建未提供场景展示提议的叙事响应。
+     * @param narration 叙事正文
+     * @param action 可空的引擎调用意图
+     * @param options 玩家下一步建议
+     * @param updates 本轮声明的类型化字段值
+     */
+    public NarrativeResponse(String narration, ActionIntent action, List<String> options,
+                             Map<String, InitializationValue> updates) {
+        this(narration, action, options, updates, null);
     }
 
     /** 创建纯叙事响应。

@@ -1,5 +1,6 @@
 package com.gameneko.aigame.narrative;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.gameneko.aigame.application.NarrativeRuntimeSettingsService;
 import com.gameneko.aigame.application.port.ModelJsonProvider;
 import com.gameneko.aigame.application.port.NarrativeProvider;
@@ -115,7 +116,10 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
                 throw call.failure("无法编码叙事请求", false, exception, "request_encoding_failed");
             }
             String reply = request(system, user, call);
-            return checkTurnProtocol ? parseTurnReply(reply, original, call.status) : toResponse(readStrict(reply));
+            if (checkTurnProtocol) return parseTurnReply(reply, original, call.status);
+            JsonNode object = readObject(reply);
+            SceneDescription scene = SceneDescription.extract(object);
+            return toResponse(readStrict(object), scene);
         }, result -> result.action() == null ? null : result.action().type(), singleAttempt ? 1 : MAX_ATTEMPTS);
     }
 
@@ -126,6 +130,7 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
         JsonNode originalObject;
         try {
             originalObject = readObject(original.reply);
+            SceneDescription.extract(originalObject);
         } catch (IOException | IllegalArgumentException exception) {
             originalObject = null;
         }
@@ -343,9 +348,18 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
     /** 解析模型 JSON：剥离代码围栏并截取首个对象，容忍未知字段但拒绝重复键。 */
     /** @param content 模型返回的文本 */
     WireResponse readStrict(String content) throws IOException {
+        JsonNode object = readObject(content);
+        SceneDescription.extract(object);
+        return readStrict(object);
+    }
+
+    /** 严格读取原有响应字段，场景展示由独立的可选字段解析器校验。
+     * @param object 已检查为对象的模型响应
+     */
+    private WireResponse readStrict(JsonNode object) throws IOException {
         return objectMapper.readerFor(WireResponse.class)
                 .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                .readValue(readObject(content));
+                .readValue(object);
     }
 
     /** 按游玩协议读取并校验模型结果，给可纠错的失败附带回复原文。
@@ -356,6 +370,7 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
     private NarrativeResponse parseTurnReply(String reply, JsonNode original, Integer upstreamStatus) {
         try {
             JsonNode object = readObject(reply);
+            SceneDescription proposedScene = SceneDescription.extract(object);
             if (object.path("repairFailed").isBoolean() && object.path("repairFailed").booleanValue()) {
                 throw new IllegalArgumentException("纠错模型无法从原文确定必填值");
             }
@@ -377,7 +392,8 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
                     || wire.action().arguments().stream().anyMatch(Objects::isNull))) {
                 throw new IllegalArgumentException("action.arguments 必须是参数对象数组，不能包含 null");
             }
-            NarrativeResponse response = toResponse(wire);
+            SceneDescription scene = original == null ? proposedScene : SceneDescription.parse(original.path("scene"));
+            NarrativeResponse response = toResponse(wire, scene);
             response.validateProtocol();
             if (original != null) verifyCorrection(original, object);
             return response;
@@ -494,12 +510,13 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
     /**
      * 将模型输出 DTO 转换为应用内部的叙事与引擎调用协议，并对缺失的集合字段做空值兜底。
      * @param wire 符合响应结构的模型响应 DTO
+     * @param scene 可空的场景展示信息
      */
-    private static NarrativeResponse toResponse(WireResponse wire) {
+    private static NarrativeResponse toResponse(WireResponse wire, SceneDescription scene) {
         if (wire == null) throw new IllegalArgumentException("叙事响应为空");
         ActionIntent action = wire.action() == null ? null : new ActionIntent(wire.action().type(),
                 wire.action().target(), arguments(wire.action()));
-        return new NarrativeResponse(wire.narration(), action, wire.options(), wire.updates());
+        return new NarrativeResponse(wire.narration(), action, wire.options(), wire.updates(), scene);
     }
 
     /** 将意图中的参数数组转换为引擎中立参数，缺失时返回空列表。 */
@@ -586,6 +603,7 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
     /** 外部服务返回的消息内容和拒绝标记。 */
     private record CompletionMessage(String content, String refusal) {}
     /** 结构化输出的根 DTO。 */
+    @JsonIgnoreProperties("scene")
     record WireResponse(String narration, IntentWire action, List<String> options,
                         Map<String, InitializationValue> updates) {}
     /** 引擎中立的行动意图。 */

@@ -123,6 +123,39 @@ public final class DiagnosticLog {
                 .addKeyValue("delayMs", retryDelayMs).log(retryDelayMs == null ? "narrative.completed" : "narrative.retry");
     }
 
+    /** 记录可独立恢复的场景展示写入失败。
+     * @param gameId 终轮描写所属游戏
+     * @param failure 底层持久化错误
+     */
+    public static void sceneDisplayWriteFailed(String gameId, Throwable failure) {
+        STORAGE.atWarn().addKeyValue("gameId", identifier(gameId)).addKeyValue("stack", safeStack(failure))
+                .log("scene.display.write_failed");
+    }
+
+    /** 记录一次生图调用的文本及图片摘要。
+     * @param call 逻辑模型调用
+     * @param model 生图模型标识
+     * @param prompt 实际发送的绘图描述
+     * @param response 可空的上游文本回复
+     * @param status 可空的上游 HTTP 状态码
+     * @param durationMs 调用耗时，单位毫秒
+     * @param reason 可空的稳定失败原因
+     * @param bytes 可空的图片字节数
+     * @param mediaType 可空的图片媒体类型
+     * @param width 可空的图片像素宽度
+     * @param height 可空的图片像素高度
+     */
+    public static void imageModelAttempt(ModelCall call, String model, String prompt, String response, Integer status,
+                                         long durationMs, String reason, Integer bytes, String mediaType, Integer width, Integer height) {
+        LoggingEventBuilder event = reason == null ? MODEL.atInfo() : MODEL.atWarn();
+        modelCallFields(event, call);
+        event.addKeyValue("model", identifier(model)).addKeyValue("attempt", 1).addKeyValue("upstreamStatus", status)
+                .addKeyValue("durationMs", durationMs).addKeyValue("reason", identifier(reason))
+                .addKeyValue("userMessage", prompt).addKeyValue("modelResponse", response)
+                .addKeyValue("bytes", bytes).addKeyValue("mediaType", mediaType)
+                .addKeyValue("width", width).addKeyValue("height", height).log("image.generation.completed");
+    }
+
     /** 分配当前 HTTP 请求内的逻辑模型调用序号。
      * @param operation 固定的业务阶段标识
      * @param format 实际请求的响应格式

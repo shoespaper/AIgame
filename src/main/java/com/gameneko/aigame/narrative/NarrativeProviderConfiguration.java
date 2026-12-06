@@ -80,7 +80,7 @@ public class NarrativeProviderConfiguration {
 
     /** 期望模型输出的叙事 JSON 结构描述，供 json_object 模式下模型对齐字段。 */
     private static final String NARRATIVE_SCHEMA = """
-            Respond with a single JSON object containing exactly these four fields (all required; use [] for empty options and {} for empty updates):
+            Respond with a single JSON object containing these four required fields (use [] for empty options and {} for empty updates):
             1. "narration": a string of narrative text.
             2. "action": %s
             3. "options": an array of short strings, each a suggested next action for the player (each at most %d characters, including punctuation).

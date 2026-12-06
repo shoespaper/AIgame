@@ -14,7 +14,9 @@ import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.narrative.NarrativePrompt;
 import com.gameneko.aigame.narrative.NarrativeProviderException;
 import com.gameneko.aigame.narrative.NarrativeResponse;
+import com.gameneko.aigame.narrative.SceneDescription;
 import com.gameneko.aigame.narrative.NarrativeSnapshot;
+import com.gameneko.aigame.narrative.OpenAiCompatibleNarrativeProvider;
 import com.gameneko.aigame.persistence.ConfirmedTemplateRegistry;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApState;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,10 +30,12 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.client.RestClient;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -48,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.AdditionalAnswers.returnsElementsOf;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
@@ -60,11 +65,14 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 /** 验证应用装配和游戏 API 的初始化、持久化与回合入口。 */
 @SpringBootTest(properties = {
         "aigame.persistence.root=${java.io.tmpdir}/aigame-tests",
-        "aigame.templates.registry=${java.io.tmpdir}/aigame-templates-${random.uuid}/registry.json"
+        "aigame.templates.registry=${java.io.tmpdir}/aigame-templates-${random.uuid}/registry.json",
+        "aigame.image.assets-directory=${java.io.tmpdir}/aigame-scenes-${random.uuid}"
 })
 @AutoConfigureMockMvc
 class AIgameApplicationTests {
@@ -727,6 +735,85 @@ class AIgameApplicationTests {
         assertEquals("period_ration", prompt.getValue().snapshot().confirmedEvents().getFirst().type());
     }
 
+    /** 验证真实协议解析失败后纠正开场，且错误放置的场景不会参与世界更新。 */
+    @Test
+    void openingRetriesInvalidModelJsonBeforeSaving() throws Exception {
+        String modelUrl = "https://model.test";
+        RestClient.Builder builder = RestClient.builder().baseUrl(modelUrl);
+        MockRestServiceServer upstream = MockRestServiceServer.bindTo(builder).build();
+        upstream.expect(requestTo(modelUrl + "/chat/completions")).andRespond(withSuccess(openingModelReply("""
+                {"narration":"你来到镇口。","action":null,"options":["进镇看看"],
+                 "updates":{"location":"长灯镇","region":"北境","scene":{"type":"town","description":"雨中的石街"}}}
+                """), APPLICATION_JSON));
+        upstream.expect(requestTo(modelUrl + "/chat/completions")).andRespond(withSuccess(openingModelReply("""
+                {"narration":"你来到镇口。","action":null,"options":["进镇看看"],
+                 "updates":{"location":{"type":"text","value":"长灯镇"},"region":{"type":"text","value":"北境"},
+                            "scene":{"type":"town","description":"雨中的石街"}}}
+                """), APPLICATION_JSON));
+        OpenAiCompatibleNarrativeProvider wireProvider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-opening");
+        when(narrativeProvider.respond(any())).thenAnswer(call -> wireProvider.respond(call.getArgument(0)));
+        GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", null));
+        GameInitializationFlow.CheckedForm form = initialization.validate(session.id(),
+                Map.of("characterName", "岚", "age", 20, "gender", "未指定"), Map.of());
+
+        MvcResult opened = mockMvc.perform(post("/api/initialization/sessions/{id}/finalize/stream", session.id())
+                        .accept("text/event-stream").contentType(APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("version", form.version()))))
+                .andExpect(request().asyncStarted()).andReturn();
+        List<JsonNode> events = readSse(mockMvc, opened);
+        assertTrue(events.stream().anyMatch(event -> event.at("/progress/failed").asBoolean()
+                && event.at("/progress/attempt").asInt() == 1));
+        JsonNode complete = events.getLast();
+        assertEquals("complete", complete.path("type").asText());
+        assertEquals("长灯镇", complete.at("/result/game/world/location").asText());
+        assertEquals("北境", complete.at("/result/game/world/currentRegion").asText());
+        String gameId = complete.at("/result/game/gameId").asText();
+        mockMvc.perform(get("/api/games/{gameId}/scene-background", gameId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sceneType").value("town"));
+        ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
+        verify(narrativeProvider, times(2)).respond(prompts.capture());
+        assertEquals(prompts.getAllValues().getFirst().snapshot(), prompts.getValue().snapshot());
+        assertTrue(prompts.getValue().systemInstruction().contains("updates.location"));
+        assertTrue(prompts.getValue().systemInstruction().contains("JSON 对象顶层"));
+        verify(gameRepository).save(any());
+        upstream.verify();
+    }
+
+    /** 验证耗尽提案预算时无存档，同一会话可继续确认。 */
+    @Test
+    void exhaustedOpeningRetriesKeepThePreparedGame() throws Exception {
+        when(narrativeProvider.respond(any())).thenThrow(NarrativeProviderException.invalidOutput("开场格式错误", null));
+        GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", null));
+        GameInitializationFlow.CheckedForm form = initialization.validate(session.id(),
+                Map.of("characterName", "岚", "age", 20, "gender", "未指定"), Map.of());
+        MvcResult opened = mockMvc.perform(post("/api/initialization/sessions/{id}/finalize/stream", session.id())
+                        .accept("text/event-stream").contentType(APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("version", form.version()))))
+                .andExpect(request().asyncStarted()).andReturn();
+        List<JsonNode> events = readSse(mockMvc, opened);
+        assertEquals("failed", events.getLast().path("type").asText());
+        assertEquals("OPENING_ATTEMPTS_EXHAUSTED", events.getLast().path("code").asText());
+        assertEquals((long) NarrativeApplicationService.MAX_MODEL_ATTEMPTS,
+                events.stream().filter(event -> event.at("/progress/failed").asBoolean()).count());
+        verify(gameRepository, never()).save(any());
+
+        doReturn(new NarrativeResponse("城门打开了。", null, List.of("走进城门"))).when(narrativeProvider).respond(any());
+        NarrativeApplicationService.NarratedTurn openedGame = initialization.confirm(session.id(), form.version());
+        assertEquals("城门打开了。", openedGame.narration());
+        ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
+        verify(narrativeProvider, times(NarrativeApplicationService.MAX_MODEL_ATTEMPTS + 1)).respond(prompts.capture());
+        assertEquals(prompts.getAllValues().getFirst().snapshot(), prompts.getValue().snapshot());
+        verify(gameRepository).save(any());
+    }
+
+    /** 构造模型接口返回的开场回复。
+     * @param content 模型生成的原始回复文本
+     */
+    private String openingModelReply(String content) throws Exception {
+        return mapper.writeValueAsString(Map.of("choices", List.of(Map.of(
+                "finish_reason", "stop", "message", Map.of("content", content)))));
+    }
+
     /** 验证开场描写失败后只重试描写，重复确认只读取同一次结算的结果。
      * @param exhaustDescription 是否让每次描写都违反协议并耗尽预算
      */
@@ -746,7 +833,8 @@ class AIgameApplicationTests {
                 new ActionIntent("npc_registered", "mara", List.of()), List.of("查看登记簿"));
         NarrativeResponse story = new NarrativeResponse("玛拉推过登记簿，问你要不要看看北墙的告示。",
                 null, List.of("查看告示"));
-        when(narrativeProvider.respond(any())).thenReturn(proposal, invalid, exhaustDescription ? invalid : story);
+        when(narrativeProvider.respond(any())).thenThrow(NarrativeProviderException.invalidOutput("首次开场提案格式有误", null))
+                .thenReturn(proposal, invalid, exhaustDescription ? invalid : story);
 
         MvcResult started = mockMvc.perform(post("/api/initialization/sessions/{id}/finalize/stream", session.id())
                         .accept("text/event-stream").contentType(APPLICATION_JSON)
@@ -775,14 +863,16 @@ class AIgameApplicationTests {
         verify(gameRepository).save(any());
 
         ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
-        int attempts = exhaustDescription ? NarrativeApplicationService.MAX_MODEL_ATTEMPTS : 3;
+        int attempts = exhaustDescription ? NarrativeApplicationService.MAX_MODEL_ATTEMPTS : 4;
         verify(narrativeProvider, times(attempts)).respond(prompts.capture());
         List<NarrativePrompt> calls = prompts.getAllValues();
-        NarrativePrompt firstDescription = calls.get(1);
+        NarrativePrompt firstDescription = calls.get(2);
         assertFalse(calls.getFirst().confirmedOnly());
-        assertTrue(calls.subList(1, calls.size()).stream().allMatch(prompt ->
+        assertFalse(calls.get(1).confirmedOnly());
+        assertEquals(calls.getFirst().snapshot(), calls.get(1).snapshot());
+        assertTrue(calls.subList(2, calls.size()).stream().allMatch(prompt ->
                 prompt.confirmedOnly() && prompt.singleAttempt() && prompt.snapshot().equals(firstDescription.snapshot())));
-        assertTrue(calls.get(2).systemInstruction().contains("返回 `action: null` 和 `updates: {}`"));
+        assertTrue(calls.get(3).systemInstruction().contains("返回 `action: null` 和 `updates: {}`"));
     }
 
     /** 验证中毒抽取和跳伤随动作保存，重连不会重新结算或抽取。 */
@@ -1082,7 +1172,8 @@ class AIgameApplicationTests {
         UUID turnId = UUID.randomUUID();
         when(narrativeProvider.respond(any()))
                 .thenReturn(new NarrativeResponse("你一直走到下午。", new ActionIntent("advance_time", "", List.of()),
-                        List.of("继续赶路")))
+                        List.of("继续赶路"), Map.of(),
+                        new SceneDescription("unconfirmed_dungeon", "尚未确认的地宫", "石砌地宫", false)))
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
         List<JsonNode> first = stream(mockMvc, gameId, turnId, "继续走到下午");
         assertEquals(List.of("started", "committed"), eventTypes(first.subList(0, 2)));
@@ -1099,6 +1190,8 @@ class AIgameApplicationTests {
                 .andExpect(jsonPath("$.revision").value(1))
                 .andExpect(jsonPath("$.world.period").value("afternoon"))
                 .andExpect(jsonPath("$.rulesetState.resources.rations").value(1));
+        mockMvc.perform(get("/api/games/{gameId}/scene-background", gameId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.typeLabels.unconfirmed_dungeon").doesNotExist());
         verify(narrativeProvider, times(10)).respond(any());
     }
 

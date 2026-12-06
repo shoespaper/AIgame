@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import TopNav from './components/TopNav.vue'
 import { health, lastFailedRequestId } from './api/client'
 
 const route = useRoute()
+const gameSession = computed(() => route.name === 'saved-game' && route.query.phase !== 'saves')
 const serverState = ref<'checking' | 'online' | 'offline'>('checking')
 const copyStatus = ref('')
 const requestIdField = ref<HTMLInputElement | null>(null)
@@ -36,8 +37,8 @@ onMounted(() => { void checkHealth() })
 </script>
 
 <template>
-  <div class="app-shell">
-    <main class="page-shell">
+  <div class="app-shell" :class="{ 'game-shell': gameSession }">
+    <main class="page-shell" :class="{ 'game-session': gameSession }">
       <TopNav />
       <div v-if="lastFailedRequestId" class="request-diagnostic">
         <label for="failed-request-id">请求 ID</label>
@@ -53,3 +54,27 @@ onMounted(() => { void checkHealth() })
     </div>
   </div>
 </template>
+
+<style scoped>
+.game-shell {
+  --game-gutter: clamp(12px, 1vw, 16px);
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.game-session {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: calc(100% - 2 * var(--game-gutter));
+}
+.game-session :deep(.top-nav) { margin-bottom: 0; }
+.game-shell > .connection-pill {
+  position: static;
+  align-self: flex-end;
+  margin: 5px var(--game-gutter);
+}
+@media (max-width: 560px) {
+  .game-shell { --game-gutter: 8px; }
+}
+</style>

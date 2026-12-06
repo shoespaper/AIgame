@@ -10,13 +10,29 @@ import { commonSceneTypes, sceneTypeLabel } from './sceneTypes'
 
 const props = defineProps<{ gameId: string; location: string; revision: number; turnCount: number }>()
 const emit = defineEmits<{ background: [url: string] }>()
+const styles = [
+  { name: '奇幻插画', prompt: '奇幻插画，细腻手绘' },
+  { name: '电影写实', prompt: '电影级写实，自然材质' },
+  { name: '像素风', prompt: '复古 RPG 像素艺术，清晰的像素网格' },
+  { name: '水彩', prompt: '透明水彩，柔和淡彩' },
+]
+const lights = [
+  { name: '随当前场景', prompt: '' },
+  { name: '清晨柔光', prompt: '清晨的柔光' },
+  { name: '暖色黄昏', prompt: '暖色的黄昏光照' },
+  { name: '幽暗夜色', prompt: '幽暗夜色与局部灯光' },
+]
+const maxPromptLength = 2000
 const scene = ref<SceneBackground | null>(null)
 const type = ref('')
+const generationType = ref('')
 const name = ref('')
-const prompt = ref('')
+const style = ref(styles[0].prompt)
+const light = ref('')
+const extra = ref('')
 const assetId = ref('')
 const job = ref<ImageJob | null>(null)
-const form = ref<'generate' | 'bind' | null>(null)
+const form = ref<'generate' | 'bind' | 'assets' | null>(null)
 const editing = ref<SceneAsset | null>(null)
 const makeDefault = ref(false)
 const error = ref('')
@@ -25,15 +41,28 @@ const busy = ref(false)
 const ready = computed(() => job.value?.state === 'READY')
 const sameScene = computed(() => Boolean(job.value && job.value.sceneContextId === scene.value?.sceneContextId))
 const pending = computed(() => job.value?.state === 'GENERATING')
-const canGenerate = computed(() => Boolean(scene.value?.imageModelConfigured && !scene.value.background))
+const prompt = computed(() => [
+  scene.value?.prompt,
+  generationType.value && `场景分类：${sceneTypeLabel(generationType.value, scene.value?.typeLabels)}。`,
+  `绘图风格：${style.value}。`,
+  light.value && `画面光照以${light.value}为准。`,
+  extra.value.trim() && `补充描述：${extra.value.trim()}`,
+].filter(Boolean).join('\n'))
+const hasMatchingAsset = computed(() => (scene.value?.assets ?? []).some(asset => asset.sceneType === generationType.value))
+const canSubmit = computed(() => Boolean(scene.value && !scene.value.background && generationType.value
+  && (scene.value.imageModelConfigured || generationType.value !== scene.value.sceneType)
+  && (!scene.value.imageModelConfigured || hasMatchingAsset.value || prompt.value.length <= maxPromptLength)))
 const sceneTypes = computed(() => [...new Set([
   ...commonSceneTypes,
   ...Object.keys(scene.value?.typeLabels ?? {}),
   scene.value?.sceneType,
   job.value?.sceneType,
+  generationType.value,
+  type.value,
   ...(scene.value?.assets.map(asset => asset.sceneType) ?? []),
 ].filter((id): id is string => Boolean(id)))])
 let polling: number | undefined
+let jobLookup = 0
 let lookup = 0
 let alive = true
 let submitted: SceneGeneration | null = null
@@ -45,9 +74,11 @@ const jobKey = `aigame.imageJob.${props.gameId}`
 function showScene(state: SceneBackground) {
   const changed = scene.value?.sceneContextId !== state.sceneContextId
   scene.value = state
-  if (changed && form.value === 'generate' && !pending.value && !busy.value) closeForm()
-  if (changed && !form.value) prompt.value = state.prompt
-  if (!form.value) type.value = state.sceneType ?? ''
+  if (!busy.value && ((changed && form.value === 'assets')
+      || ((changed || state.background) && form.value === 'generate' && !pending.value))) {
+    if (job.value?.state === 'READY') showJob(job.value)
+    else closeForm()
+  }
   if (!state.assets.some(asset => asset.id === assetId.value)) assetId.value = ''
   emit('background', state.background ? sceneAssetUrl(props.gameId, state.background.id) : '')
 }
@@ -83,16 +114,17 @@ function remember(id: string | null) {
  */
 function showJob(result: ImageJob) {
   if (!alive) return
+  if (polling !== undefined) window.clearTimeout(polling)
+  polling = undefined
   if (result.state === 'SAVED') {
-    remember(null)
-    form.value = null
-    job.value = null
-    submitted = null
+    closeForm()
+    void refresh()
     return
   }
   job.value = result
   if (result.state === 'GENERATING') {
-    if (polling !== undefined) window.clearTimeout(polling)
+    generationType.value = result.sceneType ?? scene.value?.sceneType ?? ''
+    form.value = 'generate'
     polling = window.setTimeout(() => void readJob(result.id), 1500)
   }
   if (result.state === 'READY') {
@@ -102,8 +134,11 @@ function showJob(result: ImageJob) {
     if (!name.value) name.value = result.location || '场景背景'
   }
   if (result.state === 'FAILED') {
+    if (result.sceneContextId === scene.value?.sceneContextId && !scene.value?.background) {
+      generationType.value = result.sceneType ?? scene.value?.sceneType ?? ''
+      form.value = 'generate'
+    } else closeForm()
     error.value = result.error ?? '生图失败，可以重新生成。'
-    form.value = 'generate'
   }
 }
 
@@ -111,13 +146,14 @@ function showJob(result: ImageJob) {
  * @param id 待查询任务标识
  */
 async function readJob(id: string) {
+  const version = ++jobLookup
   try {
     const response = await getSceneImageJob(props.gameId, id)
-    if (!alive) return
-    prompt.value = response.prompt
+    if (!alive || version !== jobLookup) return
+    error.value = ''
     showJob(response)
   } catch (cause) {
-    if (!alive) return
+    if (!alive || version !== jobLookup) return
     if (cause instanceof ApiError && cause.status === 404) {
       remember(null)
       if (!submitted) return
@@ -126,44 +162,66 @@ async function readJob(id: string) {
   }
 }
 
-/** 打开绘图描述表单，供玩家确认后提交。 */
+/** 打开当前场景的生图配置，默认沿用已有类型。 */
 function openGeneration() {
-  if (!canGenerate.value) return
+  if (!scene.value || scene.value.background || busy.value) return
+  generationType.value = scene.value.sceneType ?? ''
   form.value = 'generate'
   error.value = ''
   message.value = ''
-  if (!submitted || submitted.sceneContextId !== scene.value?.sceneContextId) prompt.value = scene.value?.prompt ?? ''
 }
 
-/** 提交一次生图请求，连接失败时可用原请求 ID 重试。 */
+/** 确认场景类型，先复用已有素材，无匹配时再启动生图。 */
 async function generate() {
-  const context = scene.value?.sceneContextId
-  if (!context || !canGenerate.value || !prompt.value.trim() || busy.value || pending.value) return
+  const current = scene.value
+  if (!current || !canSubmit.value || busy.value || pending.value) return
+  const context = current.sceneContextId
+  const selectedType = generationType.value
+  const input = prompt.value
   busy.value = true
   error.value = ''
   message.value = ''
-  const input = prompt.value.trim()
-  if (!submitted || submitted.sceneContextId !== context || submitted.prompt !== input || job.value?.state === 'FAILED') {
-    submitted = { requestId: createRequestId(), sceneContextId: context, prompt: input }
-  }
+  const previousJobFinished = job.value?.id === submitted?.requestId && (ready.value || job.value?.state === 'FAILED')
+  const reusingRequest = submitted?.sceneContextId === context && submitted.prompt === input
+    && !previousJobFinished && selectedType === current.sceneType
   try {
+    const updated = selectedType === current.sceneType ? current : await updateSelection(context, { sceneType: selectedType })
+    if (!updated) return
+    if (updated.sceneContextId !== context || updated.background || !updated.imageModelConfigured) {
+      closeForm()
+      return
+    }
+    if (!reusingRequest || !submitted) submitted = { requestId: createRequestId(), sceneContextId: context, prompt: input }
     remember(submitted.requestId)
     showJob(await startSceneImage(props.gameId, submitted))
-  } catch (cause) { report(cause) }
-  finally { busy.value = false }
+  } catch (cause) {
+    if (alive) report(cause)
+  } finally {
+    busy.value = false
+    if (form.value === 'generate' && !pending.value && !ready.value && scene.value?.sceneContextId !== context) closeForm()
+  }
 }
 
-/** 保存人工场景类型或应用素材。
+/** 保存人工场景类型或应用素材，并采用仍对应当前请求的结果。
+ * @param context 用户操作时看到的场景标识
  * @param selection 需要更新的类型或图片标识
  */
-async function select(selection: Omit<SceneSelection, 'sceneContextId'>) {
-  if (!scene.value || busy.value) return
+async function updateSelection(context: string, selection: Omit<SceneSelection, 'sceneContextId'>) {
+  const version = ++lookup
+  const result = await selectSceneBackground(props.gameId, { ...selection, sceneContextId: context })
+  if (!alive || version !== lookup) return null
+  showScene(result)
+  return result
+}
+
+/** 将玩家明确选择的已有素材应用到当前场景。 */
+async function applyAsset() {
+  const current = scene.value
+  if (!current || !assetId.value || busy.value) return
   busy.value = true
   error.value = ''
   try {
-    const version = ++lookup
-    const result = await selectSceneBackground(props.gameId, { ...selection, sceneContextId: scene.value.sceneContextId })
-    if (alive && version === lookup) showScene(result)
+    if (await updateSelection(current.sceneContextId, { assetId: assetId.value })) closeForm()
   } catch (cause) { report(cause) }
   finally { busy.value = false }
 }
@@ -200,17 +258,35 @@ async function bind() {
 
 /** 关闭预览或表单，结束对当前任务的追踪。 */
 function closeForm() {
-  if (form.value && !editing.value) {
+  if (!editing.value) {
+    jobLookup++
+    if (polling !== undefined) window.clearTimeout(polling)
+    polling = undefined
     remember(null)
     submitted = null
     job.value = null
   }
   form.value = null
   editing.value = null
-  type.value = scene.value?.sceneType ?? ''
+  type.value = ''
   makeDefault.value = false
   name.value = ''
+  assetId.value = ''
   error.value = ''
+}
+
+/** 返回生成配置，保留当前预览供玩家继续确认。 */
+function adjustGeneration() {
+  if (!sameScene.value || busy.value) return
+  generationType.value = job.value?.sceneType ?? scene.value?.sceneType ?? ''
+  form.value = 'generate'
+  error.value = ''
+}
+
+/** 从素材库返回上一入口。 */
+function cancelAssetSelection() {
+  if (scene.value?.background) closeForm()
+  else form.value = 'generate'
 }
 
 watch(() => props.location, () => emit('background', ''))
@@ -233,42 +309,77 @@ onBeforeUnmount(() => {
     <h2 id="scene-settings-heading">场景背景</h2>
     <p v-if="!scene && !error" role="status">正在读取背景…</p>
     <template v-if="scene">
-      <form v-if="!form" class="scene-section" @submit.prevent="select({ sceneType: type })">
-        <label for="scene-type">当前场景类型</label>
-        <SceneTypeSelect id="scene-type" v-model="type" :types="sceneTypes" :labels="scene.typeLabels" :key="scene.sceneContextId" />
-        <button type="submit" class="secondary-button scene-type-apply" :disabled="busy || !type || type === scene.sceneType">应用</button>
-      </form>
-
-      <div v-if="!form" class="scene-section">
-        <h3>当前背景</h3>
-        <template v-if="scene.background">
+      <details v-if="!form && scene.background" :key="scene.background.id" class="background-thumbnail">
+        <summary aria-label="管理当前背景" title="管理当前背景">
           <img class="scene-preview" :src="sceneAssetUrl(gameId, scene.background.id)" :alt="scene.background.name" />
-          <span>{{ scene.background.name }} · {{ sceneTypeLabel(scene.background.sceneType, scene.typeLabels) }}</span>
-          <button class="secondary-button" type="button" :disabled="busy" @click="editBinding">编辑绑定</button>
-        </template>
-        <p v-else>当前场景暂无背景。</p>
-        <label v-if="scene.assets.length" for="scene-assets">选择已有素材</label>
-        <div v-if="scene.assets.length" class="scene-row">
-          <select id="scene-assets" v-model="assetId">
-            <option value="">选择背景</option>
-            <option v-for="asset in scene.assets" :key="asset.id" :value="asset.id">{{ asset.name }} · {{ sceneTypeLabel(asset.sceneType, scene.typeLabels) }}</option>
-          </select>
-          <button type="button" class="secondary-button" :disabled="busy || !assetId" @click="select({ assetId })">应用</button>
+        </summary>
+        <div class="scene-actions">
+          <button class="quiet-button compact-button" type="button" :disabled="busy" @click="editBinding">编辑绑定</button>
+          <button v-if="scene.assets.length > 1" class="quiet-button compact-button" type="button"
+            :disabled="busy" @click="form = 'assets'">更换素材</button>
         </div>
-        <button v-if="canGenerate && !job" class="primary-button" type="button" @click="openGeneration">生成当前场景背景</button>
-        <RouterLink v-if="!scene.background && !scene.imageModelConfigured" :to="{ name: 'settings', hash: '#image-model' }">配置生图模型</RouterLink>
+      </details>
+      <div v-else-if="!form" class="background-empty">
+        <p>当前场景暂无背景。</p>
+        <button class="primary-button compact-button" type="button" :disabled="busy" @click="openGeneration">生成当前场景背景</button>
       </div>
 
       <form v-if="form === 'generate'" class="scene-section" @submit.prevent="generate">
-        <label for="scene-prompt">绘图描述</label>
-        <textarea id="scene-prompt" v-model="prompt" rows="5" maxlength="2000" :disabled="busy || pending" required></textarea>
-        <div class="scene-row">
-          <button class="primary-button" type="submit" :disabled="busy || pending || !canGenerate || !prompt.trim()">{{ pending ? '正在生成…' : '确认生成' }}</button>
-          <button class="quiet-button" type="button" :disabled="busy || pending" @click="closeForm">关闭</button>
+        <fieldset class="generation-fields" :disabled="busy || pending">
+          <label for="scene-type">当前场景类型</label>
+          <SceneTypeSelect id="scene-type" v-model="generationType" :types="sceneTypes"
+            :labels="scene.typeLabels" :key="scene.sceneContextId" />
+          <fieldset class="style-field">
+            <legend>绘图风格</legend>
+            <div class="style-options">
+              <label v-for="preset in styles" :key="preset.name">
+                <input v-model="style" type="radio" name="background-style" :value="preset.prompt" />
+                <span>{{ preset.name }}</span>
+              </label>
+            </div>
+          </fieldset>
+          <label for="image-light">光照与氛围</label>
+          <select id="image-light" v-model="light">
+            <option v-for="preset in lights" :key="preset.name" :value="preset.prompt">{{ preset.name }}</option>
+          </select>
+          <details class="prompt-editor">
+            <summary>查看提示词</summary>
+            <p class="prompt-text">{{ prompt }}</p>
+            <label for="extra-prompt">补充描述（可选）</label>
+            <textarea id="extra-prompt" v-model="extra" rows="2" :maxlength="maxPromptLength"
+              placeholder="例如：门边挂一盏油灯" />
+          </details>
+          <p v-if="prompt.length > maxPromptLength" class="form-error" role="alert">提示词超过 {{ maxPromptLength }} 字，请缩短补充描述。</p>
+        </fieldset>
+        <RouterLink v-if="!scene.imageModelConfigured" :to="{ name: 'settings', hash: '#image-model' }">配置生图模型</RouterLink>
+        <button v-if="scene.assets.length && !ready && !pending" class="quiet-button compact-button assets-button" type="button"
+          :disabled="busy" @click="form = 'assets'">使用已有素材</button>
+        <div class="scene-actions">
+          <button v-if="ready && sameScene" class="quiet-button compact-button" type="button"
+            :disabled="busy" @click="form = 'bind'">返回预览</button>
+          <button v-else class="quiet-button compact-button" type="button"
+            :disabled="busy || pending" @click="closeForm">取消</button>
+          <button class="primary-button compact-button" type="submit" :disabled="busy || pending || !canSubmit">
+            {{ pending ? '正在生成…' : hasMatchingAsset ? '使用匹配背景' : !scene.imageModelConfigured ? '应用类型' : ready ? '重新生成' : '生成预览' }}
+          </button>
         </div>
       </form>
 
-      <form v-if="form === 'bind'" class="scene-section" @submit.prevent="bind">
+      <form v-else-if="form === 'assets'" class="scene-section" @submit.prevent="applyAsset">
+        <label for="scene-assets">选择已有素材</label>
+        <select id="scene-assets" v-model="assetId" :disabled="busy">
+          <option value="">选择背景</option>
+          <option v-for="asset in scene.assets" :key="asset.id" :value="asset.id">
+            {{ asset.name }} · {{ sceneTypeLabel(asset.sceneType, scene.typeLabels) }}
+          </option>
+        </select>
+        <div class="scene-actions">
+          <button class="quiet-button compact-button" type="button" :disabled="busy" @click="cancelAssetSelection">返回</button>
+          <button class="primary-button compact-button" type="submit" :disabled="busy || !assetId">应用</button>
+        </div>
+      </form>
+
+      <form v-else-if="form === 'bind'" class="scene-section" @submit.prevent="bind">
         <h3>{{ editing ? '编辑背景绑定' : '保存生成预览' }}</h3>
         <img v-if="job && ready && !editing" class="scene-preview" :src="scenePreviewUrl(gameId, job.id)" alt="生成的场景背景预览" />
         <p v-if="!editing && !sameScene">场景已切换。这张图会保存到素材库。</p>
@@ -278,34 +389,57 @@ onBeforeUnmount(() => {
         <SceneTypeSelect id="asset-type" v-model="type" :types="sceneTypes" :labels="scene.typeLabels" />
         <p v-if="type">类型 ID：{{ type }}</p>
         <label class="scene-check"><input v-model="makeDefault" type="checkbox" /> 设为该类型的默认背景</label>
-        <div class="scene-row">
-          <button class="primary-button" type="submit" :disabled="busy || !name || !type">{{ !editing && sameScene ? '保存并应用' : '保存' }}</button>
-          <button class="quiet-button" type="button" :disabled="busy" @click="closeForm">关闭</button>
+        <div class="scene-actions">
+          <button v-if="!editing && sameScene && !scene.background" class="quiet-button compact-button" type="button"
+            :disabled="busy" @click="adjustGeneration">返回调整</button>
+          <button v-else class="quiet-button compact-button" type="button" :disabled="busy" @click="closeForm">关闭</button>
+          <button class="primary-button compact-button" type="submit" :disabled="busy || !name || !type">{{ !editing && sameScene ? '保存并应用' : '保存' }}</button>
         </div>
       </form>
       <p v-if="pending" role="status">正在生成背景，你可以继续游玩。</p>
-      <button v-if="job && pending && error" type="button" class="secondary-button" @click="readJob(job.id)">查询任务</button>
+      <button v-if="job && pending && error" type="button" class="secondary-button compact-button" @click="readJob(job.id)">查询任务</button>
     </template>
-    <p v-if="message" class="success-message" role="status">{{ message }}</p>
+    <p v-if="message" class="success-message" :class="{ 'background-only-feedback': scene?.background && !form }"
+      role="status">{{ message }}</p>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
   </aside>
 </template>
 
 <style scoped>
-.scene-settings { display: grid; align-content: start; gap: 14px; padding: 18px; border: 1px solid #363b4c; border-radius: 13px; background: #171b27; }
-.scene-row { display: flex; align-items: center; gap: 8px; }
+.scene-settings { display: grid; align-content: start; gap: 13px; padding: 14px; border: 1px solid #363b4c; border-radius: 13px; background: #171b27; }
+.background-empty, .scene-actions { display: flex; align-items: center; gap: 6px; }
+.background-empty { justify-content: space-between; }
+.background-empty p { min-width: 0; font-size: 12px; }
+.scene-actions { justify-content: flex-end; flex-wrap: wrap; }
+.compact-button { flex: 0 0 auto; min-height: 28px; padding: 0 7px; font-size: 11px; white-space: nowrap; }
 h2, h3, p { margin: 0; }
-h2 { font-size: 18px; }
+h2 { font-size: 15px; }
 h3 { font-size: 15px; }
-p, label, .scene-section span { font-size: 13px; }
+p, label, legend, summary { font-size: 12px; }
 p { color: var(--muted); line-height: 1.55; }
-.scene-section { display: grid; gap: 10px; border-top: 1px solid #363b4c; padding-top: 15px; }
-.scene-row input, .scene-row select { flex: 1; min-width: 0; }
-.scene-row .secondary-button { flex: 0 0 auto; }
-.scene-type-apply { justify-self: end; }
-.scene-section textarea { resize: vertical; }
-.scene-section input:not([type=checkbox]), .scene-section select, .scene-section textarea { width: 100%; }
+.scene-section, .generation-fields { display: grid; gap: 9px; min-width: 0; }
+.generation-fields, .style-field { margin: 0; padding: 0; min-width: 0; border: 0; }
+.generation-fields:disabled .style-options { opacity: .6; }
+.style-field legend { margin: 0 0 6px; padding: 0; }
+.style-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.style-options label { position: relative; }
+.style-options input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; }
+.style-options span {
+  display: block; padding: 5px; background: var(--surface-soft); border: 1px solid var(--line);
+  border-radius: 5px; text-align: center; cursor: pointer;
+}
+.style-options input:checked + span { border-color: var(--accent); color: var(--accent-strong); }
+.style-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.prompt-editor { border-top: 1px solid var(--line); padding-top: 8px; }
+.prompt-editor summary, .background-thumbnail summary { cursor: pointer; }
+.prompt-editor .prompt-text { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompt-editor textarea { resize: vertical; margin-top: 4px; font-size: 12px; }
+.assets-button { justify-self: start; }
 .scene-check { display: flex; align-items: center; gap: 8px; }
 .scene-check input { width: auto; }
+.background-thumbnail summary { display: block; list-style: none; }
+.background-thumbnail summary::-webkit-details-marker { display: none; }
+.background-thumbnail .scene-actions { margin-top: 6px; }
+.background-only-feedback { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .scene-preview { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 7px; background: #1e2534; }
 </style>

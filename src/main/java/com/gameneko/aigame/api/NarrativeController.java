@@ -39,7 +39,7 @@ public final class NarrativeController {
             return NarrationHttpResponse.from(narrativeService.choose(gameId, request.expectedRevision(),
                     request.choiceId(), request.locale(), history));
         }
-        return NarrationHttpResponse.from(narrativeService.narrate(gameId, request.expectedRevision(),
+        return NarrationHttpResponse.from(narrativeService.narrateAndRecord(gameId, request.expectedRevision(),
                 request.playerInput(), request.locale(), history));
     }
 }

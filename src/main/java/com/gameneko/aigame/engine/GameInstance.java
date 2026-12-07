@@ -88,6 +88,14 @@ public record GameInstance<S extends GameState>(
                 Lifecycle.ACTIVE, world.revision(), world, character, state);
     }
 
+    /** 为叙事归档或回溯分配新的修订号，保留实例中的全部游戏事实。
+     * @param nextRevision 下一权威修订号
+     */
+    public GameInstance<S> withRevision(long nextRevision) {
+        return new GameInstance<>(gameId, worldId, contentVersion, rulesetId, rulesetVersion,
+                lifecycle, nextRevision, worldState.withRevision(nextRevision), character, rulesetState);
+    }
+
     /** 校验必须存在的标识文本。
      * @param value 标识值
      * @param field 字段名称

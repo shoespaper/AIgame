@@ -6,6 +6,7 @@ import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /** 按固定事件结构记录诊断信息，集中限制可写入日志的字段。 */
@@ -76,6 +77,16 @@ public final class DiagnosticLog {
     public static void saveCommitted(String gameId, String worldId, String engineId, long revision) {
         STORAGE.atInfo().addKeyValue("gameId", identifier(gameId)).addKeyValue("worldId", identifier(worldId))
                 .addKeyValue("engineId", identifier(engineId)).addKeyValue("revision", revision).log("game.save.completed");
+    }
+
+    /** 记录已经完成的回合描写归档。
+     * @param gameId 游戏存档标识
+     * @param turnId 已完成描写的回合标识
+     * @param revision 回合绑定的权威存档修订号
+     */
+    public static void narrationArchived(String gameId, UUID turnId, long revision) {
+        STORAGE.atInfo().addKeyValue("gameId", identifier(gameId)).addKeyValue("turnId", turnId)
+                .addKeyValue("revision", revision).log("game.narration.archived");
     }
 
     /** 记录游戏动作接口成功持久化后的结果。

@@ -33,7 +33,6 @@ import java.util.regex.Pattern;
 @Component
 public final class FileGameRepository implements GameRepository {
     private static final int SCHEMA_VERSION = 3;
-    private static final int MAX_NARRATION_RECEIPTS = 32;
     private static final Pattern SAFE_GAME_ID = Pattern.compile("[A-Za-z0-9_-]{1,80}");
     private final ObjectMapper objectMapper;
     private final Path saveRoot;
@@ -85,15 +84,7 @@ public final class FileGameRepository implements GameRepository {
                 }
             }
             validateEnvelope(envelope, gameId);
-            JsonNode state = envelope.get("state");
-            String rulesetId = state.path("rulesetId").asText("");
-            if (rulesetId.isBlank()) {
-                return Optional.of(objectMapper.treeToValue(state,
-                        objectMapper.getTypeFactory().constructParametricType(GameInstance.class, WorldState.class)));
-            }
-            Class<?> rulesetStateType = stateTypes.stateType(rulesetId);
-            return Optional.of(objectMapper.treeToValue(state,
-                    objectMapper.getTypeFactory().constructParametricType(GameInstance.class, rulesetStateType)));
+            return Optional.of(decodeState(envelope.get("state")));
         } catch (IOException | IllegalArgumentException | GamePersistenceException exception) {
             String message = exception instanceof GamePersistenceException
                     ? exception.getMessage() : "Unable to read save: " + gameId;
@@ -101,92 +92,184 @@ public final class FileGameRepository implements GameRepository {
         }
     }
 
+    /** 通过引擎注册的类型还原完整游戏状态。
+     * @param state 权威实例或回合前快照的 JSON 对象
+     */
+    private GameInstance<?> decodeState(JsonNode state) throws IOException {
+        String rulesetId = state.path("rulesetId").asText("");
+        Class<?> stateType = rulesetId.isBlank() ? WorldState.class : stateTypes.stateType(rulesetId);
+        return objectMapper.treeToValue(state,
+                objectMapper.getTypeFactory().constructParametricType(GameInstance.class, stateType));
+    }
+
     /** 先写入临时文件，再替换指定游戏存档。
      * @param instance 待持久化的权威游戏实例
      */
     @Override
     public synchronized void save(GameInstance<?> instance) {
-        write(instance, null);
-    }
-
-    /** 将带回执的状态写入同一份存档。
-     * @param instance 结算后的游戏实例
-     * @param receipt 与状态一起原子提交的叙事回执
-     */
-    @Override
-    public synchronized void saveWithNarrationReceipt(GameInstance<?> instance, NarrationReceipt receipt) {
-        write(instance, receipt);
-    }
-
-    /** 查找指定回合的已提交回执。
-     * @param gameId 游戏存档标识
-     * @param turnId 客户端生成的回合标识
-     */
-    @Override
-    public synchronized Optional<NarrationReceipt> narrationReceipt(String gameId, UUID turnId) {
-        try {
-            for (JsonNode item : readNarrationReceipts(savePath(gameId))) {
-                if (turnId.toString().equals(item.path("turnId").asText())) {
-                    return Optional.of(objectMapper.treeToValue(item, NarrationReceipt.class));
-                }
-            }
-            return Optional.empty();
-        } catch (IOException exception) {
-            throw new GamePersistenceException("Unable to read narration receipt: " + gameId, exception,
-                    "game_save", gameId, "read", "read_narration_receipt");
-        }
-    }
-
-    /** 读取此前的回执列表，首次写入时返回空集合。
-     * @param path 当前游戏的存档路径
-     */
-    private JsonNode readNarrationReceipts(Path path) throws IOException {
-        try {
-            JsonNode contents = objectMapper.readTree(Files.readString(path));
-            if (contents == null) throw new IOException("Empty game save");
-            return contents.path("narrationReceipts");
-        } catch (NoSuchFileException exception) {
-            return objectMapper.createArrayNode();
-        }
-    }
-
-    /** 写入临时文件后一次替换权威状态与回执。
-     * @param instance 待持久化的游戏实例
-     * @param receipt 本轮新增的结算回执，普通保存时为空
-     */
-    private void write(GameInstance<?> instance, NarrationReceipt receipt) {
         if (instance == null) throw new IllegalArgumentException("game instance must not be null");
-        Path path = savePath(instance.gameId());
+        write(instance, readTimeline(instance.gameId()));
+    }
+
+    /** 写入新建存档及已确认的开场。
+     * @param instance 结算开场后的权威状态
+     * @param opening 开场描写或系统回执，可为空
+     */
+    @Override
+    public synchronized void saveOpening(GameInstance<?> instance, Narration opening) {
+        ObjectNode timeline = objectMapper.createObjectNode();
+        if (opening != null) timeline.set("opening", objectMapper.valueToTree(opening));
+        write(instance, timeline);
+    }
+
+    /** 将回合前快照与回执放进同一次游戏状态写入。
+     * @param before 回合开始前的权威游戏实例
+     * @param after 已完成结算的游戏实例
+     * @param entry 回合信息和已确认的结算回执
+     */
+    @Override
+    public synchronized void saveTurn(GameInstance<?> before, GameInstance<?> after, TurnEntry entry) {
+        ObjectNode timeline = readTimeline(after.gameId());
+        ObjectNode turn = timeline.withArray("turns").addObject();
+        turn.set("before", objectMapper.valueToTree(before));
+        turn.set("entry", objectMapper.valueToTree(entry));
+        write(after, timeline);
+    }
+
+    /** 只更新当前回合的展示文本，跳过与已存回执相同的内容。
+     * @param instance 当前权威游戏实例
+     * @param turnId 需要完成描写的当前回合标识
+     * @param narration 新的展示内容
+     */
+    @Override
+    public synchronized void finishTurn(GameInstance<?> instance, UUID turnId, Narration narration) {
+        ObjectNode envelope = readTimelineEnvelope(instance.gameId());
+        if (envelope == null || envelope.at("/state/revision").asLong(-1) != instance.revision()) return;
+        JsonNode turns = envelope.at("/timeline/turns");
+        if (!(turns.path(turns.size() - 1).path("entry") instanceof ObjectNode latest)
+                || !turnId.toString().equals(latest.at("/input/id").asText())) return;
+        JsonNode display = objectMapper.valueToTree(narration);
+        if (display.equals(latest.get("display"))) return;
+        latest.set("display", display);
+        writeEnvelope(instance.gameId(), envelope);
+        DiagnosticLog.narrationArchived(instance.gameId(), turnId, instance.revision());
+    }
+
+    /** 读取回合展示和结算回执，保持快照的 JSON 延迟解码。
+     * @param gameId 游戏存档标识
+     */
+    @Override
+    public synchronized History history(String gameId) {
+        ObjectNode timeline = readTimeline(gameId);
+        try {
+            List<TurnEntry> entries = new ArrayList<>();
+            for (JsonNode turn : timeline.path("turns")) {
+                entries.add(objectMapper.treeToValue(turn.get("entry"), TurnEntry.class));
+            }
+            return new History(objectMapper.treeToValue(timeline.get("opening"), Narration.class), entries,
+                    objectMapper.treeToValue(timeline.get("lastRewind"), RewindReceipt.class));
+        } catch (IOException exception) {
+            throw timelineReadFailure(gameId, exception);
+        }
+    }
+
+    /** 从目标回合的快照恢复权威状态并截断后续记录。
+     * @param current 已持锁核对过修订号的当前实例
+     * @param turnId 待回溯的自由文本回合标识
+     */
+    @Override
+    public synchronized GameInstance<?> rewind(GameInstance<?> current, UUID turnId) {
+        ObjectNode timeline = readTimeline(current.gameId());
+        ArrayNode turns = timeline.withArray("turns");
+        try {
+            for (int index = 0; index < turns.size(); index++) {
+                JsonNode target = turns.get(index);
+                JsonNode input = target.at("/entry/input");
+                if (!turnId.toString().equals(input.path("id").asText()) || !input.path("editable").asBoolean()) continue;
+                GameInstance<?> restored = decodeState(target.get("before")).withRevision(current.revision() + 1);
+                while (turns.size() > index) turns.remove(turns.size() - 1);
+                timeline.set("lastRewind", objectMapper.valueToTree(new RewindReceipt(turnId, restored.revision(), input.path("text").asText())));
+                write(restored, timeline);
+                return restored;
+            }
+        } catch (IOException exception) {
+            throw timelineReadFailure(current.gameId(), exception);
+        }
+        throw new GameRequestException(GameRequestException.Code.REWIND_UNAVAILABLE, "这条记录已无法回溯，请重新选择。");
+    }
+
+    /** 读取存档中的时间线，尚未生成回合时使用空对象。
+     * @param gameId 游戏存档标识
+     */
+    private ObjectNode readTimeline(String gameId) {
+        ObjectNode envelope = readTimelineEnvelope(gameId);
+        JsonNode timeline = envelope == null ? null : envelope.get("timeline");
+        if (timeline == null) return objectMapper.createObjectNode();
+        if (timeline instanceof ObjectNode object) return object;
+        throw timelineReadFailure(gameId, new IOException("Invalid game timeline"));
+    }
+
+    /** 读取原有存档信封，使描写更新可以保留已写入的权威状态。
+     * @param gameId 游戏存档标识
+     */
+    private ObjectNode readTimelineEnvelope(String gameId) {
+        try {
+            JsonNode contents = objectMapper.readTree(Files.readString(savePath(gameId)));
+            if (contents instanceof ObjectNode envelope) return envelope;
+            throw new IOException("Invalid game save");
+        } catch (NoSuchFileException exception) {
+            return null;
+        } catch (IOException exception) {
+            throw timelineReadFailure(gameId, exception);
+        }
+    }
+
+    /** 分类记录时间线读取失败。
+     * @param gameId 游戏存档标识
+     * @param exception 底层读取或解码异常
+     */
+    private static GamePersistenceException timelineReadFailure(String gameId, IOException exception) {
+        return new GamePersistenceException("Unable to read game timeline: " + gameId, exception,
+                "game_save", gameId, "read", "read_timeline");
+    }
+
+    /** 写入临时文件后一次替换权威状态和完整时间线。
+     * @param instance 待持久化的游戏实例
+     * @param timeline 与游戏实例同次写入的时间线
+     */
+    private void write(GameInstance<?> instance, ObjectNode timeline) {
+        ObjectNode envelope = objectMapper.createObjectNode();
+        envelope.put("schemaVersion", SCHEMA_VERSION);
+        envelope.put("gameId", instance.gameId());
+        envelope.put("worldId", instance.worldId());
+        envelope.put("worldVersion", instance.contentVersion());
+        envelope.put("engineId", instance.rulesetId());
+        envelope.put("engineVersion", instance.rulesetVersion());
+        try {
+            envelope.set("state", objectMapper.valueToTree(instance));
+        } catch (IllegalArgumentException exception) {
+            throw new GamePersistenceException("Unable to write save: " + instance.gameId(), exception,
+                    "game_save", instance.gameId(), "write", "encode_json");
+        }
+        if (!timeline.isEmpty()) envelope.set("timeline", timeline);
+        writeEnvelope(instance.gameId(), envelope);
+        DiagnosticLog.saveCommitted(instance.gameId(), instance.worldId(), instance.rulesetId(), instance.revision());
+    }
+
+    /** 原子替换存档文件，失败时删除本次创建的临时文件。
+     * @param gameId 游戏存档标识
+     * @param envelope 待保存的完整 JSON 信封
+     */
+    private void writeEnvelope(String gameId, ObjectNode envelope) {
+        Path path = savePath(gameId);
         Path temporary = null;
         String stage = "create_directory";
         try {
             Files.createDirectories(saveRoot);
             stage = "encode_json";
-            ObjectNode envelope = objectMapper.createObjectNode();
-            envelope.put("schemaVersion", SCHEMA_VERSION);
-            envelope.put("gameId", instance.gameId());
-            envelope.put("worldId", instance.worldId());
-            envelope.put("worldVersion", instance.contentVersion());
-            if (instance.rulesetId() != null) {
-                envelope.put("engineId", instance.rulesetId());
-                envelope.put("engineVersion", instance.rulesetVersion());
-            } else {
-                envelope.putNull("engineId");
-                envelope.putNull("engineVersion");
-            }
-            envelope.set("state", objectMapper.valueToTree(instance));
-            JsonNode previous = instance.revision() == 0 ? objectMapper.createArrayNode() : readNarrationReceipts(path);
-            if (!previous.isEmpty() || receipt != null) {
-                ArrayNode receipts = envelope.putArray("narrationReceipts");
-                int keep = receipt == null ? MAX_NARRATION_RECEIPTS : MAX_NARRATION_RECEIPTS - 1;
-                for (int index = Math.max(0, previous.size() - keep); index < previous.size(); index++) {
-                    receipts.add(previous.get(index));
-                }
-                if (receipt != null) receipts.add(objectMapper.valueToTree(receipt));
-            }
             String document = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(envelope);
             stage = "write_temp";
-            temporary = Files.createTempFile(saveRoot, "." + instance.gameId() + ".", ".tmp");
+            temporary = Files.createTempFile(saveRoot, "." + gameId + ".", ".tmp");
             Files.writeString(temporary, document, StandardOpenOption.TRUNCATE_EXISTING);
             stage = "replace_file";
             try {
@@ -196,10 +279,9 @@ public final class FileGameRepository implements GameRepository {
             }
         } catch (IOException | IllegalArgumentException exception) {
             TemporaryFiles.deleteAfterFailure(temporary, exception);
-            throw new GamePersistenceException("Unable to write save: " + instance.gameId(), exception,
-                    "game_save", instance.gameId(), "write", stage);
+            throw new GamePersistenceException("Unable to write save: " + gameId, exception,
+                    "game_save", gameId, "write", stage);
         }
-        DiagnosticLog.saveCommitted(instance.gameId(), instance.worldId(), instance.rulesetId(), instance.revision());
     }
 
     /** 按已校验的游戏标识删除对应文件，支持对同一标识安全重试。

@@ -55,7 +55,7 @@ public final class WorldInitializationController {
         var world = request.worldRequest();
         var instance = instances.initializeWithDefaults(gameId, world, request.engineId(),
                 request.answers() == null ? Map.of() : request.answers());
-        saves.save(instance);
+        saves.saveOpening(instance, null);
         return GameInstanceResponse.from(instance);
     }
 

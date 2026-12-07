@@ -38,13 +38,21 @@ export interface ConfirmedEvent { domain: string; type: string; subject: string;
 /** 直接动作接口返回的引擎确认事件。 */
 export interface EngineConfirmedEvent { source: string; type: string; description: string; amount: number; subject: string; target: string }
 /** 展示与叙事模型参考用的对话消息，不代表权威游戏状态。 */
-export interface ConversationMessage { role: 'player' | 'gm'; text: string }
 /** 游玩页展示的 GM 描写、文字建议和回执标记。 */
 export interface NarrationDisplay { narration: string; options: string[]; receiptOnly: boolean }
 /** 叙事回合：权威实例、叙事文本、候选行动与本次结算确认事件。 */
 export interface NarrativeResponse extends NarrationDisplay { game: GameInstanceResponse; confirmedEvents: ConfirmedEvent[] }
 /** 叙事回合请求；重连时复用原始标识、版本、输入和上下文。 */
-export interface NarrationTurnRequest { id: string; gameId: string; expectedRevision: number; playerInput: string; history: ConversationMessage[]; choiceId?: string }
+export interface NarrationTurnRequest { id: string; gameId: string; expectedRevision: number; playerInput: string; choiceId?: string }
+
+/** 服务端确认的当前回合历史。 */
+export interface HistoryTurn { id: string; text: string; editable: boolean; display: NarrationDisplay }
+
+/** 当前存档的开场和保留下来的回合。 */
+export interface PlayHistory { opening: NarrationDisplay | null; turns: HistoryTurn[] }
+
+/** 回溯返回的权威存档及待回填的文本。 */
+export interface RewindResponse { game: GameInstanceResponse; playerInput: string }
 /** 叙事回合通过同一连接发送的进度和最终结果。 */
 export type NarrationStreamEvent =
   | { type: 'started' }
@@ -70,7 +78,7 @@ export interface WorldPriceModifier { category: string; percent: number; source:
 export interface WorldState { worldId: string; contentVersion: string; revision: number; setting: string | null; settingDescription: string | null; location: string | null; currentRegion: string | null; mainQuest: string | null; day: number; time: string | null; period: 'morning' | 'afternoon' | 'evening' | null; flags: Record<string, boolean>; originScene: string; deadlineEvents: TimedWorldEvent[]; worldEvents: WorldEvent[]; activePriceModifiers: Record<string, WorldPriceModifier> }
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 export interface CharacterProfile { name: string; age: number; gender: string; background: string }
-export interface GameInstanceResponse { gameId: string; worldId: string; contentVersion: string; rulesetId: string | null; rulesetVersion: string | null; lifecycle: Lifecycle; revision: number; world: WorldState; character: CharacterProfile; rulesetState: { [key: string]: JsonValue } | null; confirmedEvents: EngineConfirmedEvent[]; actionChoices: EngineActionChoice[] }
+export interface GameInstanceResponse { gameId: string; worldId: string; contentVersion: string; rulesetId: string | null; rulesetVersion: string | null; lifecycle: Lifecycle; revision: number; world: WorldState; character: CharacterProfile; rulesetState: { [key: string]: JsonValue } | null; confirmedEvents: EngineConfirmedEvent[]; actionChoices: EngineActionChoice[]; history?: PlayHistory }
 /** 后端错误响应的提示、稳定错误码和可选请求 ID。 */
 export interface ApiErrorPayload { error?: string; code?: string; requestId?: string }
 export interface NarrativeSettings { apiKey: string; enabled: boolean; baseUrl: string; model: string; maxTokens: number }
@@ -114,7 +122,14 @@ export interface ImageSettings {
 /** 保存配置时可替换或清除现有密钥。 */
 export type ImageSettingsChange = Omit<ImageSettings, 'keyConfigured'> & { apiKey: string; clearKey: boolean }
 /** 已保存的场景背景。 */
-export interface SceneAsset { id: string; sceneType: string; name: string; mediaType: string; width: number; height: number }
+export type ScenePeriod = 'BASE' | 'DAWN' | 'DAY' | 'DUSK' | 'NIGHT'
+/** 天空使用原图的透明通道，或按原图的点选位置重建。 */
+export type SkyMask = { mode: 'ALPHA' } | { mode: 'COLOR'; tolerance: number; seeds: number[] }
+/** 素材记录，旧素材没有时段或遮罩时按通用图展示。 */
+export interface SceneAsset {
+  id: string; sceneType: string; name: string; mediaType: string; width: number; height: number
+  location?: string | null; region?: string | null; period?: ScenePeriod | null; skyMask?: SkyMask | null
+}
 /** 当前场景与同世界书的素材。 */
 export interface SceneBackground {
   sceneContextId: string
@@ -124,6 +139,7 @@ export interface SceneBackground {
   assets: SceneAsset[]
   defaults: Record<string, string>
   typeLabels: Record<string, string>
+  period: ScenePeriod
   imageModelConfigured: boolean
 }
 /** 生图任务状态。 */
@@ -132,16 +148,17 @@ export interface ImageJob {
   sceneContextId: string
   sceneType: string | null
   location: string | null
+  period: ScenePeriod | null
   prompt: string
   state: 'GENERATING' | 'READY' | 'FAILED' | 'SAVED'
   error: string | null
 }
 /** 提交生成请求前确认的绘图描述和标识。 */
-export interface SceneGeneration { requestId: string; sceneContextId: string; prompt: string }
+export interface SceneGeneration { requestId: string; sceneContextId: string; prompt: string; period: ScenePeriod }
 /** 玩家发起的场景匹配选择。 */
 export interface SceneSelection { sceneContextId: string; sceneType?: string; assetId?: string }
 /** 背景名称、类型和默认项设置。 */
-export interface SceneBinding { name: string; sceneType: string; makeDefault: boolean }
+export interface SceneBinding { name: string; sceneType: string; makeDefault: boolean; period: ScenePeriod; skyMask: SkyMask | null }
 export interface SaveMetadata { gameId: string; worldId: string; engineId: string | null; day: number; revision: number; updatedAt: string }
 /** 由服务端提供的通用角色字段或引擎配置字段。 */
 export interface InitializationField {

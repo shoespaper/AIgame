@@ -1,11 +1,15 @@
 package com.gameneko.aigame.application;
 
 import com.gameneko.aigame.application.port.GameRepository;
-import com.gameneko.aigame.application.port.GameRepository.NarrationReceipt;
+import com.gameneko.aigame.application.port.GameRepository.Narration;
+import com.gameneko.aigame.application.port.GameRepository.TurnEntry;
+import com.gameneko.aigame.application.port.GameRepository.TurnInput;
 import com.gameneko.aigame.content.ContentCatalog;
 import com.gameneko.aigame.content.WorldDefinition;
 import com.gameneko.aigame.engine.*;
 import com.gameneko.aigame.engine.EngineResolution.TimeAdvance;
+import com.gameneko.aigame.narrative.NarrativeSnapshot;
+import com.gameneko.aigame.narrative.NarrativeSnapshotFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -14,7 +18,6 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.UnaryOperator;
 
 /** 结算引擎动作和世界字段声明，统一推进权威修订号并持久化。 */
@@ -71,21 +74,21 @@ public final class GameActionService {
      * @param expectedRevision 结算前的预期修订号
      * @param intent 可为空的引擎意图
      * @param updates 本轮世界字段声明
-     * @param turnId 可为空的叙事回合标识
+     * @param draft 可为空的玩家原文和模型提案，提供时归档此回合
      */
     AppliedAction applyNarrativeTurn(String gameId, long expectedRevision, ActionIntent intent,
-                                    Map<String, InitializationValue> updates, UUID turnId) {
-        return applyTurn(gameId, expectedRevision, intent, updates, turnId, ActionSource.NARRATIVE_PROPOSAL);
+                                    Map<String, InitializationValue> updates, TurnDraft draft) {
+        return applyTurn(gameId, expectedRevision, intent, updates, draft, ActionSource.NARRATIVE_PROPOSAL);
     }
 
     /** 保存一次由服务器选项绑定的玩家动作及可选的回执。
      * @param gameId 游戏存档标识
      * @param expectedRevision 玩家选择时的修订号
      * @param intent 当前选项绑定的动作
-     * @param turnId 可为空的叙事回合标识
+     * @param draft 待记录的直执行回合文案，可为空
      */
-    AppliedAction applyChoice(String gameId, long expectedRevision, ActionIntent intent, UUID turnId) {
-        return applyTurn(gameId, expectedRevision, intent, Map.of(), turnId, ActionSource.PLAYER_CHOICE);
+    AppliedAction applyChoice(String gameId, long expectedRevision, ActionIntent intent, TurnDraft draft) {
+        return applyTurn(gameId, expectedRevision, intent, Map.of(), draft, ActionSource.PLAYER_CHOICE);
     }
 
     /** 按服务器确认的来源结算并在同一次提交中保存状态和回执。
@@ -93,25 +96,38 @@ public final class GameActionService {
      * @param expectedRevision 结算前的预期修订号
      * @param intent 可为空的引擎意图
      * @param updates 本轮世界字段声明
-     * @param turnId 可为空的叙事回合标识
+     * @param draft 可为空的回合记录
      * @param source 服务端确认的动作来源
      */
     private AppliedAction applyTurn(String gameId, long expectedRevision, ActionIntent intent,
-                                    Map<String, InitializationValue> updates, UUID turnId, ActionSource source) {
+                                    Map<String, InitializationValue> updates, TurnDraft draft, ActionSource source) {
         synchronized (repository) {
             GameInstance<?> loaded = repository.load(gameId)
                     .orElseThrow(() -> new GameRequestException(GameRequestException.Code.SAVE_NOT_FOUND, "Save not found: " + gameId));
             String actionType = intent == null ? null : intent.type();
             GameRequestException.checkRevision(loaded, expectedRevision, actionType);
             AppliedAction result = resolveTurn(loaded, intent, updates, source);
-            if (result.instance().revision() != loaded.revision()) {
-                if (turnId == null) repository.save(result.instance());
-                else repository.saveWithNarrationReceipt(result.instance(), new NarrationReceipt(
-                        turnId, result.instance().revision(), result.events(), result.worldEvents()));
+            if (draft != null) {
+                GameInstance<?> next = result.instance().revision() == loaded.revision()
+                        ? loaded.withRevision(loaded.revision() + 1) : result.instance();
+                List<NarrativeSnapshot.ConfirmedEvent> events = NarrativeSnapshotFactory.fromConfirmed(next,
+                        result.events(), result.worldEvents(), null).confirmedEvents();
+                Narration display = events.isEmpty() && draft.proposed() != null
+                        ? draft.proposed() : Narration.receipt(events.stream().map(NarrativeSnapshot.ConfirmedEvent::outcome).toList());
+                repository.saveTurn(loaded, next, new TurnEntry(draft.input(), next.revision(), display,
+                        result.events(), result.worldEvents()));
+                return new AppliedAction(next, result.events(), result.worldEvents());
             }
+            if (result.instance().revision() != loaded.revision()) repository.save(result.instance());
             return result;
         }
     }
+
+    /** 将用于归档的玩家输入与未结算的模型提案交给结算层。
+     * @param input 本轮稳定标识和玩家输入
+     * @param proposed 模型提案的正文，直执行时为空
+     */
+    record TurnDraft(TurnInput input, Narration proposed) {}
 
     /** 在给定权威实例上计算叙事结算，由调用者决定何时提交存档。
      * @param loaded 结算前的权威实例，可为尚未保存的开局游戏

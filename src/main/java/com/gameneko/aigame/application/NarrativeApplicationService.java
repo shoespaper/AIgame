@@ -1,8 +1,12 @@
 package com.gameneko.aigame.application;
 
 import com.gameneko.aigame.application.port.GameRepository;
-import com.gameneko.aigame.application.port.GameRepository.NarrationReceipt;
+import com.gameneko.aigame.application.port.GameRepository.History;
+import com.gameneko.aigame.application.port.GameRepository.Narration;
+import com.gameneko.aigame.application.port.GameRepository.TurnEntry;
+import com.gameneko.aigame.application.port.GameRepository.TurnInput;
 import com.gameneko.aigame.application.port.GamePersistenceException;
+import com.gameneko.aigame.application.GameActionService.TurnDraft;
 import com.gameneko.aigame.content.ContentCatalog;
 import com.gameneko.aigame.engine.EngineActionChoice;
 import com.gameneko.aigame.engine.GameInstance;
@@ -33,6 +37,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 public final class NarrativeApplicationService {
     /** 游玩回合提案与结算后描写共用的模型调用上限，包含首次。 */
     public static final int MAX_MODEL_ATTEMPTS = 10;
+    /** 两种游玩接口向模型传递的近期对话上限。 */
+    public static final int MAX_HISTORY_MESSAGES = 40;
     private static final String WORLD_UPDATE_CORRECTION = "上一份回复中的世界变更被拒绝。按当前快照重新选择有效的变更；没有变更时返回空对象。";
     private final GameRepository repository;
     private final ContentCatalog contentCatalog;
@@ -85,14 +91,42 @@ public final class NarrativeApplicationService {
     /** @return 叙事与可能发生的引擎结算结果 */
     public NarratedTurn narrate(String gameId, long expectedRevision, String playerInput, String locale,
                                 List<NarrativeRequest.ConversationMessage> history) {
+        return narrate(gameId, expectedRevision, playerInput, locale, history, null);
+    }
+
+    /** 处理非流式游玩请求并记录可回溯的自由文本回合。
+     * @param gameId 游戏标识
+     * @param expectedRevision 客户端观察到的修订号
+     * @param playerInput 玩家输入原文
+     * @param locale 叙事语言标识
+     * @param history 直接建档调用方提供的背景对话
+     */
+    public NarratedTurn narrateAndRecord(String gameId, long expectedRevision, String playerInput, String locale,
+                                         List<NarrativeRequest.ConversationMessage> history) {
+        if (playerInput == null || playerInput.isBlank()) throw GameRequestException.invalid("请输入有效的自由叙事文本。");
+        return narrate(gameId, expectedRevision, playerInput, locale, history, UUID.randomUUID());
+    }
+
+    /** 在当前存档上执行一次同步的叙事回合。
+     * @param gameId 游戏标识
+     * @param expectedRevision 客户端观察到的修订号
+     * @param playerInput 玩家输入原文
+     * @param locale 叙事语言标识
+     * @param history 直接建档调用方提供的背景对话
+     * @param turnId 可空，提供时记录该回合
+     */
+    private NarratedTurn narrate(String gameId, long expectedRevision, String playerInput, String locale,
+                                 List<NarrativeRequest.ConversationMessage> history, UUID turnId) {
         GameInstance<?> instance = load(gameId, expectedRevision);
         gameActionService.requireNoPendingConfirmation(instance);
+        List<NarrativeRequest.ConversationMessage> context = currentHistory(instance, history);
         NarrativeResponse response = narrationService.narrate(
-                new NarrativeRequest(gameId, expectedRevision, playerInput, locale, snapshot(instance), history),
+                new NarrativeRequest(gameId, expectedRevision, playerInput, locale, snapshot(instance), context),
                 supportedActions(instance));
         GameActionService.AppliedAction applied = gameActionService.applyNarrativeTurn(
-                instance.gameId(), instance.revision(), response.action(), response.updates());
-        return toTurn(applied, response, playerInput, locale, history);
+                gameId, expectedRevision, response.action(), response.updates(),
+                turnId == null ? null : new TurnDraft(new TurnInput(turnId, playerInput, true), display(response)));
+        return recordDescription(turnId, toTurn(applied, response, playerInput, locale, context));
     }
 
     /** 在同一个预算内生成、校验并提交自由文本回合。
@@ -113,7 +147,7 @@ public final class NarrativeApplicationService {
         if (recovered.isPresent()) return recovered;
         GameInstance<?> instance = load(gameId, revision);
         gameActionService.requireNoPendingConfirmation(instance);
-        NarrativeRequest request = new NarrativeRequest(gameId, revision, input, locale, snapshot(instance), history);
+        NarrativeRequest request = new NarrativeRequest(gameId, revision, input, locale, snapshot(instance), currentHistory(instance, history));
         List<SupportedAction> actions = supportedActions(instance);
         String correction = null;
         for (int attempt = 1; attempt <= MAX_MODEL_ATTEMPTS; attempt++) {
@@ -121,7 +155,8 @@ public final class NarrativeApplicationService {
             GameActionService.AppliedAction applied;
             try {
                 response = narrationService.proposeOnce(request, actions, correction);
-                applied = gameActionService.applyNarrativeTurn(gameId, revision, response.action(), response.updates(), turnId);
+                applied = gameActionService.applyNarrativeTurn(gameId, revision, response.action(), response.updates(),
+                        new TurnDraft(new TurnInput(turnId, input, true), display(response)));
             } catch (NarrativeProviderException failure) {
                 RetryReason reason = retryReason(failure);
                 onFailure.accept(new AttemptFailure(attempt, reason.message()));
@@ -139,7 +174,9 @@ public final class NarrativeApplicationService {
                 correction = WORLD_UPDATE_CORRECTION;
                 continue;
             }
-            return Optional.of(finishRetriedTurn(applied, response, request, attempt, onFailure, onCommit));
+            boolean stateChanged = !applied.instance().withRevision(revision).equals(instance);
+            NarratedTurn result = finishRetriedTurn(applied, response, request, stateChanged, attempt, onFailure, onCommit);
+            return Optional.of(recordDescription(turnId, result));
         }
         return Optional.empty();
     }
@@ -150,30 +187,77 @@ public final class NarrativeApplicationService {
      */
     public Optional<NarratedTurn> recoverTurn(String gameId, UUID turnId) {
         synchronized (repository) {
-            Optional<NarrationReceipt> receipt = repository.narrationReceipt(gameId, turnId);
-            if (receipt.isEmpty()) return Optional.empty();
-            GameInstance<?> current = repository.load(gameId)
-                    .orElseThrow(() -> new GameRequestException(GameRequestException.Code.SAVE_NOT_FOUND, "存档已不存在。"));
-            NarrationReceipt confirmed = receipt.get();
-            NarrativeSnapshot snapshot = NarrativeSnapshotFactory.fromConfirmed(current, confirmed.events(),
-                    confirmed.worldEvents(), null);
-            return Optional.of(confirmedOnly(current, snapshot.confirmedEvents()));
+            Optional<TurnEntry> found = repository.history(gameId).turns().stream()
+                    .filter(entry -> turnId.equals(entry.input().id())).findFirst();
+            if (found.isEmpty()) return Optional.empty();
+            TurnEntry entry = found.get();
+            GameInstance<?> current = load(gameId, entry.revision());
+            NarrativeSnapshot snapshot = NarrativeSnapshotFactory.fromConfirmed(current, entry.events(), entry.worldEvents(), null);
+            Narration display = entry.display();
+            return Optional.of(new NarratedTurn(current, display.narration(), display.options(), snapshot.confirmedEvents(),
+                    gameActionService.actionChoices(current), display.receiptOnly()));
         }
+    }
+
+    /** 核验流式回执是否仍对应当前存档，避免重连时复用已废弃的结果。
+     * @param gameId 游戏标识
+     * @param revision 回执所绑定的存档修订号
+     */
+    public void checkTurnRevision(String gameId, long revision) { load(gameId, revision); }
+
+    /** 用完成描写更新回合历史，期间若已回溯或推进则拒绝旧结果。
+     * @param turnId 已归档的回合标识，内部非归档调用为空
+     * @param turn 权威回合及其描写
+     */
+    private NarratedTurn recordDescription(UUID turnId, NarratedTurn turn) {
+        if (turnId == null) return turn;
+        synchronized (repository) {
+            GameInstance<?> current = load(turn.instance().gameId(), turn.instance().revision());
+            repository.finishTurn(current, turnId, turn.display());
+        }
+        return turn;
+    }
+
+    /** 从同一修订的服务端历史构造近期上下文。
+     * @param instance 叙事即将使用的权威实例
+     * @param supplied 仅用于尚未记录开场或回溯的直接建档入口
+     */
+    private List<NarrativeRequest.ConversationMessage> currentHistory(GameInstance<?> instance,
+                                                                    List<NarrativeRequest.ConversationMessage> supplied) {
+        History history;
+        synchronized (repository) {
+            load(instance.gameId(), instance.revision());
+            history = repository.history(instance.gameId());
+        }
+        List<NarrativeRequest.ConversationMessage> messages = new ArrayList<>();
+        if (history.opening() != null) {
+            messages.add(new NarrativeRequest.ConversationMessage("gm", history.opening().narration()));
+        } else if (history.lastRewind() == null && supplied != null) {
+            messages.addAll(supplied);
+        }
+        for (TurnEntry turn : history.turns()) {
+            messages.add(new NarrativeRequest.ConversationMessage("player", turn.input().text()));
+            if (!turn.display().receiptOnly()) {
+                messages.add(new NarrativeRequest.ConversationMessage("gm", turn.display().narration()));
+            }
+        }
+        return List.copyOf(messages.subList(Math.max(0, messages.size() - MAX_HISTORY_MESSAGES), messages.size()));
     }
 
     /** 发布结算回执，并用剩余的回合预算描写结果。
      * @param applied 已结算的实例和确认事件
      * @param response 校验通过的模型提案
      * @param request 同一回合的原始请求
+     * @param stateChanged 是否发生了游戏事实的结算变化
      * @param attempt 成功提交的尝试序号
      * @param onFailure 发送一次描写失败提示
      * @param onCommit 发送权威结算回执
      */
     private NarratedTurn finishRetriedTurn(GameActionService.AppliedAction applied, NarrativeResponse response,
-                                           NarrativeRequest request, int attempt, Consumer<AttemptFailure> onFailure,
+                                           NarrativeRequest request, boolean stateChanged, int attempt, Consumer<AttemptFailure> onFailure,
                                            Consumer<NarratedTurn> onCommit) {
         GameInstance<?> instance = applied.instance();
-        if (instance.revision() == request.expectedRevision()) {
+        if (!stateChanged && applied.events().isEmpty() && applied.worldEvents().isEmpty()) {
             return turn(instance, response, List.of());
         }
         List<ConfirmedEvent> events = NarrativeSnapshotFactory.fromConfirmed(instance, applied.events(),
@@ -281,13 +365,13 @@ public final class NarrativeApplicationService {
      */
     public NarratedTurn choose(String gameId, long expectedRevision, String choiceId, String locale,
                                List<NarrativeRequest.ConversationMessage> history) {
-        return retryChoice(gameId, expectedRevision, null, choiceId, locale, history, failure -> {}, receipt -> {});
+        return retryChoice(gameId, expectedRevision, UUID.randomUUID(), choiceId, locale, history, failure -> {}, receipt -> {});
     }
 
     /** 校验并结算一次直接行动，完整的回合额度用于 GM 描写。
      * @param gameId 游戏存档标识
      * @param expectedRevision 客户端读取到的修订号
-     * @param turnId 用于断线恢复的回合标识，非流式请求可为空
+     * @param turnId 用于归档及断线恢复的回合标识
      * @param choiceId 引擎提供的行动标识
      * @param locale 叙事语言标识
      * @param history 近期对话，仅作为叙事参考
@@ -297,11 +381,10 @@ public final class NarrativeApplicationService {
     public NarratedTurn retryChoice(String gameId, long expectedRevision, UUID turnId, String choiceId, String locale,
                                    List<NarrativeRequest.ConversationMessage> history, Consumer<AttemptFailure> onFailure,
                                    Consumer<NarratedTurn> onCommit) {
-        if (turnId != null) {
-            Optional<NarratedTurn> recovered = recoverTurn(gameId, turnId);
-            if (recovered.isPresent()) return recovered.get();
-        }
+        Optional<NarratedTurn> recovered = recoverTurn(gameId, turnId);
+        if (recovered.isPresent()) return recovered.get();
         GameInstance<?> instance = load(gameId, expectedRevision);
+        List<NarrativeRequest.ConversationMessage> context = currentHistory(instance, history);
         EngineActionChoice choice = gameActionService.actionChoices(instance).stream()
                 .filter(candidate -> candidate.id().equals(choiceId)).findFirst()
                 .orElseThrow(() -> GameRequestException.invalid("此行动已不可用，请选择当前可用的行动。"));
@@ -310,13 +393,14 @@ public final class NarrativeApplicationService {
                     choice.presentation().unavailableReason(), instance, choice.intent().type(), expectedRevision);
         }
         GameActionService.AppliedAction applied = gameActionService.applyChoice(
-                gameId, expectedRevision, choice.intent(), turnId);
+                gameId, expectedRevision, choice.intent(), new TurnDraft(new TurnInput(turnId, choice.label(), false), null));
         GameInstance<?> committed = applied.instance();
         List<ConfirmedEvent> events = NarrativeSnapshotFactory.fromConfirmed(committed, applied.events(),
                 applied.worldEvents(), null).confirmedEvents();
         NarratedTurn receipt = confirmedOnly(committed, events);
         onCommit.accept(receipt);
-        return retryDescription(confirmedSnapshot(applied), choice.label(), locale, history, 1, receipt, onFailure, false);
+        NarratedTurn result = retryDescription(confirmedSnapshot(applied), choice.label(), locale, context, 1, receipt, onFailure, false);
+        return recordDescription(turnId, result);
     }
 
     /** 在尚未存档的初始实例上生成并结算开场，返回可一次性持久化的结果。
@@ -484,11 +568,15 @@ public final class NarrativeApplicationService {
      * @param events 本轮确认事件
      */
     private NarratedTurn confirmedOnly(GameInstance<?> instance, List<ConfirmedEvent> events) {
-        String description = events.isEmpty() ? "本轮状态已更新。"
-                : String.join("\n", events.stream().map(ConfirmedEvent::outcome).toList());
-        return new NarratedTurn(instance, description, List.of("继续行动", "观察四周", "查看状态"), events,
+        Narration display = Narration.receipt(events.stream().map(ConfirmedEvent::outcome).toList());
+        return new NarratedTurn(instance, display.narration(), display.options(), events,
                 gameActionService.actionChoices(instance), true);
     }
+
+    /** 提取模型已校验的提案文案，供无结算事件的回合直接展示。
+     * @param response 模型提案
+     */
+    private static Narration display(NarrativeResponse response) { return new Narration(response.narration(), response.options(), false); }
 
     /** 使用同一份权威实例生成回合和可执行选项。
      * @param instance 当前权威实例
@@ -529,6 +617,9 @@ public final class NarrativeApplicationService {
             confirmedEvents = List.copyOf(confirmedEvents);
             actionChoices = List.copyOf(actionChoices);
         }
+
+        /** 取得可持久化的正文、建议和回执标记。 */
+        public Narration display() { return new Narration(narration, options, receiptOnly); }
     }
 
     /** 读取权威存档并校验客户端修订号。

@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import type { CreationProgress, NarrationStreamEvent, NarrationTurnRequest } from './types'
 import type { ImageJob, ImageSettings, ImageSettingsChange, ImageParameterProfile, ImageProtocol, SceneAsset, SceneBackground, SceneBinding, SceneGeneration, SceneSelection } from './types'
-import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, WorldState, NarrativeSettings, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookDraft, WorldbookDetail, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
+import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, RewindResponse, WorldState, NarrativeSettings, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookDraft, WorldbookDetail, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
 
 const apiRoot = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
@@ -163,6 +163,14 @@ export function deleteWorldbook(id: string): Promise<void> {
   return request<void>(`/games/initialization/worldbooks/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 export function loadGame(gameId: string): Promise<GameInstanceResponse> { return request<GameInstanceResponse>(gamePath(gameId)) }
+/** 恢复目标回合前的游戏状态。
+ * @param gameId 游戏存档标识
+ * @param turnId 可回溯的自由文本回合标识
+ * @param expectedRevision 玩家确认时的修订号
+ */
+export function rewindGame(gameId: string, turnId: string, expectedRevision: number): Promise<RewindResponse> {
+  return request(`${gamePath(gameId)}/rewind`, { method: 'POST', body: JSON.stringify({ turnId, expectedRevision }) })
+}
 export function saveGame(gameId: string, expectedRevision: number): Promise<void> {
   return request<void>(`${gamePath(gameId)}/save`, { method: 'POST', body: JSON.stringify({ expectedRevision }) })
 }
@@ -206,7 +214,7 @@ export async function streamNarration(turn: NarrationTurnRequest, onProgress: (e
   const response = await fetchApi(`${gamePath(turn.gameId)}/narration/turns/${encodeURIComponent(turn.id)}`, {
     method: 'POST',
     headers: { Accept: 'text/event-stream' },
-    body: JSON.stringify({ expectedRevision: turn.expectedRevision, playerInput: turn.playerInput, choiceId: turn.choiceId, history: turn.history, locale: 'zh-CN' }),
+    body: JSON.stringify({ expectedRevision: turn.expectedRevision, playerInput: turn.playerInput, choiceId: turn.choiceId, locale: 'zh-CN' }),
   })
   return readStream<NarrativeResponse, NarrationStreamEvent>(response, onProgress, '回合连接已中断，正在等待确认结果。')
 }

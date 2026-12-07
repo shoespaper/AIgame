@@ -104,7 +104,7 @@ public final class GameInitializationFlow {
                 progress.initial = null;
             }
             status.accept(new CreationProgress("save", null, null, false, "正在保存游戏"));
-            saves.save(progress.confirmed.instance());
+            saves.saveOpening(progress.confirmed.instance(), progress.confirmed.display());
             progress.completed = true;
             return progress.confirmed;
         } finally {

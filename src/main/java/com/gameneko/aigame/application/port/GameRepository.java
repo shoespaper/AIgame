@@ -15,29 +15,98 @@ public interface GameRepository {
 
     void save(GameInstance<?> instance);
 
-    /** 将游玩回合的结算回执和状态一起提交。
-     * @param instance 结算后的权威实例
-     * @param receipt 同次提交的回合回执
+    /** 保存新局开场及其权威状态。
+     * @param instance 开场结算后的实例
+     * @param opening 已确认的开场描写，可为空
      */
-    default void saveWithNarrationReceipt(GameInstance<?> instance, NarrationReceipt receipt) {
-        throw new UnsupportedOperationException("Narration receipt persistence is not supported");
+    default void saveOpening(GameInstance<?> instance, Narration opening) { save(instance); }
+
+    /** 一次提交回合前快照、结算状态与回执。
+     * @param before 回合前的完整权威实例
+     * @param after 回合结算后的权威实例
+     * @param entry 本轮玩家输入、展示内容和结算回执
+     */
+    default void saveTurn(GameInstance<?> before, GameInstance<?> after, TurnEntry entry) {
+        throw new UnsupportedOperationException("Turn persistence is not supported");
     }
 
-    /** 查找可用于断线恢复的权威结算回执。
+    /** 更新最后一轮的描写，保留已经提交的权威状态。
+     * @param instance 当前权威游戏实例
+     * @param turnId 需要完成描写的回合标识
+     * @param narration 已完成的描写或系统回执
+     */
+    default void finishTurn(GameInstance<?> instance, UUID turnId, Narration narration) {}
+
+    /** 读取当前时间线的开场、回合与最近一次回溯记录。
      * @param gameId 游戏存档标识
-     * @param turnId 客户端生成的回合标识
      */
-    default Optional<NarrationReceipt> narrationReceipt(String gameId, UUID turnId) {
-        return Optional.empty();
+    default History history(String gameId) { return new History(null, List.of(), null); }
+
+    /** 恢复目标回合前的实例，原子截断时间线并保存本次回溯回执。
+     * @param current 已在存档锁内核对的当前实例
+     * @param turnId 目标自由文本回合的标识
+     */
+    default GameInstance<?> rewind(GameInstance<?> current, UUID turnId) {
+        throw new UnsupportedOperationException("Rewind persistence is not supported");
     }
 
-    /** 用于重新展示已提交的结算，不保存玩家输入或模型草稿。
-     * @param turnId 该回合的唯一标识
-     * @param revision 该回合已经保存的修订号
+    /** 一次正式叙事或已结算的系统回执。
+     * @param narration 玩家看到的正文
+     * @param options GM 的候选行动
+     * @param receiptOnly 是否为系统回执
+     */
+    record Narration(String narration, List<String> options, boolean receiptOnly) {
+        /** 保存 GM 描写和不可变的候选行动。 */
+        public Narration { options = List.copyOf(options); }
+
+        /** 生成确认结果已提交时使用的系统回执。
+         * @param outcomes 已确认事件的玩家可读结果，可为空列表
+         */
+        public static Narration receipt(List<String> outcomes) {
+            String text = outcomes.isEmpty() ? "本轮状态已更新。" : String.join("\n", outcomes);
+            return new Narration(text, List.of("继续行动", "观察四周", "查看状态"), true);
+        }
+    }
+
+    /** 确定每个回合的标识与可编辑的玩家输入。
+     * @param id 稳定回合标识
+     * @param text 玩家原文或按钮的展示文案
+     * @param editable 是否为可回溯编辑的自由文本
+     */
+    record TurnInput(UUID id, String text, boolean editable) {}
+
+    /** 保存一次已结算的完整回合记录。
+     * @param input 本轮的玩家输入
+     * @param revision 结算后的权威修订号
+     * @param display 当前展示的 GM 描写或系统回执
      * @param events 引擎确认事件
      * @param worldEvents 本轮新增的世界事件
      */
-    record NarrationReceipt(UUID turnId, long revision, List<ConfirmedEvent> events, List<WorldEvent> worldEvents) {}
+    record TurnEntry(TurnInput input, long revision, Narration display,
+                     List<ConfirmedEvent> events, List<WorldEvent> worldEvents) {
+        /** 保证历史中确认事件在读取与展示时不可变。 */
+        public TurnEntry {
+            events = List.copyOf(events);
+            worldEvents = List.copyOf(worldEvents);
+        }
+    }
+
+    /** 保存最近一次回溯的回执，以便同一请求丢失响应后重试。
+     * @param turnId 被回溯的目标回合标识
+     * @param revision 回溯提交后的修订号，前一修订号为请求版本
+     * @param text 待回填的玩家原文
+     */
+    record RewindReceipt(UUID turnId, long revision, String text) {}
+
+    /** 包含目前保留的开场与按提交顺序排列的回合。
+     * @param opening 已确认开场，可为空
+     * @param turns 当前时间线的所有回合
+     * @param lastRewind 最近的回溯回执，可为空
+     */
+    record History(Narration opening, List<TurnEntry> turns, RewindReceipt lastRewind) {
+        /** 拷贝时间线列表，防止读取方修改。 */
+        public History { turns = List.copyOf(turns); }
+    }
 
     /** 删除指定存档，已不存在时视为成功。
      * @param gameId 游戏存档标识

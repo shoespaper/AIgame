@@ -1,6 +1,7 @@
 package com.gameneko.aigame.api;
 
 import com.gameneko.aigame.application.GameRequestException;
+import com.gameneko.aigame.application.NarrativeApplicationService;
 
 import java.util.List;
 
@@ -19,7 +20,8 @@ public record NarrationHttpRequest(long expectedRevision, String playerInput, St
             throw GameRequestException.invalid("行动选项标识无效。");
         }
         List<ConversationMessage> messages = history == null ? List.of() : history;
-        if (messages.size() > 40) messages = messages.subList(messages.size() - 40, messages.size());
+        int limit = NarrativeApplicationService.MAX_HISTORY_MESSAGES;
+        if (messages.size() > limit) messages = messages.subList(messages.size() - limit, messages.size());
         for (ConversationMessage message : messages) {
             if (message == null || !List.of("player", "gm").contains(message.role())
                     || message.text() == null || message.text().length() > 4000) {

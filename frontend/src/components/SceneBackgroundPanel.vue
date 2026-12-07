@@ -4,12 +4,15 @@ import {
   ApiError, getSceneBackground, getSceneImageJob, saveSceneBinding, sceneAssetUrl,
   scenePreviewUrl, selectSceneBackground, startSceneImage, createRequestId,
 } from '../api/client'
-import type { ImageJob, SceneAsset, SceneBackground, SceneGeneration, SceneSelection } from '../api/types'
+import type { ImageJob, SceneAsset, SceneBackground, SceneGeneration, ScenePeriod, SceneSelection, SkyMask } from '../api/types'
+import SceneArtwork from './SceneArtwork.vue'
+import SceneSkyEditor from './SceneSkyEditor.vue'
 import SceneTypeSelect from './SceneTypeSelect.vue'
+import { periodLabels } from './sceneSky'
 import { commonSceneTypes, sceneTypeLabel } from './sceneTypes'
 
 const props = defineProps<{ gameId: string; location: string; revision: number; turnCount: number }>()
-const emit = defineEmits<{ background: [url: string] }>()
+const emit = defineEmits<{ background: [asset: SceneAsset | null, period: ScenePeriod] }>()
 const styles = [
   { name: '奇幻插画', prompt: '奇幻插画，细腻手绘' },
   { name: '电影写实', prompt: '电影级写实，自然材质' },
@@ -18,14 +21,19 @@ const styles = [
 ]
 const lights = [
   { name: '随当前场景', prompt: '' },
-  { name: '清晨柔光', prompt: '清晨的柔光' },
-  { name: '暖色黄昏', prompt: '暖色的黄昏光照' },
-  { name: '幽暗夜色', prompt: '幽暗夜色与局部灯光' },
+  { name: '柔和漫射', prompt: '柔和的漫射光影' },
+  { name: '高反差', prompt: '轮廓清晰的高反差光影' },
 ]
 const maxPromptLength = 2000
 const scene = ref<SceneBackground | null>(null)
 const type = ref('')
 const generationType = ref('')
+const timeChoice = ref<ScenePeriod | 'FOLLOW'>('FOLLOW')
+const requestSky = ref(false)
+const bindingPeriod = ref<ScenePeriod>('BASE')
+const previewPeriod = ref<ScenePeriod>('DAY')
+const skyMask = ref<SkyMask | null>(null)
+const skyEditor = ref(false)
 const name = ref('')
 const style = ref(styles[0].prompt)
 const light = ref('')
@@ -41,16 +49,26 @@ const busy = ref(false)
 const ready = computed(() => job.value?.state === 'READY')
 const sameScene = computed(() => Boolean(job.value && job.value.sceneContextId === scene.value?.sceneContextId))
 const pending = computed(() => job.value?.state === 'GENERATING')
+const generationPeriod = computed(() => timeChoice.value === 'FOLLOW' ? scene.value?.period ?? 'DAY' : timeChoice.value)
+const bindingSource = computed(() => {
+  if (editing.value) return sceneAssetUrl(props.gameId, editing.value.id)
+  return job.value?.state === 'READY' ? scenePreviewUrl(props.gameId, job.value.id) : ''
+})
 const prompt = computed(() => [
   scene.value?.prompt,
   generationType.value && `场景分类：${sceneTypeLabel(generationType.value, scene.value?.typeLabels)}。`,
+  generationPeriod.value === 'BASE' ? '通用底图采用中性光线，减少明显的日影。' : `画面时段以${periodLabels[generationPeriod.value]}为准。`,
+  requestSky.value && '仅让露天或窗外可见的天空透明，完整保留屋顶、山脊、树枝、远处建筑和窗框。',
   `绘图风格：${style.value}。`,
   light.value && `画面光照以${light.value}为准。`,
   extra.value.trim() && `补充描述：${extra.value.trim()}`,
 ].filter(Boolean).join('\n'))
-const hasMatchingAsset = computed(() => (scene.value?.assets ?? []).some(asset => asset.sceneType === generationType.value))
-const canSubmit = computed(() => Boolean(scene.value && !scene.value.background && generationType.value
-  && (scene.value.imageModelConfigured || generationType.value !== scene.value.sceneType)
+const hasMatchingAsset = computed(() => (scene.value?.assets ?? []).some(asset => asset.sceneType === generationType.value
+  && (asset.period ?? 'BASE') === generationPeriod.value))
+const selectableAssets = computed(() => (scene.value?.assets ?? []).filter(asset => !asset.period || asset.period === 'BASE'
+  || asset.period === scene.value?.period))
+const canSubmit = computed(() => Boolean(scene.value && generationType.value
+  && (hasMatchingAsset.value || scene.value.imageModelConfigured || generationType.value !== scene.value.sceneType)
   && (!scene.value.imageModelConfigured || hasMatchingAsset.value || prompt.value.length <= maxPromptLength)))
 const sceneTypes = computed(() => [...new Set([
   ...commonSceneTypes,
@@ -74,13 +92,12 @@ const jobKey = `aigame.imageJob.${props.gameId}`
 function showScene(state: SceneBackground) {
   const changed = scene.value?.sceneContextId !== state.sceneContextId
   scene.value = state
-  if (!busy.value && ((changed && form.value === 'assets')
-      || ((changed || state.background) && form.value === 'generate' && !pending.value))) {
+  if (changed && !busy.value && (form.value === 'assets' || (form.value === 'generate' && !pending.value))) {
     if (job.value?.state === 'READY') showJob(job.value)
     else closeForm()
   }
   if (!state.assets.some(asset => asset.id === assetId.value)) assetId.value = ''
-  emit('background', state.background ? sceneAssetUrl(props.gameId, state.background.id) : '')
+  emit('background', state.background, state.period)
 }
 
 /** 刷新当前匹配，包括同地点的新叙述与回执换场。 */
@@ -124,17 +141,23 @@ function showJob(result: ImageJob) {
   job.value = result
   if (result.state === 'GENERATING') {
     generationType.value = result.sceneType ?? scene.value?.sceneType ?? ''
+    timeChoice.value = result.period ?? 'BASE'
     form.value = 'generate'
     polling = window.setTimeout(() => void readJob(result.id), 1500)
   }
   if (result.state === 'READY') {
     editing.value = null
-    if (form.value !== 'bind') type.value = result.sceneType ?? ''
+    if (form.value !== 'bind') {
+      type.value = result.sceneType ?? ''
+      bindingPeriod.value = result.period ?? 'BASE'
+      previewPeriod.value = result.period && result.period !== 'BASE' ? result.period : scene.value?.period ?? 'DAY'
+      skyMask.value = null
+    }
     form.value = 'bind'
     if (!name.value) name.value = result.location || '场景背景'
   }
   if (result.state === 'FAILED') {
-    if (result.sceneContextId === scene.value?.sceneContextId && !scene.value?.background) {
+    if (result.sceneContextId === scene.value?.sceneContextId) {
       generationType.value = result.sceneType ?? scene.value?.sceneType ?? ''
       form.value = 'generate'
     } else closeForm()
@@ -164,8 +187,10 @@ async function readJob(id: string) {
 
 /** 打开当前场景的生图配置，默认沿用已有类型。 */
 function openGeneration() {
-  if (!scene.value || scene.value.background || busy.value) return
-  generationType.value = scene.value.sceneType ?? ''
+  if (!scene.value || busy.value) return
+  generationType.value = scene.value.sceneType ?? scene.value.background?.sceneType ?? ''
+  timeChoice.value = 'FOLLOW'
+  requestSky.value = Boolean(scene.value.background?.skyMask)
   form.value = 'generate'
   error.value = ''
   message.value = ''
@@ -177,21 +202,24 @@ async function generate() {
   if (!current || !canSubmit.value || busy.value || pending.value) return
   const context = current.sceneContextId
   const selectedType = generationType.value
+  const period = generationPeriod.value
   const input = prompt.value
   busy.value = true
   error.value = ''
   message.value = ''
   const previousJobFinished = job.value?.id === submitted?.requestId && (ready.value || job.value?.state === 'FAILED')
-  const reusingRequest = submitted?.sceneContextId === context && submitted.prompt === input
+  const reusingRequest = submitted?.sceneContextId === context && submitted.prompt === input && submitted.period === period
     && !previousJobFinished && selectedType === current.sceneType
   try {
     const updated = selectedType === current.sceneType ? current : await updateSelection(context, { sceneType: selectedType })
     if (!updated) return
-    if (updated.sceneContextId !== context || updated.background || !updated.imageModelConfigured) {
+    const available = updated.assets.some(asset => asset.sceneType === selectedType && (asset.period ?? 'BASE') === period)
+    if (updated.sceneContextId !== context || available || !updated.imageModelConfigured) {
+      if (available) message.value = '该类型和时段已有素材，剧情匹配时会复用。'
       closeForm()
       return
     }
-    if (!reusingRequest || !submitted) submitted = { requestId: createRequestId(), sceneContextId: context, prompt: input }
+    if (!reusingRequest || !submitted) submitted = { requestId: createRequestId(), sceneContextId: context, prompt: input, period }
     remember(submitted.requestId)
     showJob(await startSceneImage(props.gameId, submitted))
   } catch (cause) {
@@ -232,6 +260,9 @@ function editBinding() {
   editing.value = scene.value.background
   name.value = editing.value.name
   type.value = editing.value.sceneType
+  bindingPeriod.value = editing.value.period ?? 'BASE'
+  previewPeriod.value = scene.value.period
+  skyMask.value = editing.value.skyMask ?? null
   makeDefault.value = false
   form.value = 'bind'
   message.value = ''
@@ -243,15 +274,16 @@ async function bind() {
   const target = editing.value?.id ?? job.value?.id
   if (!target || busy.value) return
   const generated = editing.value === null
-  const apply = generated && sameScene.value
   busy.value = true
   error.value = ''
   try {
-    await saveSceneBinding(props.gameId, target, { name: name.value, sceneType: type.value, makeDefault: makeDefault.value }, generated)
+    const saved = await saveSceneBinding(props.gameId, target, {
+      name: name.value, sceneType: type.value, makeDefault: makeDefault.value, period: bindingPeriod.value, skyMask: skyMask.value,
+    }, generated)
     if (!alive) return
     closeForm()
-    message.value = apply ? '背景已保存并应用。' : '素材绑定已保存。'
     await refresh()
+    message.value = scene.value?.background?.id === saved.id ? '背景已保存并应用。' : '素材绑定已保存。'
   } catch (cause) { report(cause) }
   finally { busy.value = false }
 }
@@ -268,6 +300,8 @@ function closeForm() {
   }
   form.value = null
   editing.value = null
+  skyEditor.value = false
+  skyMask.value = null
   type.value = ''
   makeDefault.value = false
   name.value = ''
@@ -279,6 +313,7 @@ function closeForm() {
 function adjustGeneration() {
   if (!sameScene.value || busy.value) return
   generationType.value = job.value?.sceneType ?? scene.value?.sceneType ?? ''
+  timeChoice.value = job.value?.period ?? 'BASE'
   form.value = 'generate'
   error.value = ''
 }
@@ -289,7 +324,15 @@ function cancelAssetSelection() {
   else form.value = 'generate'
 }
 
-watch(() => props.location, () => emit('background', ''))
+/** 将编辑器确认的选区应用到待保存的素材草稿。
+ * @param next 取色模式和已确认的取色点
+ */
+function applySkyMask(next: SkyMask) {
+  skyMask.value = next
+  skyEditor.value = false
+}
+
+watch(() => props.location, () => emit('background', null, scene.value?.period ?? 'DAY'))
 watch(() => [props.revision, props.turnCount, props.location], () => void refresh())
 onMounted(async () => {
   await refresh()
@@ -311,12 +354,15 @@ onBeforeUnmount(() => {
     <template v-if="scene">
       <details v-if="!form && scene.background" :key="scene.background.id" class="background-thumbnail">
         <summary aria-label="管理当前背景" title="管理当前背景">
-          <img class="scene-preview" :src="sceneAssetUrl(gameId, scene.background.id)" :alt="scene.background.name" />
+          <SceneArtwork class="scene-preview" :src="sceneAssetUrl(gameId, scene.background.id)" :alt="scene.background.name"
+            :period="scene.period" :sky-mask="scene.background.skyMask" />
         </summary>
         <div class="scene-actions">
           <button class="quiet-button compact-button" type="button" :disabled="busy" @click="editBinding">编辑绑定</button>
-          <button v-if="scene.assets.length > 1" class="quiet-button compact-button" type="button"
+          <button v-if="selectableAssets.length > 1" class="quiet-button compact-button" type="button"
             :disabled="busy" @click="form = 'assets'">更换素材</button>
+          <button v-if="scene.imageModelConfigured" class="quiet-button compact-button" type="button"
+            :disabled="busy" @click="openGeneration">生成时段差分</button>
         </div>
       </details>
       <div v-else-if="!form" class="background-empty">
@@ -329,6 +375,12 @@ onBeforeUnmount(() => {
           <label for="scene-type">当前场景类型</label>
           <SceneTypeSelect id="scene-type" v-model="generationType" :types="sceneTypes"
             :labels="scene.typeLabels" :key="scene.sceneContextId" />
+          <label for="scene-period">画面时段</label>
+          <select id="scene-period" v-model="timeChoice">
+            <option value="FOLLOW">跟随剧情 · {{ periodLabels[scene.period] }}</option>
+            <option v-for="(label, period) in periodLabels" :key="period" :value="period">{{ label }}</option>
+          </select>
+          <label class="scene-check"><input v-model="requestSky" type="checkbox" /> 请求透明天空</label>
           <fieldset class="style-field">
             <legend>绘图风格</legend>
             <div class="style-options">
@@ -352,7 +404,7 @@ onBeforeUnmount(() => {
           <p v-if="prompt.length > maxPromptLength" class="form-error" role="alert">提示词超过 {{ maxPromptLength }} 字，请缩短补充描述。</p>
         </fieldset>
         <RouterLink v-if="!scene.imageModelConfigured" :to="{ name: 'settings', hash: '#image-model' }">配置生图模型</RouterLink>
-        <button v-if="scene.assets.length && !ready && !pending" class="quiet-button compact-button assets-button" type="button"
+        <button v-if="selectableAssets.length && !ready && !pending" class="quiet-button compact-button assets-button" type="button"
           :disabled="busy" @click="form = 'assets'">使用已有素材</button>
         <div class="scene-actions">
           <button v-if="ready && sameScene" class="quiet-button compact-button" type="button"
@@ -369,7 +421,7 @@ onBeforeUnmount(() => {
         <label for="scene-assets">选择已有素材</label>
         <select id="scene-assets" v-model="assetId" :disabled="busy">
           <option value="">选择背景</option>
-          <option v-for="asset in scene.assets" :key="asset.id" :value="asset.id">
+          <option v-for="asset in selectableAssets" :key="asset.id" :value="asset.id">
             {{ asset.name }} · {{ sceneTypeLabel(asset.sceneType, scene.typeLabels) }}
           </option>
         </select>
@@ -381,21 +433,41 @@ onBeforeUnmount(() => {
 
       <form v-else-if="form === 'bind'" class="scene-section" @submit.prevent="bind">
         <h3>{{ editing ? '编辑背景绑定' : '保存生成预览' }}</h3>
-        <img v-if="job && ready && !editing" class="scene-preview" :src="scenePreviewUrl(gameId, job.id)" alt="生成的场景背景预览" />
+        <SceneArtwork v-if="bindingSource" class="scene-preview" :src="bindingSource" alt="场景背景预览"
+          :period="previewPeriod" :sky-mask="skyMask" />
+        <div v-if="bindingSource" class="scene-tools">
+          <button class="quiet-button compact-button" type="button" :disabled="busy" @click="skyEditor = true">点选天空</button>
+          <button v-if="skyMask" class="quiet-button compact-button" type="button" :disabled="busy" @click="skyMask = null">清除遮罩</button>
+          <label class="scene-check"><input type="checkbox" :checked="skyMask?.mode === 'ALPHA'" :disabled="busy"
+            @change="skyMask = skyMask?.mode === 'ALPHA' ? null : { mode: 'ALPHA' }" /> 使用原图透明区域</label>
+        </div>
+        <label v-if="skyMask" for="sky-preview-period">天空预览时段</label>
+        <select v-if="skyMask" id="sky-preview-period" v-model="previewPeriod">
+          <option v-for="(label, period) in periodLabels" v-show="period !== 'BASE'" :key="period" :value="period">{{ label }}</option>
+        </select>
         <p v-if="!editing && !sameScene">场景已切换。这张图会保存到素材库。</p>
+        <p v-else-if="bindingPeriod !== 'BASE' && bindingPeriod !== scene.period">剧情进入该时段时会自动匹配此素材。</p>
         <label for="asset-name">素材名称</label>
         <input id="asset-name" v-model.trim="name" maxlength="100" required />
         <label for="asset-type">绑定类型</label>
         <SceneTypeSelect id="asset-type" v-model="type" :types="sceneTypes" :labels="scene.typeLabels" />
         <p v-if="type">类型 ID：{{ type }}</p>
+        <label for="asset-period">绑定时段</label>
+        <select id="asset-period" v-model="bindingPeriod">
+          <option v-for="(label, period) in periodLabels" :key="period" :value="period">{{ label }}</option>
+        </select>
         <label class="scene-check"><input v-model="makeDefault" type="checkbox" /> 设为该类型的默认背景</label>
         <div class="scene-actions">
-          <button v-if="!editing && sameScene && !scene.background" class="quiet-button compact-button" type="button"
+          <button v-if="!editing && sameScene" class="quiet-button compact-button" type="button"
             :disabled="busy" @click="adjustGeneration">返回调整</button>
           <button v-else class="quiet-button compact-button" type="button" :disabled="busy" @click="closeForm">关闭</button>
-          <button class="primary-button compact-button" type="submit" :disabled="busy || !name || !type">{{ !editing && sameScene ? '保存并应用' : '保存' }}</button>
+          <button class="primary-button compact-button" type="submit" :disabled="busy || !name || !type">
+            {{ !editing && sameScene && (bindingPeriod === 'BASE' || bindingPeriod === scene.period) ? '保存并应用' : '保存' }}
+          </button>
         </div>
       </form>
+      <SceneSkyEditor v-if="skyEditor && bindingSource" :src="bindingSource" :mask="skyMask"
+        @apply="applySkyMask" @cancel="skyEditor = false" />
       <p v-if="pending" role="status">正在生成背景，你可以继续游玩。</p>
       <button v-if="job && pending && error" type="button" class="secondary-button compact-button" @click="readJob(job.id)">查询任务</button>
     </template>
@@ -411,6 +483,7 @@ onBeforeUnmount(() => {
 .background-empty { justify-content: space-between; }
 .background-empty p { min-width: 0; font-size: 12px; }
 .scene-actions { justify-content: flex-end; flex-wrap: wrap; }
+.scene-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .compact-button { flex: 0 0 auto; min-height: 28px; padding: 0 7px; font-size: 11px; white-space: nowrap; }
 h2, h3, p { margin: 0; }
 h2 { font-size: 15px; }

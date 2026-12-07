@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { downloadLogs } from '../api/client'
-import { narrationFont, useDisplaySettings } from '../stores/displaySettings'
+import { narrationFont, narrationTransparency, useDisplaySettings } from '../stores/displaySettings'
 
 const route = useRoute()
 const router = useRouter()
@@ -123,8 +123,13 @@ onBeforeUnmount(() => {
             </div>
             <input id="narration-font-size" v-model.number="display.narrationFontSize" type="range"
               :min="narrationFont.min" :max="narrationFont.max" step="1" />
-            <button class="reset-font-size" type="button"
-              @click="display.narrationFontSize = narrationFont.defaultSize">恢复默认</button>
+            <div class="font-size-row">
+              <label for="gm-transparency">GM 输出框透明度</label>
+              <output for="gm-transparency">{{ display.gmTransparency }}%</output>
+            </div>
+            <input id="gm-transparency" v-model.number="display.gmTransparency" type="range"
+              :min="narrationTransparency.min" :max="narrationTransparency.max" step="5" />
+            <button class="reset-font-size" type="button" @click="display.reset">恢复默认</button>
           </section>
         </div>
       </div>

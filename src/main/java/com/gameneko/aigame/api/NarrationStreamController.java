@@ -81,7 +81,7 @@ public final class NarrationStreamController {
             String requestId = MDC.get(RequestLoggingFilter.REQUEST_ID);
             Thread.startVirtualThread(() -> DiagnosticLog.withAsyncModelCalls(() -> execute(key, attached, stream, requestId)));
         } else {
-            attached.result().thenAccept(event -> finish(stream, event));
+            attached.result().thenAccept(event -> finish(key, stream, event));
         }
         return stream;
     }
@@ -101,7 +101,10 @@ public final class NarrationStreamController {
                     .map(message -> new ConversationMessage(message.role(), message.text())).toList();
             Consumer<AttemptFailure> onFailure = failure -> send(stream,
                     new StreamEvent("attempt_failed", failure.attempt(), failure.message(), null, null));
-            Consumer<NarratedTurn> onCommit = receipt -> send(stream, result("committed", receipt));
+            Consumer<NarratedTurn> onCommit = receipt -> {
+                narratives.checkTurnRevision(key.gameId(), receipt.instance().revision());
+                send(stream, result("committed", receipt));
+            };
             if (request.choiceId() != null) {
                 terminal = result("complete", narratives.retryChoice(key.gameId(), request.expectedRevision(), key.turnId(),
                         request.choiceId(), request.locale(), history, onFailure, onCommit));
@@ -133,15 +136,27 @@ public final class NarrationStreamController {
             synchronized (sessions) { sessions.remove(key, session); }
         }
         session.result().complete(terminal);
-        finish(stream, terminal);
+        finish(key, stream, terminal);
     }
 
-    /** 发送终止事件并关闭当前订阅。
+    /** 核对缓存结果的修订号，发送终止事件并关闭当前订阅。
+     * @param key 游戏及回合标识
      * @param stream 当前流连接
      * @param event 已完成或失败的回合事件
      */
-    private static void finish(SseEmitter stream, StreamEvent event) {
-        send(stream, event);
+    private void finish(TurnKey key, SseEmitter stream, StreamEvent event) {
+        StreamEvent terminal = event;
+        if (event.result() != null) {
+            try {
+                narratives.checkTurnRevision(key.gameId(), event.result().game().revision());
+            } catch (GameRequestException failure) {
+                terminal = failed(failure.code().name(), "游戏状态已更新，请根据当前状态重新发送。");
+            } catch (RuntimeException failure) {
+                DiagnosticLog.requestFailed(ROUTE, 500, "NARRATION_STREAM_FAILED", null, null, null, failure);
+                terminal = failed("RESULT_UNCONFIRMED", "暂时无法确认回合结果，请查询后再继续。");
+            }
+        }
+        send(stream, terminal);
         stream.complete();
     }
 

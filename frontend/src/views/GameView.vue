@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { EngineActionChoice } from '../api/types'
+import { ApiError, sceneAssetUrl } from '../api/client'
+import type { EngineActionChoice, HistoryTurn, SceneAsset, ScenePeriod } from '../api/types'
 import { useGameStore } from '../stores/game'
 import { useDisplaySettings } from '../stores/displaySettings'
 import ActionPopover from '../components/ActionPopover.vue'
@@ -9,6 +10,7 @@ import NarrationRetryNotice from '../components/NarrationRetryNotice.vue'
 import CreateGameFlow from '../components/CreateGameFlow.vue'
 import StatusSidebar from '../components/StatusSidebar.vue'
 import SceneBackgroundPanel from '../components/SceneBackgroundPanel.vue'
+import SceneArtwork from '../components/SceneArtwork.vue'
 import { isApBattleActive, isApHungry, parseApBattlePoints } from '../components/statusPresentation'
 import SavesView from './SavesView.vue'
 
@@ -20,7 +22,8 @@ const answer = ref(''); const error = ref('')
 const answerField = ref<HTMLInputElement | null>(null)
 const currentWorld = computed(() => store.game?.world)
 const sceneKey = computed(() => [currentWorld.value?.currentRegion, currentWorld.value?.location].join(' / '))
-const background = ref('')
+const background = ref<SceneAsset | null>(null)
+const backgroundPeriod = ref<ScenePeriod>('DAY')
 const compactLayout = window.matchMedia('(max-width: 1000px)')
 const showStatus = ref(!compactLayout.matches)
 const showBackground = ref(!compactLayout.matches)
@@ -29,11 +32,15 @@ const showHistory = ref(false)
 const historyToggle = ref<HTMLButtonElement | null>(null)
 const historyClose = ref<HTMLButtonElement | null>(null)
 const historyLog = ref<HTMLElement | null>(null)
+const rewindDialog = ref<HTMLDialogElement | null>(null)
+const rewindCancel = ref<HTMLButtonElement | null>(null)
+const rewindError = ref('')
+const rewindTarget = ref<{ turn: HistoryTurn; number: number; last: number; revision: number; trigger: HTMLButtonElement } | null>(null)
 const page = ref(0)
 const readingPane = ref<HTMLElement | null>(null)
 const pages = computed(() => paragraphs(store.narration?.narration ?? ''))
 const hasNext = computed(() => page.value + 1 < pages.value.length)
-const turnBusy = computed(() => store.acting || !!store.pendingTurn)
+const turnBusy = computed(() => store.acting || !!store.pendingTurn || store.rewinding)
 const battleActive = computed(() => store.game?.rulesetId === 'ap' && isApBattleActive(store.game.rulesetState))
 const apExhausted = computed(() => store.game?.rulesetId === 'ap' && parseApBattlePoints(store.game.rulesetState)?.current === 0)
 const hungryInBattle = computed(() => battleActive.value && isApHungry(store.game?.rulesetState ?? null))
@@ -117,6 +124,75 @@ function closeHistory() {
   historyToggle.value?.focus({ preventScroll: true })
 }
 
+/** 更新当前场景背景与显示时段。
+ * @param asset 服务端匹配的素材，缺图时为空
+ * @param period 当前剧情对应的画面时段
+ */
+function showSceneArt(asset: SceneAsset | null, period: ScenePeriod) {
+  background.value = asset
+  backgroundPeriod.value = period
+}
+
+/** 展示即将回溯的区间和玩家原文，默认聚焦取消。
+ * @param turn 目标回合的权威归档
+ * @param number 目标回合的展示编号，从 1 开始
+ * @param event 触发回溯按钮的点击事件
+ */
+async function openRewind(turn: HistoryTurn, number: number, event: MouseEvent) {
+  const trigger = event.currentTarget
+  if (!store.game || turnBusy.value || store.saving || !(trigger instanceof HTMLButtonElement)) return
+  rewindError.value = ''
+  rewindTarget.value = { turn, number, last: store.turns.length, revision: store.game.revision, trigger }
+  await nextTick()
+  if (!rewindTarget.value || !rewindDialog.value) return
+  rewindDialog.value.showModal()
+  rewindCancel.value?.focus()
+}
+
+/** 关闭回溯弹窗，按需将焦点交回目标按钮。
+ * @param restoreFocus 取消时恢复触发按钮的焦点
+ */
+function closeRewind(restoreFocus: boolean) {
+  const trigger = rewindTarget.value?.trigger
+  rewindDialog.value?.close()
+  rewindTarget.value = null
+  if (!restoreFocus) return
+  const focus = trigger?.isConnected ? trigger : historyClose.value
+  focus?.focus({ preventScroll: true })
+}
+
+/** 在回溯尚未提交时取消确认。 */
+function cancelRewind() {
+  if (!store.rewinding) closeRewind(true)
+}
+
+/** 确认回溯，按服务端返回的状态更新场景并回填原文。 */
+async function confirmRewind() {
+  const target = rewindTarget.value
+  const id = gameId.value
+  if (!target || store.rewinding) return
+  rewindError.value = ''
+  try {
+    const original = await store.rewind(target.turn.id, target.revision)
+    if (original === undefined || id !== gameId.value) return
+    closeRewind(false)
+    closeHistory()
+    answer.value = original
+    await nextTick()
+    answerField.value?.focus()
+    answerField.value?.setSelectionRange(original.length, original.length)
+  } catch (cause) {
+    if (id !== gameId.value) return
+    const message = cause instanceof Error ? cause.message : '回溯失败，请重试。'
+    if (cause instanceof ApiError && (cause.code === 'REVISION_MISMATCH' || cause.code === 'REWIND_UNAVAILABLE')) {
+      closeRewind(true)
+      store.error = message
+    } else {
+      rewindError.value = message
+    }
+  }
+}
+
 /** 在确认卡出现时将键盘焦点移到标题，以便先阅读交付明细。 */
 function focusConfirmation() { confirmationHeading.value?.focus() }
 watch(pendingConfirmation, focusConfirmation, { flush: 'post' })
@@ -140,7 +216,7 @@ async function execute(choice: EngineActionChoice) {
 async function send() {
   const text = answer.value
   const id = gameId.value
-  if (!text.trim() || store.acting || store.pendingTurn || pendingConfirmation.value || apExhausted.value) return
+  if (!text.trim() || turnBusy.value || pendingConfirmation.value || apExhausted.value) return
   answer.value = ''
   try {
     if (await store.speak(text)) return
@@ -169,9 +245,10 @@ async function restoreAnswer(id: string, text: string) {
 watch(gameId, async (id, _, onCleanup) => {
   error.value = ''
   answer.value = ''
-  background.value = ''
+  background.value = null
   page.value = 0
   showHistory.value = false
+  closeRewind(false)
   if (!id || (!store.loading && store.game?.gameId === id)) return
   let active = true
   onCleanup(() => { active = false })
@@ -203,7 +280,7 @@ watch(gameId, async (id, _, onCleanup) => {
           <span class="panel-icon" aria-hidden="true"></span>
         </button>
         <div class="rail-commands">
-          <button class="rail-button" type="button" :disabled="store.saving" @click="store.save">保存</button>
+          <button class="rail-button" type="button" :disabled="store.saving || store.rewinding" @click="store.save">保存</button>
           <button class="rail-button" type="button" @click="router.push('/')">退出</button>
         </div>
       </nav>
@@ -212,8 +289,10 @@ watch(gameId, async (id, _, onCleanup) => {
         :action-choices="store.game.actionChoices" :acting="turnBusy || !!pendingConfirmation" @execute="execute" />
       <div class="novel-main">
         <section class="novel-stage" aria-label="当前场景">
-          <img v-if="background" :key="background" :src="background" class="stage-image" alt="" @error="background = ''" />
-          <article class="novel-narration" :class="{ 'can-advance': hasNext && !turnBusy }" :inert="showHistory" @click="advance">
+          <SceneArtwork v-if="background" class="stage-image" :src="sceneAssetUrl(gameId, background.id)"
+            :period="backgroundPeriod" :sky-mask="background.skyMask" alt="" />
+          <article class="novel-narration" :class="{ 'can-advance': hasNext && !turnBusy }" :inert="showHistory"
+            :style="{ '--gm-alpha': 1 - display.gmTransparency / 100 }" @click="advance">
             <div class="narration-heading">
               <div>
                 <strong>{{ !turnBusy && store.narration?.receiptOnly ? '系统' : 'GM' }}</strong>
@@ -234,12 +313,32 @@ watch(gameId, async (id, _, onCleanup) => {
               <button ref="historyClose" class="quiet-button history-button" type="button" @click="closeHistory">关闭</button>
             </header>
             <div ref="historyLog" class="history-log" tabindex="0" aria-label="历史消息">
-              <article v-for="(message, index) in store.conversation" :key="index" class="history-entry" :class="message.role">
-                <strong>{{ message.role === 'player' ? '你' : message.role === 'system' ? '系统' : 'GM' }}</strong>
-                <p>{{ message.text }}</p>
+              <article v-if="store.opening" class="history-entry">
+                <strong>{{ store.opening.receiptOnly ? '系统' : 'GM' }}</strong>
+                <small class="history-turn-label">开场</small>
+                <p>{{ store.opening.narration }}</p>
               </article>
-              <p v-if="!store.conversation.length">还没有历史记录。</p>
+              <div v-for="(turn, index) in store.turns" :key="turn.id" class="history-group">
+                <article class="history-entry player">
+                  <div class="history-input">
+                    <strong>你</strong><small class="history-turn-label">第 {{ index + 1 }} 回合</small>
+                    <p>{{ turn.text }}</p>
+                  </div>
+                  <button v-if="turn.editable" class="quiet-button rewind-button" type="button"
+                    :aria-label="`回到第 ${index + 1} 回合输入前`" :title="`回到第 ${index + 1} 回合输入前`"
+                    aria-haspopup="dialog" aria-controls="rewind-dialog" :disabled="turnBusy || store.saving"
+                    @click="openRewind(turn, index + 1, $event)"><span aria-hidden="true">↶</span></button>
+                </article>
+                <article class="history-entry">
+                  <strong>{{ turn.display.receiptOnly ? '系统' : 'GM' }}</strong>
+                  <p>{{ turn.display.narration }}</p>
+                </article>
+              </div>
+              <p v-if="!store.opening && !store.turns.length">还没有历史记录。</p>
             </div>
+            <footer v-if="store.turns.length || store.opening" class="history-footer">
+              {{ store.turns.length ? `历史记录截至第 ${store.turns.length} 回合` : '历史记录截至开场' }}
+            </footer>
           </section>
         </section>
         <div v-if="store.error || store.notice" class="message-bar" :class="{ error: store.error }" role="status">{{ store.error || store.notice }}</div>
@@ -255,9 +354,9 @@ watch(gameId, async (id, _, onCleanup) => {
           </dl>
           <p>请先确认或取消，再继续对话。</p>
           <div class="confirmation-actions">
-            <button class="primary-button" type="button" :disabled="store.acting || !!store.pendingTurn"
+            <button class="primary-button" type="button" :disabled="turnBusy"
               @click="execute(store.pendingConfirmation)">{{ store.pendingConfirmation.label }}</button>
-            <button v-if="cancelChoice" class="secondary-button" type="button" :disabled="store.acting || !!store.pendingTurn"
+            <button v-if="cancelChoice" class="secondary-button" type="button" :disabled="turnBusy"
               @click="execute(cancelChoice)">{{ cancelChoice.label }}</button>
           </div>
         </section>
@@ -294,9 +393,32 @@ watch(gameId, async (id, _, onCleanup) => {
       </nav>
       <SceneBackgroundPanel v-show="showBackground" id="game-background" class="background-panel-slot"
         :key="gameId" :game-id="gameId" :location="sceneKey"
-        :revision="store.game.revision" :turn-count="store.conversation.length"
-        @background="background = $event" />
+        :revision="store.game.revision" :turn-count="store.turns.length"
+        @background="showSceneArt" />
     </div>
+    <dialog id="rewind-dialog" ref="rewindDialog" class="rewind-dialog" aria-labelledby="rewind-title"
+      aria-describedby="rewind-summary" @cancel.prevent="cancelRewind">
+      <template v-if="rewindTarget">
+        <h2 id="rewind-title"><span aria-hidden="true">↶</span>回到第 {{ rewindTarget.number }} 回合输入前？</h2>
+        <div id="rewind-summary">
+          <p>确认后，<strong>{{ rewindTarget.last === rewindTarget.number ? `第 ${rewindTarget.number} 回合` :
+            `第 ${rewindTarget.number} 至第 ${rewindTarget.last} 回合` }}</strong>的行动、叙事和进度将被清除，无法恢复。</p>
+          <p>人物、任务和地点等会回到当时的状态，生图素材会保留。</p>
+        </div>
+        <figure class="rewind-quote">
+          <figcaption>将回填到输入框的原文</figcaption>
+          <blockquote>{{ rewindTarget.turn.text }}</blockquote>
+        </figure>
+        <p v-if="answer.trim()" class="rewind-warning">未发送的草稿会被原文替换。</p>
+        <p v-if="rewindError" class="rewind-warning" role="alert">{{ rewindError }}</p>
+        <div class="rewind-actions">
+          <button ref="rewindCancel" type="button" class="secondary-button" :disabled="store.rewinding" @click="cancelRewind">取消</button>
+          <button type="button" class="primary-button rewind-confirm" :disabled="store.rewinding" @click="confirmRewind">
+            {{ store.rewinding ? '正在回溯…' : '确认回溯' }}
+          </button>
+        </div>
+      </template>
+    </dialog>
   </section>
   <p v-else class="loading-state" role="status">正在加载存档…</p>
 </template>
@@ -354,9 +476,9 @@ watch(gameId, async (id, _, onCleanup) => {
   border: 1px solid #3e465b; border-top: 0;
   background: radial-gradient(ellipse at 54% 35%, #313c56 0%, #1b2335 52%, #141926 100%);
 }
-.stage-image { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.novel-stage > .stage-image { position: absolute; z-index: -2; inset: 0; }
 .novel-stage::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(0deg, #101521bc, transparent 65%); pointer-events: none; }
-.novel-narration { position: relative; width: 100%; min-width: 0; min-height: 142px; padding: 13px 16px; background: #121725f5; border: 1px solid #767689; border-left: 3px solid var(--accent); border-radius: 9px; }
+.novel-narration { position: relative; width: 100%; min-width: 0; min-height: 142px; padding: 13px 16px; background: rgb(18 23 37 / var(--gm-alpha, .95)); border: 1px solid #767689; border-left: 3px solid var(--accent); border-radius: 9px; }
 .novel-narration.can-advance { padding-bottom: calc(13px + var(--compact-control-height)); cursor: pointer; }
 .novel-narration[inert] { visibility: hidden; }
 .narration-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--accent-strong); }
@@ -376,15 +498,41 @@ watch(gameId, async (id, _, onCleanup) => {
 .history-button { min-height: 28px; padding: 3px 7px; border-color: transparent; font-size: 11px; white-space: nowrap; }
 .history-layer {
   position: absolute; inset: 0; z-index: 1; display: grid;
-  grid-template-rows: auto minmax(0, 1fr); background: #101622ca; backdrop-filter: blur(2px);
+  grid-template-rows: auto minmax(0, 1fr) auto; background: #101622c7; backdrop-filter: blur(2px);
 }
 .history-layer header { justify-content: space-between; padding: 9px clamp(12px, 3vw, 30px); border-bottom: 1px solid #c0c7db38; }
-.history-layer h2 { margin: 0; font-size: 13px; }
+.history-layer h2 { margin: 0; font-size: 13px; font-weight: 650; }
 .history-log { overflow-y: auto; padding: 0 clamp(12px, 3vw, 30px) 10px; font-size: 13px; }
 .history-entry { padding: 10px 0; border-bottom: 1px solid #c0c7db38; }
 .history-entry strong { color: var(--accent-strong); font-size: 12px; }
+.history-entry.player {
+  display: flex; align-items: start; justify-content: space-between; gap: 9px;
+  margin-top: 9px; padding: 7px 9px; border: 1px solid #405653; border-radius: 7px; background: #1a2b2c;
+}
 .history-entry.player strong { color: var(--teal); }
+.history-turn-label { margin-left: 8px; color: var(--muted); font-size: 11px; }
 .history-entry p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.history-input { min-width: 0; }
+.rewind-button { flex: 0 0 34px; min-height: 34px; padding: 0; font: 22px/1 system-ui, sans-serif; color: var(--accent-strong); }
+.rewind-button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.history-footer { padding: 7px clamp(12px, 3vw, 30px); border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.rewind-dialog {
+  width: min(470px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: clamp(15px, 4vw, 23px);
+  border: 1px solid #736052; border-radius: 12px; background: #192427; color: var(--text);
+  box-shadow: 0 24px 76px #000b;
+}
+.rewind-dialog::backdrop { background: #080e12bc; backdrop-filter: blur(3px); }
+.rewind-dialog h2 { display: flex; align-items: center; gap: 10px; font-size: clamp(18px, 4vw, 23px); }
+.rewind-dialog h2 span { padding: 5px 8px; color: var(--danger); border: 1px solid #775247; border-radius: 6px; font: 24px/1 system-ui; }
+.rewind-dialog p { margin: 0 0 6px; line-height: 1.55; }
+.rewind-dialog strong, .rewind-warning { color: #f2b5a5; }
+.rewind-quote { margin: 12px 0; padding: 9px 12px; border-left: 2px solid var(--teal); border-radius: 0 5px 5px 0; background: #111d21; }
+.rewind-quote figcaption { color: var(--teal); font-size: 12px; }
+.rewind-quote blockquote { margin: 4px 0 0; max-height: 124px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rewind-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; margin-top: 12px; }
+.rewind-dialog button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.rewind-confirm { background: #ebad9d; border-color: #ebad9d; }
+.rewind-confirm:hover { background: #f8c3b5; border-color: #f8c3b5; }
 @media (max-width: 1000px) {
   .novel-layout { --rail-width: 36px; grid-template-columns: var(--rail-width) 0 minmax(0, 1fr) 0 var(--rail-width); }
   .novel-main { padding-inline: 6px; }

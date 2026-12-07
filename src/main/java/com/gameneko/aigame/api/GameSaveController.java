@@ -4,6 +4,7 @@ import com.gameneko.aigame.application.GameRequestException;
 
 import com.gameneko.aigame.application.GameActionService;
 import com.gameneko.aigame.application.GameSaveService;
+import com.gameneko.aigame.application.GameSaveService.PlayState;
 import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.logging.DiagnosticLog;
 import org.springframework.http.HttpStatus;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.UUID;
 
 /** Thin HTTP adapter for save/load and typed game commands. */
 @RestController
@@ -74,9 +76,40 @@ public final class GameSaveController {
      */
     @GetMapping("/{gameId}")
     public GameInstanceResponse get(@PathVariable String gameId) {
-        GameInstance<?> instance = saveService.load(gameId);
-        return GameInstanceResponse.from(instance, List.of(), actionService.actionChoices(instance));
+        return playResponse(saveService.loadPlayState(gameId));
     }
+
+    /** 将指定的玩家文字回合回溯到提交前，并返回可直接更新游玩页的数据。
+     * @param gameId 游戏存档标识
+     * @param request 玩家确认的回合标识与预期修订号
+     */
+    @PostMapping("/{gameId}/rewind")
+    public RewindResponse rewind(@PathVariable String gameId, @RequestBody RewindRequest request) {
+        if (request == null || request.turnId() == null || request.expectedRevision() == null || request.expectedRevision() < 0) {
+            throw GameRequestException.invalid("请选择有效的回合和存档版本。");
+        }
+        PlayState play = saveService.rewind(gameId, request.expectedRevision(), request.turnId());
+        return new RewindResponse(playResponse(play), play.history().lastRewind().text());
+    }
+
+    /** 将读取或恢复后的权威状态和历史组合为前端响应。
+     * @param play 同一读写操作取得的游玩状态
+     */
+    private GameInstanceResponse playResponse(PlayState play) {
+        return GameInstanceResponse.from(play.instance(), List.of(), actionService.actionChoices(play.instance()), play.history());
+    }
+
+    /** 玩家确认的回溯目标。
+     * @param turnId 要编辑的自由文本回合标识
+     * @param expectedRevision 确认时的当前存档修订号
+     */
+    public record RewindRequest(UUID turnId, Long expectedRevision) {}
+
+    /** 回溯提交后的状态及待编辑原文。
+     * @param game 已恢复的游戏及截断后的历史
+     * @param playerInput 待回填的玩家原文
+     */
+    public record RewindResponse(GameInstanceResponse game, String playerInput) {}
 
     /** 返回全部存档的轻量元数据，避免列表页加载完整引擎状态。 */
     @GetMapping

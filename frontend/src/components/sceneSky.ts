@@ -2,7 +2,7 @@ import type { ScenePeriod } from '../api/types'
 
 export const skyWidth = 720
 export const skyHeight = 405
-export const maxSkySeeds = 32
+export const maxSkySeeds = 128
 export const periodLabels: Record<ScenePeriod, string> = {
   BASE: '通用底图', DAWN: '清晨', DAY: '白天', DUSK: '黄昏', NIGHT: '夜晚',
 }

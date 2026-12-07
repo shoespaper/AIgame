@@ -324,6 +324,18 @@ function cancelAssetSelection() {
   else form.value = 'generate'
 }
 
+/** 切换待保存的天空模式，手动选区确认后才替换当前设置。
+ * @param event 天空模式下拉框的变更事件
+ */
+function changeSkyMode(event: Event) {
+  const select = event.target as HTMLSelectElement
+  if (select.value === 'COLOR') {
+    skyEditor.value = true
+    return
+  }
+  skyMask.value = select.value === 'ALPHA' ? { mode: 'ALPHA' } : null
+}
+
 /** 将编辑器确认的选区应用到待保存的素材草稿。
  * @param next 取色模式和已确认的取色点
  */
@@ -435,12 +447,16 @@ onBeforeUnmount(() => {
         <h3>{{ editing ? '编辑背景绑定' : '保存生成预览' }}</h3>
         <SceneArtwork v-if="bindingSource" class="scene-preview" :src="bindingSource" alt="场景背景预览"
           :period="previewPeriod" :sky-mask="skyMask" />
-        <div v-if="bindingSource" class="scene-tools">
-          <button class="quiet-button compact-button" type="button" :disabled="busy" @click="skyEditor = true">点选天空</button>
-          <button v-if="skyMask" class="quiet-button compact-button" type="button" :disabled="busy" @click="skyMask = null">清除遮罩</button>
-          <label class="scene-check"><input type="checkbox" :checked="skyMask?.mode === 'ALPHA'" :disabled="busy"
-            @change="skyMask = skyMask?.mode === 'ALPHA' ? null : { mode: 'ALPHA' }" /> 使用原图透明区域</label>
-        </div>
+        <template v-if="bindingSource">
+          <label for="sky-mode">天空模式</label>
+          <select id="sky-mode" :value="skyEditor ? 'COLOR' : (skyMask?.mode ?? 'OFF')" :disabled="busy" @change="changeSkyMode">
+            <option value="OFF">关闭</option>
+            <option value="COLOR">手动点选</option>
+            <option value="ALPHA">使用原图透明区域</option>
+          </select>
+          <button v-if="skyMask?.mode === 'COLOR'" class="quiet-button compact-button sky-edit-button" type="button"
+            :disabled="busy" @click="skyEditor = true">编辑选区</button>
+        </template>
         <label v-if="skyMask" for="sky-preview-period">天空预览时段</label>
         <select v-if="skyMask" id="sky-preview-period" v-model="previewPeriod">
           <option v-for="(label, period) in periodLabels" v-show="period !== 'BASE'" :key="period" :value="period">{{ label }}</option>
@@ -483,7 +499,7 @@ onBeforeUnmount(() => {
 .background-empty { justify-content: space-between; }
 .background-empty p { min-width: 0; font-size: 12px; }
 .scene-actions { justify-content: flex-end; flex-wrap: wrap; }
-.scene-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sky-edit-button { justify-self: start; }
 .compact-button { flex: 0 0 auto; min-height: 28px; padding: 0 7px; font-size: 11px; white-space: nowrap; }
 h2, h3, p { margin: 0; }
 h2 { font-size: 15px; }

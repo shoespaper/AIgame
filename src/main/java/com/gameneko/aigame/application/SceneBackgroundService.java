@@ -38,7 +38,7 @@ import java.util.stream.Stream;
 public final class SceneBackgroundService {
     private static final int MAX_ACTIVE_JOBS = 3;
     private static final int MASK_PIXELS = 720 * 405;
-    private static final int MAX_MASK_SEEDS = 32;
+    private static final int MAX_MASK_SEEDS = 128;
     private final GameRepository games;
     private final ImageModelSettings settings;
     private final ImageGenerationClient client;

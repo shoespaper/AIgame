@@ -36,6 +36,7 @@ export const useGameStore = defineStore('game', {
     loading: false,
     loadRequestId: 0,
     saving: false,
+    saveToastTimer: null as number | null,
     acting: false,
     rewinding: false,
     error: '',
@@ -57,6 +58,11 @@ export const useGameStore = defineStore('game', {
   actions: {
     remember(gameId: string) { localStorage.setItem(CURRENT_GAME_KEY, gameId) },
     clearMessages() { this.error = ''; this.notice = '' },
+    /** 清除保存成功提示及其自动关闭计时器。 */
+    clearSaveToast() {
+      if (this.saveToastTimer !== null) window.clearTimeout(this.saveToastTimer)
+      this.saveToastTimer = null
+    },
     /** 清理上一条消息的浮现提示和游玩回合错误。 */
     clearTurnMessages() {
       if (this.retryTimer !== null) window.clearTimeout(this.retryTimer)
@@ -89,6 +95,7 @@ export const useGameStore = defineStore('game', {
         this.opening = null
         this.turns = []
         this.pendingTurn = null
+        this.clearSaveToast()
         this.clearTurnMessages()
         this.clearMessages()
       }
@@ -126,6 +133,7 @@ export const useGameStore = defineStore('game', {
     async load(gameId: string) {
       const requestId = ++this.loadRequestId
       this.loading = true; this.clearMessages()
+      this.clearSaveToast()
       try {
         const game = await loadGame(gameId)
         if (requestId !== this.loadRequestId) return
@@ -179,15 +187,31 @@ export const useGameStore = defineStore('game', {
         this.rewinding = false
       }
     },
+    /** 保存当前服务端修订，确认成功后显示一秒浮层提示。 */
     async save() {
-      if (!this.game || this.rewinding || this.pendingConfirmation) return
-      this.saving = true; this.clearMessages()
+      if (!this.game || this.saving || this.rewinding || this.pendingConfirmation) return
+      const { gameId, revision } = this.game
+      this.saving = true
+      this.clearMessages()
       try {
-        await saveGame(this.game.gameId, this.game.revision)
-        this.notice = '存档已确认。'
-        this.events.push(event('system', '存档完成', `修订号 ${this.game.revision} 已写入服务器。`))
-      } catch (cause) { if (cause instanceof ApiError && cause.code === 'REVISION_MISMATCH') { await this.load(this.game.gameId); this.notice = '存档已更新，已刷新最新状态。'; return }; this.error = cause instanceof Error ? cause.message : '保存失败'; throw cause
-      } finally { this.saving = false }
+        await saveGame(gameId, revision)
+        if (this.game?.gameId !== gameId) return
+
+        this.clearSaveToast()
+        this.saveToastTimer = window.setTimeout(() => { this.saveToastTimer = null }, 1000)
+        this.events.push(event('system', '存档完成', `修订号 ${revision} 已写入服务器。`))
+      } catch (cause) {
+        if (this.game?.gameId !== gameId) return
+        if (cause instanceof ApiError && cause.code === 'REVISION_MISMATCH') {
+          await this.load(gameId)
+          this.notice = '存档已更新，已刷新最新状态。'
+          return
+        }
+        this.error = cause instanceof Error ? cause.message : '保存失败'
+        throw cause
+      } finally {
+        this.saving = false
+      }
     },
     /** 发送自由文本或直接执行已确认的引擎选项。 */
     /** @param input 玩家自由输入或直接选项的展示文字 */
@@ -264,6 +288,7 @@ export const useGameStore = defineStore('game', {
     reset() {
       this.game = null; this.events = []; this.narration = null; this.opening = null; this.turns = []
       this.pendingTurn = null
+      this.clearSaveToast()
       this.clearMessages()
       this.clearTurnMessages()
     },

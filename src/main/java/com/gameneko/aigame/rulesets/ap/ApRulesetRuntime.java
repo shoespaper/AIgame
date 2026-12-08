@@ -51,6 +51,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     private static final int POISON_MAX_TICKS = 10;
     private final JsonNode rules;
     private final IntSupplier poisonDuration;
+    private final boolean freeNpcTypes;
 
     /** 创建用于 AP 底层动作的运行时。 */
     public ApRulesetRuntime() {
@@ -61,7 +62,15 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param rules 按稳定标识索引的 AP 模板，未登记时为缺失节点
      */
     ApRulesetRuntime(JsonNode rules) {
-        this(rules, () -> ThreadLocalRandom.current().nextInt(POISON_MIN_TICKS, POISON_MAX_TICKS + 1));
+        this(rules, false);
+    }
+
+    /** 创建允许或限制 NPC 角色类型的 AP 运行时。
+     * @param rules 按稳定标识索引的结算规则
+     * @param freeNpcTypes 无世界模板时允许 GM 自定 NPC 的显示类别
+     */
+    ApRulesetRuntime(JsonNode rules, boolean freeNpcTypes) {
+        this(rules, () -> ThreadLocalRandom.current().nextInt(POISON_MIN_TICKS, POISON_MAX_TICKS + 1), freeNpcTypes);
     }
 
     /** 创建使用指定抽取器的规则运行时。
@@ -69,8 +78,18 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param poisonDuration 独立于难度的中毒时长抽取器，返回 3 至 10
      */
     ApRulesetRuntime(JsonNode rules, IntSupplier poisonDuration) {
+        this(rules, poisonDuration, false);
+    }
+
+    /** 创建持有规则、随机源和 NPC 类型约束的运行时。
+     * @param rules 已登记的规则定义
+     * @param poisonDuration 中毒时长抽取器，返回 3 至 10
+     * @param freeNpcTypes 是否允许自定 NPC 的显示类别
+     */
+    private ApRulesetRuntime(JsonNode rules, IntSupplier poisonDuration, boolean freeNpcTypes) {
         this.rules = rules;
         this.poisonDuration = poisonDuration;
+        this.freeNpcTypes = freeNpcTypes;
     }
 
     @Override public String id() { return "ap"; }
@@ -173,7 +192,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         }
         if (action instanceof FailQuest fail) return quest(state, fail.questId(), ApQuest.Status.ACTIVE) != null ? ActionValidation.accept() : ActionValidation.reject("Quest is not active");
         if (action instanceof RegisterNpc npc) return npc.npcId() != null && !npc.npcId().isBlank() && npc.name() != null && !npc.name().isBlank()
-                && (content == null || content.npcTypes().containsKey(npc.npcType()))
+                && (freeNpcTypes || content == null || content.npcTypes().containsKey(npc.npcType()))
                 && state.systems().npcs().stream().noneMatch(value -> value.npcId().equals(npc.npcId()))
                 ? ActionValidation.accept() : ActionValidation.reject("NPC data is invalid or type is unknown");
         if (action instanceof InteractNpc interact) {

@@ -3,6 +3,10 @@ package com.gameneko.aigame.rulesets.ap;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.gameneko.aigame.engine.ActionIntent;
+import com.gameneko.aigame.engine.CharacterProfile;
+import com.gameneko.aigame.engine.EngineResolution;
+import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.engine.RulesetResolution;
 import com.gameneko.aigame.rulesets.ap.ApBattle.ActionKind;
 import com.gameneko.aigame.rulesets.ap.ApBattle.Combatant;
@@ -13,11 +17,18 @@ import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApInitializationRequest;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApState;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.BattleAction;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.LearnAbility;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.AcceptQuest;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.OfferQuest;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ProgressQuest;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.RecordNpcLifeEvent;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.SetNpcStatus;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.StartBattle;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.TickNpcs;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,18 +46,66 @@ import static org.mockito.Mockito.when;
 class ApCombatStatusTests {
     private ObjectNode rules;
     private ApContent content;
+    private JsonNode materials;
+    private JsonNode defaults;
 
     /** 加载内置素材和 AP 模板。 */
     @BeforeEach
     void loadContent() throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         rules = mapper.createObjectNode();
-        for (JsonNode rule : new ApTemplatePolicy(mapper).defaults()) {
+        defaults = new ApTemplatePolicy(mapper).defaults();
+        for (JsonNode rule : defaults) {
             rules.set(rule.path("template_id").asText(), rule);
         }
         try (InputStream input = getClass().getResourceAsStream("/world/templates/isekai.json")) {
-            content = ApTemplateContent.configure(mapper.readTree(input).path("world_template"), rules);
+            materials = mapper.readTree(input).path("world_template");
+            content = ApTemplateContent.configure(materials, rules);
         }
+    }
+
+    /** 测试两类游戏中的内部 NPC、任务和战斗动作，以及敌方自动蓄势与释放。
+     * @param builtIn 是否使用无世界模板的 AP 内置规则
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void internalActionsUseTheSameRulesInBothModes(boolean builtIn) {
+        ApGameEngineRuntime engine = builtIn ? ApTemplateContent.builtIn(defaults) : new ApGameEngineRuntime(content, materials, rules);
+        ApState initial = engine.initialize(CharacterProfile.defaults(), engine.defaultInitializationAnswers());
+        ApState withNpc = engine.resolve(initial, new ActionIntent("register_npc", "", List.of(
+                new ActionIntent.Argument("npcId", new InitializationValue.Text("guide")),
+                new ActionIntent.Argument("name", new InitializationValue.Text("向导")),
+                new ActionIntent.Argument("npcType", new InitializationValue.Text(builtIn ? "向导" : "merchant"))))).nextState();
+        ApRulesetRuntime runtime = new ApRulesetRuntime(rules);
+        ApState recorded = runtime.resolve(withNpc, new RecordNpcLifeEvent("guide", "回到营地", 1)).nextState();
+        assertEquals("回到营地", recorded.npcs().getFirst().lifeEvents().getFirst().description());
+        ApState marked = runtime.resolve(recorded, new SetNpcStatus("guide", ApNpc.Status.MISSING)).nextState();
+        assertEquals(ApNpc.Status.MISSING, marked.npcs().getFirst().status());
+        assertEquals("npc_tick", runtime.resolve(marked, new TickNpcs(1L, 2L)).events().getFirst().type());
+
+        ApQuest quest = new ApQuest("road", "查路", "林道", "guide", "确认道路通行", "", ApQuest.Status.AVAILABLE,
+                List.of(new ApQuest.Objective("road", "查路", 0, 1)), new ApQuest.Reward(5, 0, 0, 0), 1, 0, 0, "");
+        ApState offered = runtime.resolve(withNpc, new OfferQuest(quest)).nextState();
+        ApState accepted = runtime.resolve(offered, new AcceptQuest("road")).nextState();
+        assertEquals("quest_progress", runtime.resolve(accepted, new ProgressQuest("road", 0, 1)).events().getFirst().type());
+
+        ApState battle = engine.resolve(initial, new ActionIntent("start_battle", "", List.of(
+                new ActionIntent.Argument("monsterId", new InitializationValue.Text(builtIn ? "charging_attack" : "greyback_wolf"))))).nextState();
+        for (ActionKind kind : List.of(ActionKind.HEAVY, ActionKind.DODGE, ActionKind.FOCUS)) {
+            ApState acted = runtime.resolve(battle, new BattleAction(kind, "enemy-1", "", "")).nextState();
+            assertEquals(kind, acted.battle().log().getFirst().action());
+        }
+        ApBattle.Snapshot snapshot = battle.battle();
+        Combatant enemy = snapshot.combatant("enemy-1");
+        Combatant wounded = enemy.update(enemy.maxHp() / 2, enemy.sp(), enemy.power(), enemy.mitigation(), enemy.currentAp(),
+                enemy.guard(), enemy.exposedRounds(), enemy.defending(), enemy.dodging(), enemy.statuses(), enemy.usedAbilities());
+        ApState prepared = battle.withSystems(battle.systems().withBattle(snapshot.with(snapshot.round(), snapshot.turnIndex(),
+                List.of(snapshot.combatant("player"), wounded), snapshot.log(), true, snapshot.result(), snapshot.tactics())));
+        ActionIntent defend = new ActionIntent("defend", "", List.of());
+        EngineResolution<ApState> charging = engine.resolve(prepared, defend);
+        assertTrue(charging.events().stream().anyMatch(event -> "battle_charge".equals(event.type())));
+        EngineResolution<ApState> released = engine.resolve(charging.nextState(), defend);
+        assertTrue(released.events().stream().anyMatch(event -> "battle_charge_released".equals(event.type())));
     }
 
     /** 验证难度只影响毒伤，时长抽取上下界与防御独立。

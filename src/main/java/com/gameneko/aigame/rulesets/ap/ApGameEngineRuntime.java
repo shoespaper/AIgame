@@ -69,15 +69,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             new SupportedAction.Parameter("handInInstructions", "text", "可选的汇报或展示线索要求，不得要求转移玩家资产", false),
             new SupportedAction.Parameter("questRegion", "text", "任务区域", false),
             new SupportedAction.Parameter("deadlineDays", "integer", "期限天数，无模板时省略", false));
-    private static final Set<String> QUEST_OFFER_FIELDS = QUEST_OFFER_PARAMETERS.stream()
-            .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
     private static final List<SupportedAction.Parameter> QUEST_COMPLETION_PARAMETERS = List.of(
             new SupportedAction.Parameter("questId", "text", "进行中委托的实例标识", true),
             new SupportedAction.Parameter("npcId", "text", "本轮实际验收的委托人 NPC 标识，须与委托绑定一致", true));
     private static final Set<String> QUEST_COMPLETION_FIELDS = QUEST_COMPLETION_PARAMETERS.stream()
-            .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
-    private static final List<SupportedAction.Parameter> BATCH_QUEST_OFFER_PARAMETERS = batchOfferParameters();
-    private static final Set<String> BATCH_QUEST_OFFER_FIELDS = BATCH_QUEST_OFFER_PARAMETERS.stream()
             .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
     private static final List<SupportedAction.Parameter> NPC_EXCHANGE_PARAMETERS = List.of(
             new SupportedAction.Parameter("npcId", "text", "当前快照中已登记且活跃的 NPC 实例标识", true),
@@ -94,13 +89,18 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     private final JsonNode materials;
     private final JsonNode rules;
     private final ApRulesetRuntime runtime;
+    private final boolean builtIn;
+    private final List<SupportedAction.Parameter> questParameters;
+    private final List<SupportedAction.Parameter> batchQuestParameters;
+    private final Set<String> questFields;
+    private final Set<String> batchQuestFields;
 
     /** 创建用于加载及校验开局配置的 AP 运行时。 */
     public ApGameEngineRuntime() {
         this(ApContent.empty(), MissingNode.getInstance(), MissingNode.getInstance());
     }
 
-    /** 创建复用已确认模板的 AP 引擎。
+    /** 创建使用世界模板或 AP 内置规则的运行时。
      * @param content 已解码的 AP 专用素材
      * @param materials 已确认的叙事条目
      * @param rules 注册的 AP 计算规则
@@ -108,8 +108,18 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     ApGameEngineRuntime(ApContent content, JsonNode materials, JsonNode rules) {
         this.materials = materials;
         this.rules = rules;
-        this.runtime = new ApRulesetRuntime(rules);
+        this.builtIn = !materials.isObject() && rules.isObject();
+        this.runtime = new ApRulesetRuntime(rules, builtIn);
         this.content = content;
+        this.questParameters = builtIn ? QUEST_OFFER_PARAMETERS.stream().map(parameter -> switch (parameter.name()) {
+            case "questTemplateId" -> new SupportedAction.Parameter("rewardType", "text", "奖励类型：grant_experience 或 grant_quest_rewards，默认前者", false);
+            case "questTitle" -> new SupportedAction.Parameter("questTitle", "text", "任务标题", true);
+            case "deadlineDays" -> new SupportedAction.Parameter("deadlineDays", "integer", "期限天数，省略表示不限", false);
+            default -> parameter;
+        }).toList() : QUEST_OFFER_PARAMETERS;
+        this.batchQuestParameters = batchOfferParameters(questParameters);
+        this.questFields = questParameters.stream().map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
+        this.batchQuestFields = batchQuestParameters.stream().map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
     }
 
     /** 返回此规则引擎的稳定标识。
@@ -162,9 +172,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         String difficulty = ((InitializationValue.Text) config.get("difficulty")).value();
         ApRulesetRuntime.ApState state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
                 character.name(), character.age(), character.gender(), archetype, difficulty), content);
-        if (state.uniqueTalent() != null && materials.isObject()) {
-            int bonus = ApTemplateContent.ruleFor(material("talent_types", state.uniqueTalent().type()), rules)
-                    .path("parameters").path("max_hp_bonus").intValue();
+        if (state.uniqueTalent() != null) {
+            String type = state.uniqueTalent().type();
+            JsonNode rule = builtIn ? builtInRule(type, "talent") : ApTemplateContent.ruleFor(material("talent_types", type), rules);
+            int bonus = rule.path("parameters").path("max_hp_bonus").intValue();
             return state.withStartingHealthBonus(bonus);
         }
         return state;
@@ -176,7 +187,8 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         List<String> skillRules = new ArrayList<>();
         for (JsonNode rule : rules) {
             if (List.of("skill", "spell").contains(rule.path("entity_type").asText())) {
-                skillRules.add(rule.path("template_id").asText() + "（" + rule.path("rule_type").asText() + "）");
+                String effect = rule.path("rule_type").asText();
+                skillRules.add(builtIn ? effect : rule.path("template_id").asText() + "（" + effect + "）");
             }
         }
         return List.of(
@@ -190,7 +202,8 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         + "危险可提前发现时，给出足迹、地形等具体线索；情境允许时可给受伤角色绕路或暂缓的机会。"
                         + "保留已确认的敌人和危险；玩家主动挑战时按已确认事实选择素材。"
                         + "AP 按素材模板和本局开局难度生成敌人。场景中有其他怪物时，当前战斗结束后再决定是否开下一场。",
-                        START_BATTLE_PARAMETERS),
+                        builtIn ? List.of(new SupportedAction.Parameter("monsterId", "text", "AP 敌人类型：" + String.join("、", content.monsters().keySet().stream().sorted().toList()), true),
+                                START_BATTLE_PARAMETERS.get(1)) : START_BATTLE_PARAMETERS),
                 new SupportedAction("attack", "普通攻击。", List.of(new SupportedAction.Parameter("targetId", "text", "战斗目标标识", true))),
                 new SupportedAction("use_skill", "使用已学技能，包括防御技。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
                 new SupportedAction("cast_spell", "施放已学法术。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
@@ -203,26 +216,28 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         + "战斗进行中每个玩家回合都须提交一次合法战斗动作，不能返回空 action。"
                         + "本动作消耗 1 AP 和本回合的行动机会，不施加伤害或状态。引擎自动轮转，确认后结合玩家原文描写行动与回应。"
                         + "涉及战术观察、攻击、技能、道具等规则效果时，使用相应的结构化动作。", List.of()),
-                new SupportedAction("register_npc", "根据世界 NPC 类型创建角色。可在首次登记时按剧情设置一种已有素材的库存物品及铜币。", List.of(
+                new SupportedAction("register_npc", "首次遇到需要持续追踪或将参与委托、交易的 NPC 时登记。可设置一种初始库存物品及铜币。", List.of(
                         new SupportedAction.Parameter("npcId", "text", "角色标识", true),
-                        new SupportedAction.Parameter("npcType", "text", "世界素材中的角色类别", true),
+                        new SupportedAction.Parameter("npcType", "text", builtIn ? "叙事中的角色类别，默认 other" : "世界素材中的角色类别", !builtIn),
                         new SupportedAction.Parameter("name", "text", "展示名称", true),
                         new SupportedAction.Parameter("stockItemName", "text", "初始库存道具的具体名称，如山草药剂，与 stockItemCategory 同用", false),
-                        new SupportedAction.Parameter("stockItemCategory", "text", "初始库存物品的世界道具素材标识", false),
+                        new SupportedAction.Parameter("stockItemCategory", "text", builtIn ? "AP 道具效果：restore_hp 或 cure_poison" : "初始库存物品的世界道具素材标识", false),
                         new SupportedAction.Parameter("stockQuantity", "integer", "初始库存物品件数，默认 1", false),
                         new SupportedAction.Parameter("stockCopper", "integer", "初始持有的铜币枚数，默认 0", false))),
                 new SupportedAction("talk_npc", "与已登记角色交谈。", List.of(new SupportedAction.Parameter("npcId", "text", "角色标识", true))),
                 new SupportedAction(EXCHANGE, "在 NPC 同意具体条件时，登记一份待玩家确认的交易或赠礼方案。"
                         + "每侧最多一种资产，允许一侧为空；付款换情报只提交 giveCopper。单纯询价或协商只叙述。"
                         + "登记时双方资产不变，提示玩家查看确认卡；收到成交事件后才描写交接或交付付费情报。", NPC_EXCHANGE_PARAMETERS),
-                new SupportedAction("supply_event", "处理已发生的补给事件。", List.of(new SupportedAction.Parameter("eventId", "text", "世界事件素材标识", true))),
-                new SupportedAction("create_skill", "创作并学习技能或法术。可用模板：" + String.join("、", skillRules), List.of(
+                new SupportedAction("supply_event", "处理已发生的补给事件。", List.of(new SupportedAction.Parameter("eventId", "text",
+                        builtIn ? "AP 事件类型：grant_rations" : "世界事件素材标识", true))),
+                new SupportedAction("create_skill", "创作并学习技能或法术。" + (builtIn ? "可用效果：" : "可用模板：") + String.join("、", skillRules), List.of(
                         new SupportedAction.Parameter("abilityId", "text", "新能力的实例标识，施放时使用此标识", true),
                         new SupportedAction.Parameter("name", "text", "展示名称", true),
                         new SupportedAction.Parameter("description", "text", "能力的叙事描述", false),
-                        new SupportedAction.Parameter("template_id", "text", "已注册的 AP 计算模板标识", true))),
+                        new SupportedAction.Parameter(builtIn ? "abilityEffect" : "template_id", "text",
+                                builtIn ? "AP 内置技能或法术的效果类型" : "已注册的 AP 计算模板标识", true))),
                 new SupportedAction("defend", "消耗 2 AP，下一次直接命中的基础防御减免翻倍。", List.of()),
-                new SupportedAction("learn_ability", "学习一个能力。", List.of(
+                new SupportedAction("learn_ability", "学习一个能力。" + (builtIn ? "可学效果：" + String.join("、", skillRules) : ""), List.of(
                         new SupportedAction.Parameter("abilityId", "text", "能力标识", true))),
                 new SupportedAction("equip_item", "装备一件物品到指定槽位。", List.of(
                         new SupportedAction.Parameter("itemName", "text", "物品名称", true),
@@ -241,22 +256,22 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         new SupportedAction.Parameter("reason", "text", "失败原因", false))),
                 new SupportedAction("acquire_item", "拾取或发现一件物品。NPC 交付的物品使用 exchange_with_npc。", List.of(
                         new SupportedAction.Parameter("itemName", "text", "物品名称", true),
-                        new SupportedAction.Parameter("itemCategory", "text", "世界道具素材标识", true),
+                        new SupportedAction.Parameter("itemCategory", "text", builtIn ? "AP 道具效果：restore_hp 或 cure_poison" : "世界道具素材标识", true),
                         new SupportedAction.Parameter("itemTier", "text", "物品品质", true))),
                 new SupportedAction("offer_quest", "展示一项新的可接委托前先提交登记。"
                         + QUEST_SELECTION_GUIDANCE
                         + "委托人未登记时先登记 NPC，后续回合再发布。仅支持汇报或展示凭据，不得要求交出玩家资产。"
-                        + "templateMaterials 为 null 时省略 questTemplateId 和 deadlineDays，提供标题和目标，由 AP 使用通用委托规则。"
-                        + "玩家本轮已明确接取唯一的未登记委托时，改用 offer_and_accept_quest。接取按钮由引擎生成。", QUEST_OFFER_PARAMETERS),
+                        + (builtIn ? "提供标题和目标，可选奖励类型。" : "templateMaterials 为 null 时省略 questTemplateId 和 deadlineDays，提供标题和目标。")
+                        + "玩家本轮已明确接取唯一的未登记委托时，改用 offer_and_accept_quest。接取按钮由引擎生成。", questParameters),
                 new SupportedAction(OFFER_AND_ACCEPT_QUEST, "本轮玩家明确同意接取，且能从当前场景和历史中唯一确定一项已由委托人提出、"
                         + "当前快照尚未登记的委托时，使用此动作一次完成发布和接取。委托人须已登记且可互动。"
                         + "沿用剧情中已给出的条件和 offer_quest 的参数规则。已登记的可接委托使用 accept_quest。"
-                        + "开场、打听详情、意图不明或存在多个匹配时，不得代玩家接取。", QUEST_OFFER_PARAMETERS),
+                        + "开场、打听详情、意图不明或存在多个匹配时，不得代玩家接取。", questParameters),
                 new SupportedAction("offer_quests", "一次发布 2 至 4 项新委托。参数沿用 offer_quest，"
                         + QUEST_SELECTION_GUIDANCE
                         + "每项字段名加对应序号（1 至 4），例如 questId1、questTitle1、questId2、questTitle2。"
                         + "从 1 连续编号，每组必须提供任务标识、委托人和目标。仅支持汇报或展示凭据。",
-                        BATCH_QUEST_OFFER_PARAMETERS));
+                        batchQuestParameters));
     }
 
     /** 校验委托、交换确认和开战退路条件的动作来源。
@@ -279,11 +294,13 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         }
     }
 
-    /** 为每一项批量发布的委托生成带序号的结构化参数。 */
-    private static List<SupportedAction.Parameter> batchOfferParameters() {
+    /** 为每一项批量发布的委托生成带序号的结构化参数。
+     * @param questParameters 当前规则来源允许的单项委托参数
+     */
+    private static List<SupportedAction.Parameter> batchOfferParameters(List<SupportedAction.Parameter> questParameters) {
         List<SupportedAction.Parameter> parameters = new ArrayList<>();
         for (int number = 1; number <= MAX_QUEST_OFFERS; number++) {
-            for (SupportedAction.Parameter field : QUEST_OFFER_PARAMETERS) {
+            for (SupportedAction.Parameter field : questParameters) {
                 parameters.add(new SupportedAction.Parameter(field.name() + number, field.valueType(),
                         field.description(), number <= 2 && field.required()));
             }
@@ -527,7 +544,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         for (int index = 0; index < MAX_QUEST_OFFERS; index++) groups.add(new ArrayList<>());
         for (ActionIntent.Argument argument : intent.arguments()) {
             String name = argument.name();
-            if (!BATCH_QUEST_OFFER_FIELDS.contains(name) || !fields.add(name)) {
+            if (!batchQuestFields.contains(name) || !fields.add(name)) {
                 throw new IllegalArgumentException("批量委托参数无效：" + name);
             }
             int last = name.length() - 1;
@@ -584,19 +601,25 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         List<ConfirmedEvent> confirmed = new ArrayList<>();
         daily.events().stream().map(this::confirmed).forEach(confirmed::add);
         for (WorldEvent event : events) {
-            JsonNode material = findMaterial("event_templates", event.materialId());
-            if (material.isMissingNode()) continue;
-            JsonNode rule = ApTemplateContent.ruleFor(material, rules);
-            JsonNode parameters = rule.path("parameters");
-            if ("grant_rations".equals(rule.path("rule_type").asText())) {
-                RulesetResolution<ApRulesetRuntime.ApState, ApRulesetRuntime.ApEvent> supply =
-                        runtime.resolve(next, new ApRulesetRuntime.SupplyEvent(event.id(),
-                                material.path("name").asText(), parameters.path("rations").intValue()));
-                next = supply.nextState();
-                supply.events().stream().map(this::confirmed).forEach(confirmed::add);
-            }
+            ApRulesetRuntime.SupplyEvent supply = deadlineSupply(event);
+            if (supply == null) continue;
+            RulesetResolution<ApRulesetRuntime.ApState, ApRulesetRuntime.ApEvent> settled = runtime.resolve(next, supply);
+            next = settled.nextState();
+            settled.events().stream().map(this::confirmed).forEach(confirmed::add);
         }
         return new EngineResolution<>(next, confirmed);
+    }
+
+    /** 将到期世界事件中实际配置了发粮规则的条目转换为 AP 效果。
+     * @param event 当前日结新产生的世界事件
+     */
+    private ApRulesetRuntime.SupplyEvent deadlineSupply(WorldEvent event) {
+        if (builtIn && "grant_rations".equals(event.materialId())) return builtInSupply(event.id(), event.materialId());
+        JsonNode material = findMaterial("event_templates", event.materialId());
+        if (material.isMissingNode()) return null;
+        JsonNode rule = ApTemplateContent.ruleFor(material, rules);
+        if (!"grant_rations".equals(rule.path("rule_type").asText())) return null;
+        return new ApRulesetRuntime.SupplyEvent(event.id(), material.path("name").asText(), rule.path("parameters").path("rations").intValue());
     }
 
     /** 把 AP 结算结果转换为引擎中立的确认事件。
@@ -693,7 +716,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case "acquire_item" -> new ApRulesetRuntime.AcquireItem(textArg(intent, "itemName", "item"),
                     textArg(intent, "itemCategory", "material"), textArg(intent, "itemTier", "common"), longArg(intent, "proposalSeed", longArg(intent, "seed", 0)));
             case "offer_quest" -> {
-                if (!QUEST_OFFER_FIELDS.containsAll(fields)) throw new IllegalArgumentException("委托包含不支持的发布参数");
+                if (!questFields.containsAll(fields)) throw new IllegalArgumentException("委托包含不支持的发布参数");
                 yield offerQuest(intent, day, region);
             }
             default -> throw new IllegalArgumentException("Unsupported AP intent: " + intent.type());
@@ -720,7 +743,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                     .withQuantity((int) quantity));
         }
         return new RegisterNpc(textArg(intent, "npcId", ""), textArg(intent, "name", ""),
-                textArg(intent, "npcType", ""), location, seed, inventory, longArg(intent, "stockCopper", 0));
+                textArg(intent, "npcType", builtIn ? "other" : ""), location, seed, inventory, longArg(intent, "stockCopper", 0));
     }
 
     /** 解析一笔 NPC 交换并拒绝没有定义的参数。
@@ -758,6 +781,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      */
     private ApRulesetRuntime.SupplyEvent supplyEvent(ActionIntent intent) {
         String id = textArg(intent, "eventId", "");
+        if (builtIn) return builtInSupply(id, id);
         JsonNode event = material("event_templates", id);
         JsonNode rule = ApTemplateContent.ruleFor(event, rules);
         if (!"grant_rations".equals(rule.path("rule_type").asText())) {
@@ -765,6 +789,15 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         }
         int rations = rule.path("parameters").path("rations").intValue();
         return new ApRulesetRuntime.SupplyEvent(id, event.path("name").asText(id), rations);
+    }
+
+    /** 依据 AP 的固定补给规则生成确认效果。
+     * @param id 本次事件标识
+     * @param effect 已公布的 AP 事件效果类型
+     */
+    private ApRulesetRuntime.SupplyEvent builtInSupply(String id, String effect) {
+        JsonNode rule = builtInRule(effect, "event");
+        return new ApRulesetRuntime.SupplyEvent(id, "补给发放", rule.path("parameters").path("rations").intValue());
     }
 
     /** 创建任务实例，奖励由登记规则或无模板局的通用规则决定。
@@ -779,14 +812,15 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         boolean generic = materials.isMissingNode() && templateId.isBlank();
         JsonNode quest = generic ? MissingNode.getInstance()
                 : material("quest_templates", templateId.isBlank() ? id : templateId);
-        JsonNode rewardParameters = generic ? MissingNode.getInstance() : ApTemplateContent.ruleFor(quest, rules).path("parameters");
+        JsonNode rewardParameters = builtIn ? builtInRule(textArg(intent, "rewardType", "grant_experience"), "quest").path("parameters")
+                : generic ? MissingNode.getInstance() : ApTemplateContent.ruleFor(quest, rules).path("parameters");
         ApQuest.Reward reward = new ApQuest.Reward(rewardParameters.path("experience").longValue(),
                 rewardParameters.path("copper").longValue(), rewardParameters.path("rations").longValue(),
                 rewardParameters.path("potions").longValue());
         String title = textArg(intent, "questTitle", quest.path("name").asText());
         if (generic && title.isBlank()) throw new IllegalArgumentException("无模板委托需要任务标题。");
         long proposedDeadline = longArg(intent, "deadlineDays", 0);
-        long deadline = generic ? 0 : proposedDeadline;
+        long deadline = generic && !builtIn ? 0 : proposedDeadline;
         return new ApRulesetRuntime.OfferQuest(new ApQuest(id, title,
                 textArg(intent, "questRegion", region), textArg(intent, "questGiverNpcId", ""),
                 textArg(intent, "questGoal", ""), textArg(intent, "handInInstructions", ""),
@@ -798,6 +832,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      * @param id 技能或法术的素材标识
      */
     private ApRulesetRuntime.LearnAbility learnAbility(String id) {
+        if (builtIn) {
+            JsonNode rule = builtInRule(id, "skill", "spell");
+            return new ApRulesetRuntime.LearnAbility(id, content.abilities().get(id), rule.path("template_id").asText());
+        }
         if (!materials.isObject()) return new ApRulesetRuntime.LearnAbility(id);
         AbilityDefinition definition = content.abilities().get(id);
         if (definition == null) throw new IllegalArgumentException("未知能力素材：" + id);
@@ -821,13 +859,32 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      * @param intent 含稳定技能标识、技能名称及规则模板标识的意图
      */
     private ApRulesetRuntime.LearnAbility createdSkill(ActionIntent intent) {
+        String selector = builtIn ? "abilityEffect" : "template_id";
+        Set<String> fields = Set.of("abilityId", "name", "description", selector);
+        if (intent.arguments().stream().anyMatch(argument -> !fields.contains(argument.name()))) {
+            throw new IllegalArgumentException("此模式的能力创建参数为 " + selector + "。");
+        }
         String id = textArg(intent, "abilityId", "");
         String name = textArg(intent, "name", "");
         if (!id.matches("[a-zA-Z0-9_-]{1,80}") || name.isBlank() || content.abilities().containsKey(id)) throw new IllegalArgumentException("新技能标识或名称无效");
-        String templateId = textArg(intent, "template_id", "");
-        JsonNode rule = rules.path(templateId);
+        String effect = textArg(intent, selector, "");
+        JsonNode rule = builtIn ? builtInRule(effect, "skill", "spell") : rules.path(effect);
+        if (rule.isMissingNode()) throw new IllegalArgumentException("未知 AP 能力模板：" + effect);
+        String templateId = rule.path("template_id").asText();
         String description = textArg(intent, "description", "");
         return new ApRulesetRuntime.LearnAbility(id, ApTemplateContent.ability(id, name, description, rule, templateId), templateId);
+    }
+
+    /** 根据 AP 动作声明的效果和实体类别选择内置规则。
+     * @param effect AP 对外公布的规则效果类型
+     * @param kinds 允许用于该动作的规则实体类别
+     */
+    private JsonNode builtInRule(String effect, String... kinds) {
+        List<String> allowed = List.of(kinds);
+        for (JsonNode rule : rules) {
+            if (effect.equals(rule.path("rule_type").asText()) && allowed.contains(rule.path("entity_type").asText())) return rule;
+        }
+        throw new IllegalArgumentException("未知 AP 效果：" + effect);
     }
 
     /** 读取文本动作参数，缺省时使用预设值。

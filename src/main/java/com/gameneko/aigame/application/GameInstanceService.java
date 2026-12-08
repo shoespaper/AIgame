@@ -14,14 +14,15 @@ import com.gameneko.aigame.engine.InitializationSchema;
 import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.engine.WorldState;
 import com.gameneko.aigame.persistence.ConfirmedTemplateRegistry;
-import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /** 根据通用角色资料和可选引擎配置创建权威游戏实例。 */
 @Service
@@ -30,6 +31,8 @@ public final class GameInstanceService {
     private final ContentCatalog contentCatalog;
     private final GameEngineFactory gameEngineFactory;
     private ConfirmedTemplateRegistry confirmedTemplates;
+    @Value("${aigame.templates.enabled:true}")
+    private boolean templatesEnabled = true;
 
     /** 接入开局确认时使用的注册目录。
      * @param registry 持久化世界与引擎模板的目录
@@ -130,11 +133,11 @@ public final class GameInstanceService {
         requireValid(GameInitializationSchemaService.schema(runtime).validate(setup.engineConfig()));
         if (runtime != null) requireValid(runtime.validateInitialization(setup.character(), setup.engineConfig()));
 
-        if (confirmedTemplates != null) {
+        if (confirmedTemplates != null && templatesEnabled) {
             progress.accept(new CreationProgress("template_lookup", null, null, false, "正在查找可复用模板"));
             confirmedTemplates.confirm(gameId, contentCatalog.worldBook(request.worldId()).narrative(), engineId, progress);
-            if (runtime != null) runtime = gameEngineFactory.createForGame(engineId, definition, gameId);
         }
+        if (runtime != null) runtime = gameEngineFactory.createForGame(engineId, definition, gameId);
         WorldState worldState = worldInitializationService.initialize(request);
         if (runtime == null) {
             return new PreparedGame(GameInstance.narrativeOnly(gameId, worldState, setup.character()), List.of());

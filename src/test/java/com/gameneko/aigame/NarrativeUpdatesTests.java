@@ -168,7 +168,7 @@ class NarrativeUpdatesTests {
                       "talent_types":[],"item_types":[],"quest_templates":[],"event_templates":[]}}
                     """)));
         }, emptyTemplates, List.of(new ApTemplatePolicy(mapper)), registryFile.toString());
-        ReflectionTestUtils.invokeMethod(engines, "configureTemplates", registry);
+        ReflectionTestUtils.invokeMethod(engines, "configureTemplates", registry, new ApTemplatePolicy(mapper));
 
         GameInstanceService instances = new GameInstanceService(new WorldInitializationService(catalog), catalog, engines);
         ReflectionTestUtils.invokeMethod(instances, "configureTemplates", registry);

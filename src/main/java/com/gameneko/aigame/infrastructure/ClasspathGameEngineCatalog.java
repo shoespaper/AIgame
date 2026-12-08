@@ -1,7 +1,6 @@
 package com.gameneko.aigame.infrastructure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.gameneko.aigame.engine.EngineTemplatePolicy;
 import com.gameneko.aigame.engine.GameEngineCatalog;
 import com.gameneko.aigame.engine.GameEngineDescriptor;
 import com.gameneko.aigame.rulesets.ap.ApTemplatePolicy;
@@ -18,7 +17,7 @@ public final class ClasspathGameEngineCatalog implements GameEngineCatalog {
      * @param mapper 读取内置引擎规则的 JSON 编解码器
      */
     @Bean
-    static EngineTemplatePolicy apTemplatePolicy(ObjectMapper mapper) throws IOException {
+    static ApTemplatePolicy apTemplatePolicy(ObjectMapper mapper) throws IOException {
         return new ApTemplatePolicy(mapper);
     }
 

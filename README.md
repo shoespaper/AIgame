@@ -1,108 +1,283 @@
+<div align="center">
+
 # AIgame
 
-AIgame 是一个面向单人 AI 角色扮演游戏的 Spring Boot 模块化单体。应用程序和规则集负责权威游戏事实与规则结算，AI 只基于服务端确认的状态和事件生成叙事或受限提案。
+**从一个世界开始，和 AI GM 一起展开你的冒险。**
 
-## 当前实现
+一个可自定义世界、自由输入行动，并由服务端规则引擎确认结果的单人 AI 角色扮演游戏。
 
-后端已经包含以下运行链路：
+![Java](https://img.shields.io/badge/Java-21-ED8B00?style=flat-square)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5-6DB33F?style=flat-square)
+![Vue](https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square)
 
-- `api`：HTTP 控制器、请求/响应 DTO、动作映射和全局异常处理。
-- `application`：世界初始化、游戏实例创建、动作结算、版本检查、存档和叙事编排。
-- `engine`：规则集无关的 `GameInstance`、`WorldState`、动作、事件和 runtime 契约。
-- `rulesets.ap`：AP 规则集的类型化状态、动作验证和结算，覆盖角色资源、每日推进、经验、任务、NPC、物品和战斗基础模型。
-- `content`：从 classpath 读取并校验静态世界定义，通过世界书目录暴露可选世界。
-- `persistence`：通过 `GameRepository` 接口提供 JSON 文件存档，默认目录为 `./data/saves`。
-- `narrative`：本地确定性叙事 provider，以及可选的 OpenAI Chat Completions 兼容 provider。
+[核心功能](#核心功能) · [快速开始](#快速开始) · [配置说明](#配置说明) · [架构设计](#架构设计) · [参与贡献](#参与贡献)
 
-游戏状态由 `GameInstance` 包装，包含游戏 ID、世界和内容版本、可选引擎及版本、生命周期、revision、`WorldState` 和引擎拥有的类型化状态。`engineId: null` 表示纯叙事模式。客户端不能提交任意状态 patch；`ActionIntent` 必须先由所选引擎验证和结算。
+</div>
 
-## 请求入口
+---
 
-| 方法 | 路径 | 作用 |
+## 项目介绍
+
+AIgame 将 AI 主持的文字冒险与可校验的游戏规则结合起来。你可以选择已有世界，也可以用自然语言描述一个新世界；创建角色后，通过对话、建议选项和行动按钮推动故事。
+
+项目遵循一个核心原则：**AI 决定叙事，后端确认规则结果。** GM 负责人物、情境和剧情发展，并提出结构化行动意图；服务端根据当前状态与所选引擎校验行动、计算消耗和效果，保存确认结果后，再交给 GM 描写。角色资源、战斗结果和资产变化都有明确的结算依据。
+
+当前项目处于开发阶段，面向本地单人游玩与开发。前后端分别运行，游戏数据使用本地 JSON 文件保存，无需单独安装数据库。实际游玩需要配置兼容的外部叙事模型，场景生图可按需启用。
+
+## 核心功能
+
+| 功能 | 你可以做什么 |
+| --- | --- |
+| **AI 主持冒险** | 自由描述行动、与 NPC 对话，或选择 GM 给出的建议，继续当前故事。 |
+| **对话构建世界** | 从一句设定开始，逐轮修改完整世界草案；草案经独立 Judge 调用验收后，保存为可复用的世界书。 |
+| **选择游玩规则** | 使用纯叙事模式，或启用 AP 引擎，体验角色资源、物品、技能、委托、NPC 关系与回合制战斗。 |
+| **明确执行行动** | 从已登记委托旁接取任务，在行动面板选择当前可执行操作；交易方案由玩家确认付出后再结算。 |
+| **保存与回溯** | 管理本地存档，查看历史，并从支持回溯的自由文本回合恢复到行动前，尝试另一种选择。 |
+| **场景背景** | 独立配置生图服务，生成并预览背景，将素材绑定到场景，管理场景与时段展示。 |
+| **复用世界内容** | 管理自定义世界书，复用已登记的世界模板、素材及引擎规则。 |
+| **回合恢复** | 使用稳定回合标识恢复中断请求；已保存的行动只重试描写，描写最终失败时显示系统回执。 |
+
+### 两种游玩模式
+
+| 模式 | 适合的体验 | 规则处理 |
 | --- | --- | --- |
-| `GET` | `/api/health` | 应用健康检查 |
-| `POST` | `/api/worlds/initialize` | 只初始化并返回世界状态 |
-| `POST` | `/api/games/{gameId}/initialize` | 创建完整游戏实例并保存 |
-| `GET` | `/api/games/{gameId}` | 读取完整游戏实例 |
-| `GET` | `/api/games/{gameId}/save` | 读取世界状态 |
-| `POST` | `/api/games/{gameId}/save` | 按 `expectedRevision` 创建 checkpoint |
-| `POST` | `/api/games/{gameId}/actions` | 执行 AP 或世界动作 |
-| `POST` | `/api/games/{gameId}/narration` | 基于当前存档生成叙事并结算动作及字段声明 |
-| `GET` | `/api/games/initialization/catalog` | 查询世界书和可选引擎目录 |
-| `GET` | `/actuator/health` | Spring Boot Actuator 健康检查 |
+| 纯叙事 | 侧重对话、探索与剧情发展 | 保存通用世界状态，不加载引擎专属数值规则。 |
+| AP 引擎 | 希望资源管理与战斗具有明确约束 | 引擎校验并结算行动力、生命、口粮、经验、装备、任务与战斗等状态。 |
 
-动作和叙事请求携带 `expectedRevision`。服务端对照存档版本，成功写入时推进修订号。玩家选择 GM 选项后提交选项文本，模型提出的引擎动作由当前引擎验证。纯叙事实例收到引擎动作时返回 `ENGINE_REQUIRED`。
+AP 战斗中，每个单位每回合只行动一次，通过校验的行动自动推动回合轮转，战斗结束时一并确认结果和应得奖励。上午、下午与晚上的口粮结算，以及饥饿、状态效果等规则也由引擎处理。
 
-创建请求明确选择世界书及可选引擎。例如纯叙事请求设置 `engineId` 为 `null`，不发送引擎专属初始化字段；AP 请求则显式传入 `engineId: "ap"`：
+## 快速开始
 
-```json
-{
-  "worldId": "isekai_grey",
-  "engineId": null,
-  "characterName": "旅人",
-  "age": 16,
-  "gender": "未定"
-}
-```
+### 1. 准备环境
 
-直接动作请求使用 `type`、可选的 `target` 和类型化 `arguments`。整数参数示例为 `{ "name": "amount", "type": "integer", "integer": 20 }`。GM 输出包含 `narration`、`action`、`options` 和 `updates`，其中 `updates` 按字段名提交类型化的值。角色初始化访谈返回 `narration`、`options`、`collected` 和 `done`。玩家点击建议选项后，客户端将选项文本与 `expectedRevision` 提交到 `/api/games/{gameId}/narration`。
+| 依赖 | 要求 |
+| --- | --- |
+| Java | JDK 21 |
+| Maven | 已安装 Maven，或使用仓库提供的 Maven Wrapper |
+| Node.js | 20.19+ |
+| npm | 10.9+ |
+| 叙事模型 | 支持 OpenAI Chat Completions 兼容接口及 JSON 对象输出的模型服务 |
 
-## 自定义世界与模板
+### 2. 获取项目并启动后端
 
-创建新冒险时可选择「自定义世界」，与 GM 对话确认类型、背景、名称、规则、势力和故事基调。世界书保存后可选择纯叙事或 AP，再完成角色初始化。
-
-确认开局时，服务端按世界书引用的模板 ID 精确匹配。世界书未指定模板时，使用世界类型作为模板 ID。已登记的素材及规则可跨局复用，所选引擎缺少引用或规则时才生成补充提案。纯叙事模式只使用叙事素材。
-
-内置世界模板、世界书和 AP 预置规则分别位于 `src/main/resources/world/templates/isekai.json`、`src/main/resources/world/worldbooks/cinder_continent.json` 和 `src/main/resources/rulesets/ap/template-rules.json`。用户模板、世界书和开局确认的模板目录分别写入 `data/templates/`、`data/worldbooks/` 和 `data/confirmed-templates/registry.json`。`aigame.content.root` 可覆盖用户内容根目录。
-
-新增接口：
-
-- `POST /api/initialization/worldbuild/sessions` 创建 AI 世界构建会话。
-- `POST /api/initialization/worldbuild/sessions/{id}/answer`：提交 `{ "answer": "..." }`，返回结构化配置和 `done`。
-- `POST /api/games/initialization/templates` 保存模板，接收 `id`、`name`、`type`、`tags` 和可选的 `baseTemplateId`，返回 `templateId`。
-- `POST /api/games/initialization/worldbooks`：保存世界书实例，返回后续角色初始化使用的 `worldbookId`。
-
-## 叙事边界
-
-世界构建与角色初始化使用同一套 OpenAI 兼容模型配置。请在前端「设置」页启用模型并填写 API Key、Base URL 和模型名；配置保存在 `data/narrative-settings.json`，也可通过 `aigame.narrative.settings-file` 指定配置文件。未配置模型或请求失败时会显示明确错误，可保留当前会话重试。自动化测试使用模型桩，不依赖外部模型。
-
-AI 收到服务端生成的只读世界快照、确认事件和所选引擎投影，并可提出动作与世界字段变更。区域以叙事文本保存，是否发生遭遇由 AI 根据场景决定。服务端确认动作和字段变更后在同一修订号下保存。
-
-世界推进记录期限事件到期的事实。登记期限事件时可提供世界事件素材标识 `materialId`。AP 日结使用本局素材引用的规则模板处理到期补给。GM 结合角色等级、装备、当前资源和场景选择委托与遭遇，AP 按已登记素材和本局难度结算。世界状态、世界事件和叙事协议共用层仅携带引擎中立的数据。
-
-AP 在上午、下午、晚上开始时各自动结算一份口粮，包括开局。缺粮使行动力上限减半并阻止战斗恢复。角色栏显示当前状态，战斗中的直接操作通过输入栏旁的「行动」浮层提交。防御翻倍计算基础减免，破绽降低下次受击的基础减免，中毒按本局难度扣除最大生命比例。
-
-## 随机性
-
-AP 使用确定性随机源计算 NPC 的日常和交互变化以及部分道具属性。NPC 日结使用游戏 ID 和当前修订号生成种子。普通遭遇使用 GM 指定的怪物素材，AP 根据模板和难度建立战斗状态。
-
-## 构建与运行
-
-需要 JDK 21 和 Maven：
-
-```text
-mvn verify
+```bash
+git clone https://github.com/shoespaper/AIgame.git
+cd AIgame
 mvn spring-boot:run
 ```
 
-也可以使用仓库中的 Maven wrapper：
+没有全局 Maven 时，可将最后一条命令替换为：
 
-```text
-./mvnw verify
+```powershell
+# Windows PowerShell
+.\mvnw.cmd spring-boot:run
+```
+
+```bash
+# macOS / Linux
 ./mvnw spring-boot:run
 ```
 
-主要配置位于 `src/main/resources/application.properties`：
+后端默认监听 `http://localhost:8080`。可访问 [健康检查](http://localhost:8080/api/health) 确认服务状态。
 
-- `aigame.persistence.root`：存档目录，默认读取 `AI_GAME_SAVE_ROOT`，否则使用 `./data/saves`。
-- 每次外部模型调用都会记录发送的系统消息、用户消息和收到的回复原文。重试轮次单独记录，可从「设置」导出日志。
+### 3. 启动前端
 
-## 测试
+在另一个终端中，从项目根目录执行：
 
-测试位于 `src/test/java`，覆盖 AP 初始化与动作、世界初始化、游戏实例、文件存档、叙事提案和架构边界。提交改动前运行：
-
-```text
-mvn verify
+```bash
+cd frontend
+npm ci
+npm run dev
 ```
 
-架构测试要求 `engine` 和 `rulesets` 不依赖 Spring、HTTP、持久化或应用层；控制器位于 `api` 包中。存档信封 schema v2 显式保存世界书/版本与可选引擎/版本；schema v1 继续读取并在下次保存时迁移。生产恢复通过 `GameStateTypeResolver` 按引擎 ID 还原类型化状态，未知引擎会明确失败。
+打开 [http://localhost:5173](http://localhost:5173)。开发服务器默认将 `/api` 请求转发到 `http://localhost:8080`。
+
+### 4. 配置 GM 模型
+
+进入首页的「设置」，填写并保存：
+
+| 字段 | 说明 |
+| --- | --- |
+| API key | 所用模型服务的密钥，必填。 |
+| Base URL | 模型服务的 API 基础地址，例如 `https://api.openai.com/v1`；程序会追加 `/chat/completions`，无需填写完整接口路径。 |
+| 模型 | 服务商提供的模型标识。 |
+| 输出上限 `max_tokens` | 默认 2048；若提示输出被截断，可在设置页适当调大。 |
+
+模型设置保存后，下一次模型请求立即使用新配置。世界构建、模板提案和游戏叙事共用这套叙事模型配置；场景生图使用独立配置。
+
+### 5. 开始第一场冒险
+
+1. 点击「开始游戏」，选择已有世界书，或进入「自定义世界」与 GM 一起完成设定。
+2. 选择纯叙事模式或 AP 引擎。
+3. 填写角色资料及所选引擎的开局参数，核对确认页。
+4. 确认开局，等待模板准备和开场生成，然后输入你的第一个行动。
+
+之后可从首页「游戏存档」继续冒险。游玩时，GM 建议选项用于提交文本；服务端提供的直接行动选项则按当前状态执行，涉及资产付出的方案会展示确认内容。
+
+## 配置说明
+
+### 服务端配置
+
+配置入口为项目根目录的 [`config/application.properties`](config/application.properties)，它统一导入以下配置文件：
+
+| 文件 | 主要用途 |
+| --- | --- |
+| [`config/application.properties`](config/application.properties) | 应用名称、虚拟线程、健康检查与模块配置导入。 |
+| [`config/storage.properties`](config/storage.properties) | 用户内容根目录、存档目录和场景图片目录。 |
+| [`config/models.properties`](config/models.properties) | 叙事模型与生图模型的运行时设置文件路径。 |
+| [`config/templates.properties`](config/templates.properties) | 新局模板开关与已确认模板的登记位置。 |
+| [`config/logging.properties`](config/logging.properties) | 日志级别、文件位置、格式及导出开关。 |
+
+这些文件的修改在重启后生效。默认配置随后端打包；从项目根目录启动时读取外部 `config/`，打包运行时也可在启动目录放置完整的 `config/` 文件夹覆盖配置。
+
+相对路径均以**后端启动目录**为基准。Windows 绝对路径建议使用 `D:/AIgame/data` 这样的正斜杠写法。
+
+### 模板与内容
+
+默认启用世界模板。确认开局时，优先按世界书显式指定的 `template_id` 查找，缺省时以世界类型 ID 精确匹配。已登记的世界素材和引擎规则可跨局复用，缺失部分由 AI 提案并经后端校验后登记。
+
+如需关闭新局的世界模板，在 `config/templates.properties` 中设置：
+
+```properties
+aigame.templates.enabled=false
+```
+
+关闭后，新建 AP 游戏使用引擎内置规则，新建纯叙事游戏直接使用世界书；已有游戏继续使用开局时确认的规则来源。
+
+自定义世界草案每次提交最多进行五轮生成与独立验收，失败时保留玩家输入和上一版已验收草案。启用模板时，缺失模板最多提案五次；仍未通过校验则停留在确认页，保留已校验资料，允许重新生成。
+
+### 数据位置
+
+以下为默认位置，可通过配置调整：
+
+| 路径 | 内容 |
+| --- | --- |
+| `data/saves/` | 游戏存档。 |
+| `data/worldbooks/` | 自定义世界书。 |
+| `data/templates/` | 用户世界模板。 |
+| `data/confirmed-templates/registry.json` | 开局确认后的模板登记信息。 |
+| `data/narrative-settings.json` | 叙事模型运行时设置，包含密钥。 |
+| `data/image-model-settings.json` | 生图模型运行时设置，包含密钥。 |
+| `data/scene-backgrounds/` | 场景图片、预览与背景绑定。 |
+| `logs/aigame.log` | 应用及模型调用日志。 |
+
+内置内容位于 `src/main/resources/`：世界书为 `world/worldbooks/cinder_continent.json`，世界模板为 `world/templates/isekai.json`，AP 预置规则为 `rulesets/ap/template-rules.json`。
+
+模型密钥保存在本地设置文件中，不应随代码提交。模型调用日志包含实际发送的提示词、用户消息和回复原文，分享日志前请检查其中的个人内容与世界设定。
+
+### 前端代理
+
+如需修改开发代理目标，在 `frontend/` 下将 `.env.example` 复制为 `.env`，修改后重启 Vite：
+
+```dotenv
+VITE_BACKEND_URL=http://localhost:8080
+```
+
+`VITE_API_BASE_URL` 可覆盖浏览器请求的 API 基址，默认是 `/api`。前后端分开部署时，需要自行配置反向代理，或让后端允许相应的跨域请求。
+
+## 架构设计
+
+后端采用 Spring Boot 模块化单体，前端使用 Vue 3、TypeScript、Vite、Pinia 与 Vue Router。
+
+```mermaid
+flowchart LR
+    Player[玩家] --> Web[Vue 前端]
+    Web --> App[HTTP API 与应用编排]
+    App --> GM[AI GM：剧情与行动提案]
+    GM --> Intent[结构化行动意图]
+    Intent --> Rules[服务端校验与规则结算]
+    Rules --> Save[保存确认状态与事件]
+    Save --> Describe[GM 描写确认结果]
+    Describe --> Web
+```
+
+### 状态与叙事的边界
+
+- **服务端状态是规则依据。** 客户端提交行动或选项标识，不能直接提交任意状态补丁。请求通过 `expectedRevision` 与当前存档修订号核对，避免按过期状态执行。
+- **同一回合只结算一次。** 结算后使用已确认的快照和事件生成描写。连接中断沿用原回合标识，描写失败只重试描写；最终失败时，系统回执说明行动已结算，玩家可以继续。
+- **世界与引擎独立。** 世界书描述设定并提供通用初始化字段；引擎拥有专用字段、类型化状态、动作校验与结算。通用层通过 `ActionIntent` 传递意图，未选择引擎时拒绝引擎专属动作。
+- **直接操作与文本共用规则。** 按钮绑定服务端提供的结构化行动，提交时重新核对当前状态；自然语言提出的同类行动也进入相同的引擎结算流程。
+
+### 后端模块
+
+| 模块 | 职责 |
+| --- | --- |
+| `api` | HTTP 控制器、请求与响应对象、异常处理。 |
+| `application` | 世界构建、角色创建、游戏回合、存档与模型调用编排。 |
+| `engine` | 引擎无关的游戏实例、世界状态、行动、事件和运行时契约。 |
+| `rulesets.ap` | AP 引擎的类型化状态、专属初始化、行动校验与规则结算。 |
+| `content` | 世界书、模板与静态内容的读取和校验。 |
+| `narrative` | 模型适配、结构化协议、回复校验与纠错。 |
+| `persistence` | 本地 JSON 文件存档与内容持久化。 |
+| `infrastructure` | 引擎目录、工厂与运行时组件装配。 |
+| `logging` | 请求与模型调用的关联诊断日志。 |
+
+## 项目结构
+
+```text
+AIgame/
+├── config/                 # 后端配置入口与模块配置
+├── frontend/               # Vue Web 前端
+│   ├── src/api/             # API 客户端与类型
+│   ├── src/components/      # 角色创建、行动与场景组件
+│   ├── src/stores/          # 游戏、世界构建与显示状态
+│   └── src/views/           # 首页、游戏、世界书与设置页面
+├── src/main/java/           # 后端各模块
+├── src/main/resources/      # 内置世界书、模板与 AP 规则
+├── src/test/java/           # 规则、协议、存档与架构测试
+├── docs/                   # 功能设计、交互原型与专项说明
+├── evals/                  # 人工与模型链路评估脚本
+├── data/                   # 运行时生成的本地数据
+├── AGENTS.md               # 仓库开发约定
+└── pom.xml                 # Maven 项目配置
+```
+
+## 开发与验证
+
+日常开发可使用快速开始中的前后端命令。需要手动验证或生成构建产物时：
+
+```bash
+# 项目根目录：后端测试与验证
+mvn verify
+
+# 项目根目录：打包后端
+mvn package
+java -jar target/AIgame-0.0.1-SNAPSHOT.jar
+```
+
+```bash
+# frontend 目录：类型检查与前端构建
+npm run typecheck
+npm run build
+```
+
+前端产物位于 `frontend/dist/`，上述后端打包流程不会自动将其合并进 JAR。部署前端时，需要配置 `/api` 转发和 Vue Router 的 history 路由回退。
+
+后端测试覆盖 AP 初始化与行动、战斗状态、世界构建、模型协议、模板登记、文件存档和模块依赖边界。架构约束要求 `engine` 与 `rulesets` 不依赖 Spring、HTTP、持久化或应用层。更具体的接口定义可查看 [`api` 控制器](src/main/java/com/gameneko/aigame/api)，浏览器请求封装位于 [`frontend/src/api/client.ts`](frontend/src/api/client.ts)。
+
+## 常见问题
+
+**页面能打开，但无法开始游戏？**
+
+先确认后端 [健康检查](http://localhost:8080/api/health) 可访问，再检查「设置」中的叙事模型密钥、Base URL 和模型名。启动服务本身不要求模型密钥，生成世界、模板和开场时需要可用的模型配置。
+
+**模型接口可用，为什么仍提示回复格式错误？**
+
+项目需要结构化 JSON 回复。请确认服务支持 Chat Completions 接口及 `response_format: {"type":"json_object"}`；如果提示 `finish_reason=length`，可调大输出上限后重试。
+
+**行动已扣除资源，但 GM 没有生成描写？**
+
+以服务端回执和最新状态为准。已结算的回合会基于确认结果重试描写，连接恢复时沿用原回合标识，最终描写失败也可以继续游戏。
+
+**如何定位一次模型调用失败？**
+
+查看 `logs/aigame.log`，或使用前端提供的日志导出入口。请求 ID、业务阶段、调用序号与重试次数用于关联每次尝试，区分上游请求失败、回复解析失败、协议校验失败和 Judge 正常退回。
+
+## 参与贡献
+
+欢迎通过 [Issues](https://github.com/shoespaper/AIgame/issues) 反馈问题、讨论玩法与提出改进，也欢迎提交 Pull Request。
+
+开发前请阅读 [`AGENTS.md`](AGENTS.md)。新增玩法时，先明确剧情判断与规则结算的职责；涉及已有状态变化时，优先复用结构化动作，并保持世界书与引擎解耦。类、方法及参数说明使用中文文档注释。
+
+提交变更时，请说明解决的问题、行为变化和手动验证结果。项目的构建与检验由开发者按需手动执行。

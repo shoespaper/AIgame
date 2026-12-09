@@ -9,6 +9,7 @@ import com.gameneko.aigame.content.WorldbookDefinition;
 import com.gameneko.aigame.application.GameRequestException;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -24,6 +25,8 @@ import java.util.Map;
 public final class FileWorldbookRepository implements WorldbookRepository {
     private final ObjectMapper objectMapper;
     private final Path root;
+    @Value("${aigame.templates.enabled:false}")
+    private boolean templatesEnabled;
 
     /** 使用默认 data/worldbooks 目录创建仓储。
      * @param objectMapper JSON 序列化器
@@ -38,7 +41,7 @@ public final class FileWorldbookRepository implements WorldbookRepository {
      */
     @Autowired
     public FileWorldbookRepository(ObjectMapper objectMapper,
-                                   @org.springframework.beans.factory.annotation.Value("${aigame.content.root:./data}") String contentRoot) {
+                                   @Value("${aigame.content.root:./data}") String contentRoot) {
         this(objectMapper, Path.of(contentRoot).resolve("worldbooks"));
     }
 
@@ -108,11 +111,14 @@ public final class FileWorldbookRepository implements WorldbookRepository {
             ObjectNode document = objectMapper.createObjectNode();
             document.set("_meta", objectMapper.valueToTree(Map.of(
                     "version", worldbook.contentVersion(), "worldbook_id", worldbook.id(),
-                    "world_name", worldbook.id(), "template_id", worldbook.templateId(), "type", worldbook.type())));
+                    "world_name", worldbook.id(), "type", worldbook.type())));
             ObjectNode setting = objectMapper.createObjectNode();
             setting.put("world_name_hint", worldbook.name());
             setting.put("world_desc_hint", worldbook.descriptionHint());
-            setting.put("template_id", worldbook.templateId());
+            if (templatesEnabled) {
+                ((ObjectNode) document.path("_meta")).put("template_id", worldbook.templateId());
+                setting.put("template_id", worldbook.templateId());
+            }
             setting.put("type", worldbook.type());
             setting.put("tone", worldbook.tone());
             setting.set("factions", objectMapper.valueToTree(worldbook.factions()));

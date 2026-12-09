@@ -1,5 +1,6 @@
 package com.gameneko.aigame.api;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.gameneko.aigame.application.GameRequestException;
 
 import com.gameneko.aigame.content.WorldBookCatalog;
@@ -11,6 +12,7 @@ import com.gameneko.aigame.engine.GameEngineDescriptor;
 import com.gameneko.aigame.application.port.WorldbookRepository;
 import com.gameneko.aigame.application.port.TemplateRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,6 +33,8 @@ public final class GameCatalogController {
     private final GameEngineCatalog engines;
     private final WorldbookRepository worldbookRepository;
     private final TemplateRepository templateRepository;
+    @Value("${aigame.templates.enabled:false}")
+    private boolean templatesEnabled;
 
     /** 创建目录控制器。
      * @param worlds 已注册世界书目录
@@ -57,7 +61,7 @@ public final class GameCatalogController {
     public CatalogResponse catalog() {
         return new CatalogResponse(worlds.available().stream().map(book ->
                 new WorldChoice(book.id(), book.version(), book.definition().nameHint(), book.definition().descriptionHint(),
-                        book.type(), book.templateId(), isEditable(book.id()))).toList(),
+                        book.type(), templatesEnabled ? book.templateId() : "", isEditable(book.id()))).toList(),
                 engines.available());
     }
 
@@ -80,11 +84,11 @@ public final class GameCatalogController {
         if (request == null) throw GameRequestException.invalid("Worldbook is required");
         requireEditable(id);
         validateConfiguration(request.type(), request.name(), request.tone());
-        if (request.templateId() != null && !request.templateId().isBlank()
+        if (templatesEnabled && request.templateId() != null && !request.templateId().isBlank()
                 && !templates.template(request.templateId()).type().equals(request.type())) {
             throw GameRequestException.invalid("Template type mismatch");
         }
-        WorldbookDefinition worldbook = new WorldbookDefinition(id, "1.0", request.name(), request.type(), request.templateId(),
+        WorldbookDefinition worldbook = new WorldbookDefinition(id, "1.0", request.name(), request.type(), templatesEnabled ? request.templateId() : "",
                 request.tone(), request.descriptionHint(), request.factions(), request.originContexts(),
                 request.worldTropes(), request.adventurerGuild());
         worldbookRepository.save(worldbook, true);
@@ -129,11 +133,11 @@ public final class GameCatalogController {
         if (worlds.available().stream().anyMatch(book -> book.id().equals(id)) || "isekai_grey".equals(id)) {
             throw new GameRequestException(GameRequestException.Code.CONTENT_ALREADY_EXISTS, "Worldbook already exists: " + id);
         }
-        if (request.templateId() != null && !request.templateId().isBlank()
+        if (templatesEnabled && request.templateId() != null && !request.templateId().isBlank()
                 && !templates.template(request.templateId()).type().equals(request.type())) {
             throw GameRequestException.invalid("Template type mismatch");
         }
-        WorldbookDefinition worldbook = new WorldbookDefinition(id, "1.0", request.name(), request.type(), request.templateId(),
+        WorldbookDefinition worldbook = new WorldbookDefinition(id, "1.0", request.name(), request.type(), templatesEnabled ? request.templateId() : "",
                 request.tone(), request.descriptionHint(), request.factions(), request.originContexts(),
                 request.worldTropes(), request.adventurerGuild());
         worldbookRepository.save(worldbook);
@@ -146,6 +150,7 @@ public final class GameCatalogController {
      */
     @PostMapping("/templates")
     public TemplateResponse saveTemplate(@RequestBody TemplateRequest request) {
+        if (!templatesEnabled) throw GameRequestException.invalid("当前未启用世界模板功能");
         if (request == null) throw GameRequestException.invalid("Template is required");
         validateIdentity(request.type(), request.name());
         WorldTemplate base = request.baseTemplateId() == null || request.baseTemplateId().isBlank()
@@ -206,11 +211,11 @@ public final class GameCatalogController {
      * @param name 展示名称
      * @param description 展示描述
      * @param type 世界类型稳定标识
-     * @param templateId 引用模板标识，无模板时为空字符串
+     * @param templateId 引用模板标识，模板关闭时为空且不输出该字段
      * @param editable 是否为可编辑删除的自定义世界书
      */
     public record WorldChoice(String id, String version, String name, String description,
-                              String type, String templateId, boolean editable) {}
+                              String type, @JsonInclude(JsonInclude.Include.NON_EMPTY) String templateId, boolean editable) {}
 
     /** 自定义世界书提交数据。
      * @param id 可选稳定标识

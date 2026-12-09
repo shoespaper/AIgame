@@ -6,14 +6,14 @@ export type InitializationValue =
   | { type: 'flag'; value: boolean }
 export interface GameSelection { worldId: string; engineId: string | null }
 export interface GameCatalog {
-  worlds: { id: string; version: string; name: string; description: string; type: string; templateId: string; editable: boolean }[]
+  worlds: { id: string; version: string; name: string; description: string; type: string; templateId?: string; editable: boolean }[]
   engines: { id: string; version: string; displayName: string }[]
 }
 export interface WorldbookDraft {
   id?: string
   name: string
   type: string
-  templateId: string
+  templateId?: string
   tone: 'light' | 'balanced' | 'hardcore'
   descriptionHint: string
   factions: { type: string; desc_hint: string }[]
@@ -27,7 +27,7 @@ export interface WorldbookDetail {
   id: string
   name: string
   type: string
-  templateId: string
+  templateId?: string
   tone: 'light' | 'balanced' | 'hardcore'
   descriptionHint: string
   factions: { type: string; desc_hint: string }[]

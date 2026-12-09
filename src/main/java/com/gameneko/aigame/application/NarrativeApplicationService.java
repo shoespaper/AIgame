@@ -51,7 +51,7 @@ public final class NarrativeApplicationService {
     /** 注入已注册素材目录。
      * @param registry 开局确认后的模板目录
      */
-    @Autowired
+    @Autowired(required = false)
     void configureTemplates(ConfirmedTemplateRegistry registry) { templates = registry; }
 
     /** 配置终轮场景展示信息的持久化服务。

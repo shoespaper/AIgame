@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.persistence.FileTemplateRepository;
 import com.gameneko.aigame.persistence.FileWorldbookRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Component;
 
@@ -32,6 +33,8 @@ public final class ClasspathContentCatalog implements ContentCatalog {
     private final FileWorldbookRepository worldbookFiles;
     private final Map<String, WorldDefinition> cache = new ConcurrentHashMap<>();
     private final Map<String, WorldTemplate> templateCache = new ConcurrentHashMap<>();
+    @Value("${aigame.templates.enabled:false}")
+    private boolean templatesEnabled;
 
     /** 创建世界内容目录。
      * @param objectMapper JSON 解析器
@@ -61,6 +64,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
      */
     @Override
     public List<WorldTemplate> availableTemplates() {
+        if (!templatesEnabled) return List.of();
         List<String> ids = new ArrayList<>(TEMPLATE_RESOURCES.keySet());
         templateFiles.available().stream().filter(id -> !ids.contains(id)).forEach(ids::add);
         return ids.stream().sorted().map(this::template).toList();
@@ -72,6 +76,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
      */
     @Override
     public Optional<WorldTemplate> findTemplate(String templateId) {
+        if (!templatesEnabled) return Optional.empty();
         if (templateId == null || !templateId.matches("[A-Za-z0-9_-]+")) return Optional.empty();
         return Optional.ofNullable(templateCache.computeIfAbsent(templateId, this::loadTemplate));
     }
@@ -191,7 +196,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
         }
         return new WorldbookDefinition(worldbookId, textOr(root.path("_meta"), "version", "1.0"),
                 textOr(setting, "world_name_hint", worldbookId), textOr(setting, "type", ""),
-                textOr(setting, "template_id", ""), textOr(setting, "tone", "balanced"),
+                templatesEnabled ? textOr(setting, "template_id", "") : "", textOr(setting, "tone", "balanced"),
                 textOr(setting, "world_desc_hint", ""), factions, textArray(setting, "origin_contexts"),
                 textArray(setting, "world_tropes"), objectMap(setting.get("adventurer_guild")));
     }

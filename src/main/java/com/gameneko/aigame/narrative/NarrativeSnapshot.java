@@ -18,7 +18,8 @@ import java.util.Map;
  */
 public record NarrativeSnapshot(WorldView world,
                                 List<ConfirmedEvent> confirmedEvents, Object engineProjection,
-                                WorldbookDefinition worldbook, Object templateMaterials, CharacterProfile character,
+                                WorldbookDefinition worldbook,
+                                @JsonInclude(JsonInclude.Include.NON_NULL) Object templateMaterials, CharacterProfile character,
                                 @JsonInclude(JsonInclude.Include.NON_NULL) SceneHints sceneHints) {
     /** 创建尚未附带场景类型的快照。
      * @param world 世界动态视图

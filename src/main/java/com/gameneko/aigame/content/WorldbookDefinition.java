@@ -1,11 +1,14 @@
 package com.gameneko.aigame.content;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 /** 世界书实例只保存模板之外的叙事设定。 */
-public record WorldbookDefinition(String id, String contentVersion, String name, String type, String templateId,
+public record WorldbookDefinition(String id, String contentVersion, String name, String type,
+                                  @JsonInclude(JsonInclude.Include.NON_EMPTY) String templateId,
                                   String tone, String descriptionHint, List<Map<String, String>> factions,
                                   List<String> originContexts, List<String> worldTropes,
                                   Map<String, Object> adventurerGuild) {

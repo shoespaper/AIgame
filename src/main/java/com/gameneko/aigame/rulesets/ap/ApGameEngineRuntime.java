@@ -201,7 +201,8 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("start_battle", "由玩家行动和场景决定是否发生遭遇。结合角色等级、能力和当前生命、法力、口粮、状态，选择符合已知环境的一只怪物。"
                         + "危险可提前发现时，给出足迹、地形等具体线索；情境允许时可给受伤角色绕路或暂缓的机会。"
                         + "保留已确认的敌人和危险；玩家主动挑战时按已确认事实选择素材。"
-                        + "AP 按素材模板和本局开局难度生成敌人。场景中有其他怪物时，当前战斗结束后再决定是否开下一场。",
+                        + (builtIn ? "AP 按内置怪物规则和本局开局难度生成敌人。" : "AP 按素材模板和本局开局难度生成敌人。")
+                        + "场景中有其他怪物时，当前战斗结束后再决定是否开下一场。",
                         builtIn ? List.of(new SupportedAction.Parameter("monsterId", "text", "AP 敌人类型：" + String.join("、", content.monsters().keySet().stream().sorted().toList()), true),
                                 START_BATTLE_PARAMETERS.get(1)) : START_BATTLE_PARAMETERS),
                 new SupportedAction("attack", "普通攻击。", List.of(new SupportedAction.Parameter("targetId", "text", "战斗目标标识", true))),
@@ -818,7 +819,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 rewardParameters.path("copper").longValue(), rewardParameters.path("rations").longValue(),
                 rewardParameters.path("potions").longValue());
         String title = textArg(intent, "questTitle", quest.path("name").asText());
-        if (generic && title.isBlank()) throw new IllegalArgumentException("无模板委托需要任务标题。");
+        if (generic && title.isBlank()) throw new IllegalArgumentException("委托需要任务标题。");
         long proposedDeadline = longArg(intent, "deadlineDays", 0);
         long deadline = generic && !builtIn ? 0 : proposedDeadline;
         return new ApRulesetRuntime.OfferQuest(new ApQuest(id, title,

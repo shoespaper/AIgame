@@ -28,7 +28,7 @@ async function startEdit(worldId: string) {
     form.name = detail.name
     form.type = detail.type
     form.tone = detail.tone
-    form.templateId = detail.templateId
+    form.templateId = detail.templateId || ''
     form.descriptionHint = detail.descriptionHint
     form.worldTropesText = detail.worldTropes.join('\n')
     form.originContextsText = detail.originContexts.join('\n')

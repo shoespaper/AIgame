@@ -5,29 +5,38 @@ import com.gameneko.aigame.application.GameEngineFactory;
 import com.gameneko.aigame.application.GameRequestException;
 import com.gameneko.aigame.content.WorldDefinition;
 import com.gameneko.aigame.engine.GameEngineRuntime;
-import com.gameneko.aigame.rulesets.ap.ApGameEngineRuntime;
-import org.springframework.stereotype.Component;
-import org.springframework.beans.factory.annotation.Autowired;
 import com.gameneko.aigame.persistence.ConfirmedTemplateRegistry;
+import com.gameneko.aigame.rulesets.ap.ApGameEngineRuntime;
 import com.gameneko.aigame.rulesets.ap.ApTemplateContent;
 import com.gameneko.aigame.rulesets.ap.ApTemplatePolicy;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 
 import java.util.Locale;
 
-/** 按存档已绑定的规则来源创建引擎。 */
+/** 按全局模板开关和存档绑定创建引擎，关闭时统一使用引擎内置规则。 */
 @Component
 public final class ClasspathGameEngineFactory implements GameEngineFactory {
     private ConfirmedTemplateRegistry registry;
     private ApGameEngineRuntime builtInAp;
+    @Value("${aigame.templates.enabled:false}")
+    private boolean templatesEnabled;
 
-    /** 装配确认目录以及供无世界模板存档使用的 AP 规则。
-     * @param templates 已注册模板
+    /** 装配不依赖世界模板登记目录的 AP 内置规则。
      * @param policy AP 内置规则目录
      */
     @Autowired
-    void configureTemplates(ConfirmedTemplateRegistry templates, ApTemplatePolicy policy) {
-        registry = templates;
+    void configureBuiltInRules(ApTemplatePolicy policy) {
         builtInAp = ApTemplateContent.builtIn(policy.defaults());
+    }
+
+    /** 仅在启用世界模板时装配登记目录。
+     * @param templates 已注册的世界素材与引擎引用
+     */
+    @Autowired(required = false)
+    void configureTemplates(ConfirmedTemplateRegistry templates) {
+        registry = templates;
     }
 
     /** 创建用于表单及初始化配置校验的引擎。
@@ -50,7 +59,9 @@ public final class ClasspathGameEngineFactory implements GameEngineFactory {
         if (!"ap".equals(engineId.trim().toLowerCase(Locale.ROOT))) {
             throw new GameRequestException(GameRequestException.Code.UNSUPPORTED_ENGINE, "Unsupported game engine: " + engineId);
         }
-        if (registry == null || gameId == null) return new ApGameEngineRuntime();
+        if (!templatesEnabled || registry == null || gameId == null) {
+            return builtInAp == null ? new ApGameEngineRuntime() : builtInAp;
+        }
         JsonNode materials = registry.world(gameId);
         return materials.isMissingNode() ? builtInAp : ApTemplateContent.runtime(materials, registry.rules("ap"));
     }

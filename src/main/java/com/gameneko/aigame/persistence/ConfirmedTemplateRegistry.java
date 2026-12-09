@@ -21,6 +21,7 @@ import com.gameneko.aigame.narrative.NarrativeProviderException;
 import com.gameneko.aigame.narrative.NarrativeResponse;
 import com.gameneko.aigame.narrative.NarrativeSnapshot;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
@@ -41,6 +42,7 @@ import java.util.function.Consumer;
 
 /** 按精确标识复用模板，并在开局确认时原子登记世界素材、所选引擎规则和本局绑定。 */
 @Component
+@ConditionalOnProperty(name = "aigame.templates.enabled", havingValue = "true")
 public final class ConfirmedTemplateRegistry {
     private static final String RULE_PROPOSALS = "engine_template_registrations";
     private static final Set<String> MATERIAL_FIELDS = Set.of("id", "name", "description", "category");

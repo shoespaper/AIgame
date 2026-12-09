@@ -31,13 +31,13 @@ public final class GameInstanceService {
     private final ContentCatalog contentCatalog;
     private final GameEngineFactory gameEngineFactory;
     private ConfirmedTemplateRegistry confirmedTemplates;
-    @Value("${aigame.templates.enabled:true}")
-    private boolean templatesEnabled = true;
+    @Value("${aigame.templates.enabled:false}")
+    private boolean templatesEnabled;
 
     /** 接入开局确认时使用的注册目录。
      * @param registry 持久化世界与引擎模板的目录
      */
-    @Autowired
+    @Autowired(required = false)
     void configureTemplates(ConfirmedTemplateRegistry registry) { this.confirmedTemplates = registry; }
 
     /** 装配世界初始化、静态内容和引擎服务。

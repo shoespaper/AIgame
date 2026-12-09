@@ -14,6 +14,7 @@ import com.gameneko.aigame.narrative.WorldDraftModel.GenerationInput;
 import com.gameneko.aigame.narrative.WorldDraftModel.Identity;
 import com.gameneko.aigame.narrative.WorldDraftModel.ReviewInput;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +31,8 @@ public final class WorldbuildNarrationService {
     private final WorldbookRepository repository;
     private final WorldBookCatalog worlds;
     private final TemplateCatalog templates;
+    @Value("${aigame.templates.enabled:false}")
+    private boolean templatesEnabled;
 
     /** 装配世界草案所需的模型、仓储和已有类型来源。
      * @param model 返回已校验的草案、验收结论和世界身份
@@ -138,7 +141,7 @@ public final class WorldbuildNarrationService {
             if (session.saved != null && session.savedVersion == version) return session.saved;
             List<String> knownTypes = Stream.concat(
                     worlds.available().stream().map(WorldBook::type),
-                    templates.availableTemplates().stream().map(WorldTemplate::type))
+                    templatesEnabled ? templates.availableTemplates().stream().map(WorldTemplate::type) : Stream.empty())
                     .filter(WorldbookDefinition::isValidTypeId).distinct().sorted().toList();
             Identity identity = model.identify(session.turn.draft(), knownTypes);
             WorldbookDefinition saved = new WorldbookDefinition("custom_" + session.id + "_" + version, "1.0",

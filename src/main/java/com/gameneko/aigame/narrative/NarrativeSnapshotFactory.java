@@ -33,7 +33,7 @@ public final class NarrativeSnapshotFactory {
         List<NarrativeSnapshot.ConfirmedEvent> events = new ArrayList<>();
         if (actionEvents != null) actionEvents.stream().limit(20)
                 .forEach(event -> events.add(new NarrativeSnapshot.ConfirmedEvent(event.source(), event.type(),
-                        event.subject(), event.target(), event.amount(), event.description())));
+                        event.subject(), event.target(), event.amount(), event.description(), event.details())));
         if (confirmedWorldEvents != null) confirmedWorldEvents.stream().skip(Math.max(0, confirmedWorldEvents.size() - 8L))
                 .forEach(event -> events.add(new NarrativeSnapshot.ConfirmedEvent("world", event.type().name(), "world", "", event.day(), event.description())));
         return new NarrativeSnapshot(worldView, events, engineProjection, null, null, instance.character());

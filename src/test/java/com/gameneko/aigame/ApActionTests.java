@@ -1,5 +1,7 @@
 package com.gameneko.aigame;
 
+import com.gameneko.aigame.rulesets.ap.ApInventory;
+import com.gameneko.aigame.rulesets.ap.ApItem;
 import java.util.List;
 import com.gameneko.aigame.engine.ActionIntent;
 import com.gameneko.aigame.engine.ConfirmedEvent;
@@ -40,8 +42,8 @@ class ApActionTests {
         var world = new WorldInitializationService(catalog).initialize(InitializeWorldRequest.defaults("isekai_grey")).startPeriods();
         var resolution = new ApGameEngineRuntime().onPeriodStarted(initial, world);
 
-        assertEquals(3, initial.resources().rations());
-        assertEquals(2, resolution.nextState().resources().rations());
+        assertEquals(3, initial.player().inventory().foodCount());
+        assertEquals(2, resolution.nextState().player().inventory().foodCount());
         assertEquals("period_ration", resolution.events().getFirst().type());
     }
 
@@ -95,12 +97,12 @@ class ApActionTests {
         var equipped = runtime.resolve(initial, new ApRulesetRuntime.EquipItem("短剑", "weapon"), 0,
                 ApTemplateFixture.confirmed(catalog)).nextState();
         var damaged = equipped.withVitality(10, equipped.spCurrent());
-        var healed = runtime.resolve(damaged, new ApRulesetRuntime.UseItem("potion"), 0,
+        var healed = runtime.resolve(damaged, new ApRulesetRuntime.UseItem(damaged.inventory().stream().filter(item -> item.effects().requiresMissingHp()).findFirst().orElseThrow().id()), 0,
                 ApTemplateFixture.confirmed(catalog)).nextState();
 
         assertEquals("短剑", equipped.equipment().weapon());
         assertEquals(20, healed.hpCurrent());
-        assertEquals(1, healed.resources().potions());
+        assertEquals(1, healed.player().inventory().items().stream().filter(item -> item.effects().requiresMissingHp()).mapToLong(ApItem::count).sum());
     }
 
     /** 验证完成任务会发放奖励定义中的资源和经验，并拒绝重复完成。 */
@@ -110,8 +112,7 @@ class ApActionTests {
         ApContent world = ApTemplateFixture.confirmed(catalog);
         ApRulesetRuntime.ApState initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
                 "旅人", 16, "未定", "swordsman", "adventure"), world);
-        initial = runtime.resolve(initial, new ApRulesetRuntime.RegisterNpc("guide", "向导", "merchant", "forest", 1,
-                List.of(), 0), 0, world).nextState();
+        initial = runtime.resolve(initial, new ApRulesetRuntime.RegisterNpc("guide", "向导", "merchant", "forest", 1), 0, world).nextState();
         ApQuest quest = new ApQuest("quest-1", "商队委托", "forest", "guide", "调查商队", "", ApQuest.Status.AVAILABLE, List.of(),
                 new ApQuest.Reward(100, 5, 2, 1), 1, 0, 0, "");
         ApRulesetRuntime.ApState offered = runtime.resolve(initial, new ApRulesetRuntime.OfferQuest(quest), 0, world).nextState();
@@ -122,9 +123,9 @@ class ApActionTests {
         ApRulesetRuntime.ApState next = runtime.resolve(active, complete, 0, world).nextState();
 
         assertEquals(2, next.level());
-        assertEquals(20, next.resources().copper());
-        assertEquals(5, next.resources().rations());
-        assertEquals(3, next.resources().potions());
+        assertEquals(20, next.player().inventory().copper());
+        assertEquals(5, next.player().inventory().foodCount());
+        assertEquals(3, next.player().inventory().items().stream().filter(item -> item.effects().requiresMissingHp()).mapToLong(ApItem::count).sum());
         assertThrows(IllegalArgumentException.class, () -> runtime.resolve(next, complete, 0, world));
     }
 
@@ -134,16 +135,16 @@ class ApActionTests {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
                 "旅人", 16, "未定", "swordsman", "hard"), ApTemplateFixture.confirmed(catalog));
-        var empty = initial.withResources(new ApRulesetRuntime.Resources(0, 0, 0));
+        var empty = initial.withInventory(List.of());
 
         WorldState world = new WorldInitializationService(catalog).initialize(InitializeWorldRequest.defaults("isekai_grey")).startPeriods();
         ApGameEngineRuntime engine = new ApGameEngineRuntime();
         ApRulesetRuntime.ApState hungry = engine.onPeriodStarted(empty, world).nextState();
-        assertEquals(0, hungry.resources().rations());
+        assertEquals(0, hungry.player().inventory().foodCount());
         assertEquals(true, hungry.systems().hungry());
-        ApRulesetRuntime.ApState resupplied = hungry.withResources(hungry.resources().withRations(1));
+        ApRulesetRuntime.ApState resupplied = hungry.withInventory(ApInventory.supplies(0, 1, 0).items());
         ApRulesetRuntime.ApState recovered = engine.onPeriodStarted(resupplied, world.advancePeriod()).nextState();
-        assertEquals(0, recovered.resources().rations());
+        assertEquals(0, recovered.player().inventory().foodCount());
         assertEquals(false, recovered.systems().hungry());
     }
 
@@ -185,7 +186,7 @@ class ApActionTests {
 
         assertEquals(1, updated.revision());
         assertEquals(2, updated.worldState().day());
-        assertEquals(0, updated.rulesetState().resources().rations());
+        assertEquals(0, updated.rulesetState().player().inventory().foodCount());
         assertEquals(GameInstance.Lifecycle.ACTIVE, updated.lifecycle());
     }
 
@@ -223,7 +224,7 @@ class ApActionTests {
         assertEquals(initial.revision() + 8, updated.revision());
         assertEquals(state.hpMax(), state.hpCurrent());
         assertEquals(state.spMax(), state.spCurrent());
-        assertEquals(0, state.resources().rations());
+        assertEquals(0, state.player().inventory().foodCount());
         assertEquals(true, state.systems().hungry());
     }
 

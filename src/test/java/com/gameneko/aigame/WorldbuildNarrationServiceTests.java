@@ -114,8 +114,8 @@ class WorldbuildNarrationServiceTests {
         Deque<ModelCall> calls = new ArrayDeque<>();
         calls.add(new ModelCall("世界构建 GM", null, generation("# 双月城\n\n双月初升，港口封锁。")));
         calls.add(new ModelCall("世界草案验收员", null, pass()));
-        calls.add(new ModelCall("稳定类型 ID", "isekai", mapper.valueToTree(Map.of("name", "双月城", "type", "异世界"))));
-        calls.add(new ModelCall("稳定类型 ID", "isekai", mapper.valueToTree(Map.of("name", "双月城", "type", "isekai"))));
+        calls.add(new ModelCall("稳定类型 ID", "双月城", mapper.valueToTree(Map.of("name", "双月城", "type", "异世界"))));
+        calls.add(new ModelCall("稳定类型 ID", "双月城", mapper.valueToTree(Map.of("name", "双月城", "type", "isekai"))));
         WorldbuildNarrationService service = service(calls);
         WorldbuildNarrationService.Session session = service.session("saving");
         WorldbuildNarrationService.Turn turn = service.answer(session, "双月照耀的异世界");

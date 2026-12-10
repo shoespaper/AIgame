@@ -1,28 +1,21 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.gameneko.aigame.rulesets.ap.ApContent.AbilityMechanic;
 import com.gameneko.aigame.rulesets.ap.ApContent.AbilityDefinition;
 import com.gameneko.aigame.rulesets.ap.ApContent.DifficultyDefinition;
-import com.gameneko.aigame.rulesets.ap.ApContent.MonsterDefinition;
-import com.gameneko.aigame.rulesets.ap.ApContent.MonsterTactics;
 import com.gameneko.aigame.engine.ActionValidation;
 import com.gameneko.aigame.engine.GameState;
 import com.gameneko.aigame.engine.RulesetResolution;
 import com.gameneko.aigame.engine.RulesetRuntime;
-import com.gameneko.aigame.rulesets.ap.ApBattle.Combatant;
-import com.gameneko.aigame.rulesets.ap.ApBattle.CombatStatus;
 
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.IntSupplier;
@@ -42,15 +35,11 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             "adventure", new DifficultyDefinition(15, 3, 2, 0, "冒险", "标准难度。会受伤，会缺钱，走错一步可能就没了。", 100, 100, 100, 100, 100, 7),
             "hard", new DifficultyDefinition(5, 2, 1, -1, "艰难", "敌人更硬更狠，战利品更少。每一场都要算。", 140, 130, 130, 120, 80, 8),
             "nightmare", new DifficultyDefinition(0, 1, 0, -2, "噩梦", "敌人远超同阶。能活下来就是运气。", 200, 180, 160, 150, 50, 10));
-    private static final int BASIC_ATTACK_COST = 2;
-    private static final int REST_RECOVERY = 3;
     static final String POISON = "poison";
     static final String VULNERABILITY = "vulnerability";
-    private static final int VULNERABILITY_LOSS = 2;
     private static final int POISON_MIN_TICKS = 3;
     private static final int POISON_MAX_TICKS = 10;
-    private final JsonNode rules;
-    private final IntSupplier poisonDuration;
+    private final ApBattleRules battleRules;
     private final boolean freeNpcTypes;
 
     /** 创建用于 AP 底层动作的运行时。 */
@@ -87,8 +76,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param freeNpcTypes 是否允许自定 NPC 的显示类别
      */
     private ApRulesetRuntime(JsonNode rules, IntSupplier poisonDuration, boolean freeNpcTypes) {
-        this.rules = rules;
-        this.poisonDuration = poisonDuration;
+        this.battleRules = new ApBattleRules(rules, poisonDuration);
         this.freeNpcTypes = freeNpcTypes;
     }
 
@@ -123,14 +111,14 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         Talent talent = content == null ? null : content.talents().entrySet().stream().findFirst()
                 .map(entry -> new Talent(entry.getKey(), entry.getValue().name(), entry.getValue().description(), false)).orElse(null);
         int armorBonus = switch (archetype) { case "swordsman" -> 1; case "mage", "ranger", "alchemist" -> 0; default -> 1; };
-        return new ApState(request.characterName(), request.age(), request.gender(), archetype, difficulty,
+        ApInventory starting = ApInventory.supplies(diff.startingCopper(), diff.startingRations(), diff.startingPotions())
+                .add(new ApItem(preset.weapon(), "weapon", preset.damage(), 1))
+                .add(new ApItem(null, preset.armor(), "armor", 1, ApItemEffect.none(), "", 0, armorBonus));
+        return new ApState(new ApPlayer(request.characterName(), request.age(), request.gender(), archetype, difficulty,
                 1, 0, 100, preset.strength(), preset.dexterity(), preset.constitution(), preset.intelligence(),
                 preset.wisdom(), preset.charisma(), hp, hp, sp, sp,
-                List.of(new Item(preset.weapon(), "weapon", preset.damage(), 1),
-                        new Item(preset.armor(), "armor", "", 1, ApItemEffect.none(), 0, 0, 0, armorBonus)),
-                new Equipment(preset.weapon(), preset.armor()),
-                new Resources(diff.startingCopper(), diff.startingRations(), diff.startingPotions()), talent,
-                List.of(), List.of(), List.of(), ApSystems.empty());
+                starting, new Equipment(preset.weapon(), preset.armor()), talent,
+                List.of(), List.of(), List.of()), ApSystems.empty());
     }
 
     @Override public ActionValidation validate(ApState state, ApAction action) { return validate(state, action, null); }
@@ -148,19 +136,17 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             AbilityDefinition definition = learn.definition() != null ? learn.definition() : content == null ? null : content.abilities().get(learn.abilityId());
             if (definition == null) return ActionValidation.reject("Unknown ability");
             if (state.hasAbility(learn.abilityId())) return ActionValidation.reject("Ability already learned");
-            for (var requirement : definition.prerequisites().entrySet())
+            for (Map.Entry<String, Integer> requirement : definition.prerequisites().entrySet())
                 if (state.attribute(requirement.getKey()) < requirement.getValue()) return ActionValidation.reject("Prerequisite not met: " + requirement.getKey());
             return ActionValidation.accept();
         }
         if (action instanceof EquipItem equip) {
             return state.inventory().stream().anyMatch(item -> item.name().equals(equip.itemName()) && item.type().equals(equip.slot()))
-                    ? ActionValidation.accept() : ActionValidation.reject("Item is not available for that equipment slot");
+                    ? ActionValidation.accept() : ActionValidation.reject("ApItem is not available for that equipment slot");
         }
         if (action instanceof UseItem use) {
-            if (isPotion(use.itemName())) return state.resources().potions() > 0 && state.hpCurrent() < state.hpMax()
-                    ? ActionValidation.accept() : ActionValidation.reject("Potion cannot be used");
-            return state.inventory().stream().anyMatch(item -> item.name().equals(use.itemName()) && item.quantity() > 0 && item.effect().usable())
-                    ? ActionValidation.accept() : ActionValidation.reject("Item is unavailable or has no usable effect");
+            try { ApItemUseRules.requireUsable(state.player(), use.itemId()); return ActionValidation.accept(); }
+            catch (IllegalArgumentException failure) { return ActionValidation.reject(failure.getMessage()); }
         }
         if (action instanceof GrantExperience grant) return grant.amount() > 0 ? ActionValidation.accept() : ActionValidation.reject("Experience must be positive");
         if (action instanceof Rest || action instanceof AdvanceDay) {
@@ -203,7 +189,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         }
         if (action instanceof ExchangeWithNpc exchange) {
             try {
-                ApNpcExchange.resolve(state, exchange);
+                ApExchangeRules.resolve(state, exchange);
                 return ActionValidation.accept();
             } catch (IllegalArgumentException exception) {
                 return ActionValidation.reject(exception.getMessage());
@@ -213,7 +199,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         if (action instanceof SetNpcStatus update) return npc(state, update.npcId()) != null && update.status() != null ? ActionValidation.accept() : ActionValidation.reject("NPC status update is invalid");
         if (action instanceof TickNpcs) return ActionValidation.accept();
         if (action instanceof AcquireItem acquire) return content != null && acquire.name() != null && !acquire.name().isBlank()
-                && !isPotion(acquire.name())
                 && content.itemTemplates().containsKey(acquire.category() + ":" + acquire.tier())
                 ? ActionValidation.accept() : ActionValidation.reject("Unknown item template");
         if (action instanceof StartBattle start) {
@@ -230,7 +215,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         }
         if (action instanceof BattleAction battle) {
             try {
-                prepareBattleAction(state, battle, true, content);
+                battleRules.validate(state, battle, content);
                 return ActionValidation.accept();
             } catch (IllegalArgumentException exception) {
                 return ActionValidation.reject(exception.getMessage());
@@ -239,115 +224,13 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         return ActionValidation.reject("Unsupported AP action");
     }
 
-    /** 准备战斗动作，一次性检查行动者、目标和模板资源消耗。
-     * @param state 当前 AP 状态
-     * @param action 待执行的类型化战斗动作
-     * @param playerAction 是否由玩家发起；否则为引擎执行的敌方动作
-     * @param content 本次战斗的已确认素材，可为空
-     */
-    private PreparedBattleAction prepareBattleAction(ApState state, BattleAction action, boolean playerAction, ApContent content) {
-        ApBattle.Snapshot battle = state.battle();
-        if (battle == null || !battle.active()) throw new IllegalArgumentException("没有进行中的战斗");
-        ApBattle.Combatant actor = battle.currentActor();
-        if (!actor.alive() || actor.player() != playerAction) throw new IllegalArgumentException("当前不是该行动者的回合");
-        ApBattle.ActionKind kind = action.action();
-        if (kind == null) throw new IllegalArgumentException("缺少战斗动作");
-        Ability ability = kind == ApBattle.ActionKind.SKILL || kind == ApBattle.ActionKind.SPELL
-                ? combatAbility(state, actor, action) : null;
-        int cost = switch (kind) {
-            case ATTACK, DEFEND, DODGE, INSPECT -> BASIC_ATTACK_COST;
-            case RETREAT -> 2;
-            case HEAVY -> 3;
-            case ITEM, FOCUS, NARRATIVE -> 1;
-            case REST, WAIT -> 0;
-            case CHARGE -> Objects.requireNonNull(monsterTactics(content, actor)).chargeCost();
-            case RELEASE -> Objects.requireNonNull(battle.tactics().pendingCharge()).releaseCost();
-            case SPELL, SKILL -> Math.max(1, Objects.requireNonNull(ability).apCost());
-        };
-        boolean hungry = actor.player() && state.systems().hungry();
-        if (kind == ApBattle.ActionKind.REST && hungry) {
-            throw new IllegalArgumentException("饥饿时无法恢复行动力");
-        }
-        if (kind == ApBattle.ActionKind.WAIT && (!hungry || actor.currentAp() != 0)) {
-            throw new IllegalArgumentException("只有饥饿且行动力耗尽时才能等待");
-        }
-        if (kind == ApBattle.ActionKind.REST && actor.currentAp() == actor.maxAp()) {
-            throw new IllegalArgumentException("行动点已满，无需战斗休息");
-        }
-        if (kind == ApBattle.ActionKind.RETREAT && (!actor.player() || !battle.retreatOpen())) {
-            throw new IllegalArgumentException("退路尚未确认畅通");
-        }
-        if (actor.currentAp() < cost) throw new IllegalArgumentException("行动点不足");
-        if (ability != null && actor.sp() < ability.spCost()) throw new IllegalArgumentException("法力不足");
 
-        ApBattle.Combatant target = null;
-        boolean targetsOpponent = kind == ApBattle.ActionKind.ATTACK || kind == ApBattle.ActionKind.HEAVY
-                || kind == ApBattle.ActionKind.INSPECT || kind == ApBattle.ActionKind.RELEASE
-                || (ability != null && targetsOpponent(ability));
-        if (targetsOpponent) {
-            target = ability != null && (action.targetId() == null || action.targetId().isBlank())
-                    ? battle.combatants().stream().filter(unit -> !unit.player() && unit.alive()).findFirst().orElse(null)
-                    : target(battle, action.targetId());
-            if (target == null || target.player() == actor.player()) {
-                throw new IllegalArgumentException("无效的战斗目标：" + action.targetId());
-            }
-        } else if (ability != null && action.targetId() != null && !action.targetId().isBlank()
-                && !action.targetId().equals(actor.id())) {
-            throw new IllegalArgumentException("该能力只能以自身为目标");
-        }
-        if (kind == ApBattle.ActionKind.ITEM && !canUseCombatItem(state, actor, action.itemName())) {
-            throw new IllegalArgumentException("战斗中没有可用的指定道具");
-        }
-        return new PreparedBattleAction(actor, target, ability, cost);
-    }
 
-    /** 返回能力是否指向战斗中的敌方单位。
-     * @param ability 已学或解析了绑定模板的能力
-     */
-    static boolean targetsOpponent(Ability ability) {
-        return switch (ability.mechanic().category()) {
-            case DAMAGE, ATTACK_MODIFIER, DAMAGE_DEBUFF, DOT, DEBUFF -> true;
-            default -> false;
-        };
-    }
 
-    /** 检查角色是否有可用于本回合的道具。
-     * @param state 当前 AP 状态
-     * @param actor 当前行动者
-     * @param name 背包道具名称或药水别名
-     */
-    private static boolean canUseCombatItem(ApState state, ApBattle.Combatant actor, String name) {
-        if (!actor.player()) return false;
-        if (isPotion(name)) return state.resources().potions() > 0 && actor.hp() < actor.maxHp();
-        return state.inventory().stream().anyMatch(item -> item.name().equals(name)
-                && item.quantity() > 0 && item.effect().usable());
-    }
 
-    /** 以已学实例标识确定能力，并按实例绑定的模板读取本次计算所需的参数。
-     * @param state 当前 AP 角色状态
-     * @param actor 本次行动者
-     * @param action 指定技能实例及其施放类型的动作
-     */
-    private Ability combatAbility(ApState state, ApBattle.Combatant actor, BattleAction action) {
-        Ability learned = findAbility(state, action.abilityId());
-        if (learned == null) throw new IllegalArgumentException("未学习能力：" + action.abilityId());
-        String expected = action.action() == ApBattle.ActionKind.SKILL ? "skill" : "spell";
-        if (!expected.equals(learned.kind())) throw new IllegalArgumentException("施放动作与已学能力类别不符");
-        Ability ability = learned;
-        String templateId = learned.templateId();
-        if (rules.isObject() || templateId != null) {
-            if (templateId == null || templateId.isBlank()) throw new IllegalArgumentException("已学能力缺少 AP 模板绑定");
-            AbilityDefinition definition = ApTemplateContent.ability(learned.id(), learned.name(), learned.description(),
-                    rules.path(templateId), templateId);
-            if (!expected.equals(definition.kind())) throw new IllegalArgumentException("绑定模板的能力类别已不匹配");
-            ability = learnedAbility(definition, templateId);
-        }
-        if (!"active".equals(ability.mechanic().activation())) throw new IllegalArgumentException("被动能力不可主动施放");
-        if (ability.mechanic().oncePerCombat() && actor.usedAbilities().contains(ability.id())) {
-            throw new IllegalArgumentException("该能力在当前战斗已使用");
-        }
-        return ability;
-    }
+
+
+
 
     /** 保存一次战斗动作校验后得到的结算参数。
      * @param actor 当前行动者
@@ -355,7 +238,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param ability 按已学实例解析的能力，普通动作时为空
      * @param apCost 行动点消耗
      */
-    private record PreparedBattleAction(ApBattle.Combatant actor, ApBattle.Combatant target, Ability ability, int apCost) {}
+
 
     @Override public RulesetResolution<ApState, ApEvent> resolve(ApState state, ApAction action) { return resolve(state, action, 0, null); }
     public RulesetResolution<ApState, ApEvent> resolve(ApState state, ApAction action, int hpRecoveryBonus) { return resolve(state, action, hpRecoveryBonus, null); }
@@ -368,16 +251,15 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      */
     public RulesetResolution<ApState, ApEvent> resolve(ApState state, ApAction action, int hpRecoveryBonus, ApContent content) {
         if (state != null && action instanceof BattleAction battle) {
-            RulesetResolution<ApState, ApEvent> acted = battleAction(state, battle, prepareBattleAction(state, battle, true, content), content);
-            return continueBattle(acted, true, content);
+            return battleRules.resolve(state, battle, content);
         }
         if (state != null && state.hpCurrent() > 0 && action instanceof ExchangeWithNpc exchange) {
-            return ApNpcExchange.resolve(state, exchange);
+            return ApExchangeRules.resolve(state, exchange);
         }
         ActionValidation validation = validate(state, action, content);
         if (!validation.accepted()) throw new IllegalArgumentException(validation.reason());
         if (action instanceof SupplyEvent supply) {
-            return result(state.withResources(state.resources().add(0, supply.rations(), 0)),
+            return result(state.withPlayer(state.player().withInventory(addAll(state.player().inventory(), ApInventory.supplies(0, supply.rations(), 0).items()))),
                     new ApEvent("supply_event", supply.rations(), supply.name() + "带来 " + supply.rations() + " 份口粮。",
                             supply.id(), "player"));
         }
@@ -416,7 +298,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         if (action instanceof CompleteQuest complete) {
             ApQuest q = quest(state, complete.questId(), ApQuest.Status.ACTIVE);
             ApState next = state.withSystems(state.systems().replaceQuest(q.complete()));
-            next = next.withResources(next.resources().add(q.reward().copper(), q.reward().rations(), q.reward().potions()));
+            next = next.withPlayer(next.player().withInventory(addAll(next.player().inventory(), ApInventory.supplies(q.reward().copper(), q.reward().rations(), q.reward().potions()).items())));
             if (q.reward().experience() > 0) next = applyExperience(next, q.reward().experience());
             return result(next, new ApEvent("quest_completed", q.reward().experience(),
                     "完成「" + q.title() + "」，获得 " + q.reward().experience() + " 点经验、" + q.reward().copper()
@@ -428,7 +310,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                 new ApEvent("npc_registered", 1, register.name() + "已登场。", register.npcId(), ""));
         if (action instanceof InteractNpc interact) {
             ApNpc current = npc(state, interact.npcId());
-            var random = new java.util.SplittableRandom(interact.seed());
+            SplittableRandom random = new SplittableRandom(interact.seed());
             int magnitude = random.nextInt(3, 9);
             int relation = interact.result() == ApNpc.InteractionResult.POSITIVE ? magnitude
                     : interact.result() == ApNpc.InteractionResult.NEGATIVE ? -magnitude : random.nextInt(0, 3);
@@ -451,25 +333,13 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             return result(state.withSystems(state.systems().withNpcs(next)), new ApEvent("npc_tick", next.size()));
         }
         if (action instanceof AcquireItem acquire) {
-            Item item = createItem(content, acquire.name(), acquire.category(), acquire.tier(), new SplittableRandom(acquire.seed()));
-            List<Item> inventory = new ArrayList<>(state.inventory());
-            int index = -1;
-            for (int i = 0; i < inventory.size(); i++) {
-                if (inventory.get(i).name().equals(item.name())) { index = i; break; }
-            }
-            if (index >= 0) {
-                Item old = inventory.get(index);
-                if (!old.type().equals(item.type()) || !old.effect().equals(item.effect())
-                        || old.weaponDamageBonus() != item.weaponDamageBonus()
-                        || old.armorMitigationBonus() != item.armorMitigationBonus()) {
-                    throw new IllegalArgumentException("同名道具已有不同的效果：" + item.name());
-                }
-                inventory.set(index, new Item(old.name(), old.type(), old.damage(), Math.addExact(old.quantity(), 1), old.effect(), old.price(), old.value(), old.weaponDamageBonus(), old.armorMitigationBonus()));
-            } else inventory.add(item);
-            return result(state.withInventory(inventory), new ApEvent("item_acquired", 1,
-                    "获得「" + item.name() + "」。", "player", acquire.category()));
+            ApItem item = createItem(content, acquire.name(), acquire.category(), acquire.tier(), new SplittableRandom(acquire.seed()));
+            ApInventory next = state.player().inventory().add(item);
+            ApItem received = next.items().stream().filter(candidate -> candidate.sameKind(item)).findFirst().orElseThrow();
+            return result(state.withPlayer(state.player().withInventory(next)), new ApEvent("item_acquired", 1,
+                    "获得「" + received.name() + "」（ID：" + received.id() + "）×1。", "player", received.id()));
         }
-        if (action instanceof StartBattle start) return startBattle(state, start, content);
+        if (action instanceof StartBattle start) return battleRules.startBattle(state, start, content);
         throw new IllegalArgumentException("Unsupported AP action");
     }
 
@@ -478,38 +348,10 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param use 要使用的道具
      */
     private RulesetResolution<ApState, ApEvent> useItem(ApState state, UseItem use) {
-        if (isPotion(use.itemName())) {
-            int hp = Math.min(state.hpMax(), state.hpCurrent() + 10);
-            return result(state.withVitality(hp, state.spCurrent()).withResources(state.resources().withPotions(state.resources().potions() - 1)),
-                    itemUsed("药水", hp - state.hpCurrent(), 0));
-        }
-        Item used = usableItem(state, use.itemName());
-        ApItemEffect effect = used.effect();
-        int hp = Math.min(state.hpMax(), Math.addExact(state.hpCurrent(), effect.hpRecovery()));
-        int sp = Math.min(state.spMax(), Math.addExact(state.spCurrent(), effect.spRecovery()));
-        List<StatusEffect> statuses = effect.clearStatuses() ? new ArrayList<>() : new ArrayList<>(state.statusEffects());
-        effect.statusApplications().forEach(status -> statuses.add(new StatusEffect(status.name(), status.duration(), status.penalty())));
-        return result(state.withVitality(hp, sp).withStatusEffects(statuses).withInventory(consumeItem(state.inventory(), used)),
-                itemUsed(used.name(), hp - state.hpCurrent(), sp - state.spCurrent()));
-    }
-
-    /** 创建使用道具后的确认事件。
-     * @param name 已使用道具的名称
-     * @param hp 实际恢复的生命点数
-     * @param sp 实际恢复的法力点数
-     */
-    private static ApEvent itemUsed(String name, int hp, int sp) {
-        return new ApEvent("use_item", hp, "使用「" + name + "」，恢复 " + hp + " 点生命和 " + sp + " 点法力。",
-                "player", "player");
-    }
-
-    /** 取出满足使用条件的背包道具。
-     * @param state 当前 AP 状态
-     * @param name 背包中的道具名称
-     */
-    private static Item usableItem(ApState state, String name) {
-        return state.inventory().stream().filter(item -> item.name().equals(name)
-                && item.quantity() > 0 && item.effect().usable()).findFirst().orElseThrow();
+        ApItemUseRules.Result used = ApItemUseRules.use(state.player(), use.itemId());
+        ApState next = state.withPlayer(used.player());
+        if (used.item().effects().supplyUnits() > 0) next = next.withSystems(next.systems().withHunger(false));
+        return result(next, new ApEvent("use_item", used.hp(), 0, used.description(), "player", used.item().id(), used.receipt()));
     }
 
     /** 结算 AP 的恢复、状态和任务倒计时。
@@ -531,559 +373,69 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         return result(state.withSystems(state.systems().replaceQuest(transition.apply(current))), new ApEvent(event, 1));
     }
 
-    /** 按指定怪物素材生成战斗，若敌方先动则自动结算其行动。
-     * @param state 当前 AP 状态
-     * @param start 已校验的遭遇名称和怪物素材标识
-     * @param content 包含已确认怪物素材的世界定义
-     */
-    private RulesetResolution<ApState, ApEvent> startBattle(ApState state, StartBattle start, ApContent content) {
-        ApBattle.Combatant monster = monsterCombatant(content.monsters().get(start.monsterId()), state.difficulty());
-        List<ApBattle.Combatant> combatants = List.of(playerCombatant(state), monster).stream()
-                .sorted(Comparator.comparingInt(ApBattle.Combatant::speed).reversed().thenComparing(ApBattle.Combatant::id)).toList();
-        List<String> order = combatants.stream().map(ApBattle.Combatant::id).toList();
-        ApBattle.Snapshot battle = new ApBattle.Snapshot(1, 0, order, combatants, List.of(), true,
-                ApBattle.Result.ACTIVE, start.encounterName(), ApBattle.Tactics.initial(), start.retreatOpen());
-        return continueBattle(result(state.withSystems(state.systems().withBattle(battle)),
-                new ApEvent("battle_started", 1, "遭遇了「" + monster.name() + "」。", "player", monster.id())), false, content);
-    }
 
-    public Item createItem(ApContent content, String name, String category, String tier,
+
+    public ApItem createItem(ApContent content, String name, String category, String tier,
                            RandomGenerator random) {
         if (content == null || random == null) throw new IllegalArgumentException("World and random source are required");
-        var template = content.itemTemplates().get(category + ":" + tier);
+        ApContent.ItemTemplate template = content.itemTemplates().get(category + ":" + tier);
         if (template == null) throw new IllegalArgumentException("Unknown item template");
-        long value = template.valueRange().roll(random);
         ApItemEffect effect = new ApItemEffect(template.hpRecovery(), template.spRecovery(),
                 template.clearsStatuses(), List.of(), 0, 0, 0);
         String type = switch (category) {
             case "weapon", "armor", "accessory" -> category;
             default -> "consumable";
         };
-        return new Item(name, type, category.equals("weapon") ? "+" + template.weaponDamageBonus() : "",
-                1, effect, value, value, template.weaponDamageBonus(), template.armorMitigationBonus());
+        return new ApItem(null, name, type, 1, effect, category.equals("weapon") ? "+" + template.weaponDamageBonus() : "", template.weaponDamageBonus(), template.armorMitigationBonus());
     }
 
-    private ApBattle.Combatant playerCombatant(ApState state) {
-        int power = state.strength() + weaponDamage(state);
-        int mitigation = Math.floorDiv(state.constitution(), 3) + armorMitigation(state);
-        int baseAp = state.getBaseBattleAp();
-        int maxAp = state.systems().hungry() ? Math.max(1, baseAp / 2) : baseAp;
-        return new ApBattle.Combatant("player", state.characterName(), true, "", state.hpCurrent(), state.hpMax(), state.spCurrent(), state.spMax(), power, mitigation, state.dexterity() + state.level(), maxAp, maxAp, 0, 0, false, false, List.of(), 0, 0, List.of(), Set.of());
-    }
 
-    /** 按模板和难度生成执行普通攻击的怪物战斗单位。
-     * @param monster 已确认的怪物素材数值
-     * @param difficulty AP 难度标识
-     */
-    private ApBattle.Combatant monsterCombatant(MonsterDefinition monster, String difficulty) {
-        DifficultyDefinition preset = difficultyPresets().get(difficulty);
-        int hp = Math.max(1, scale(monster.maxHp(), preset.enemyHpMultiplierPercent()));
-        int power = scale(monster.attackPower(), preset.enemyPowerMultiplierPercent());
-        int ap = Math.max(BASIC_ATTACK_COST, scale(monster.maxAp(), preset.enemyApMultiplierPercent()));
-        int xp = scale(10, preset.experienceMultiplierPercent());
-        int copper = scale(1, preset.goldMultiplierPercent());
-        return new ApBattle.Combatant("enemy-1", monster.name(), false, monster.id(), hp, hp, 0, 0,
-                power, 0, 6, ap, ap, 0, 0, false, false, List.of(), xp, copper, List.of(), Set.of());
-    }
 
-    /** 应用已通过校验的战斗动作并记录实际效果。
-     * @param state 当前 AP 状态
-     * @param action 待执行的战斗动作
-     * @param prepared 本次校验后的行动者、目标、模板能力与消耗
-     * @param content 已确认的怪物素材，可为空
-     */
-    private RulesetResolution<ApState, ApEvent> battleAction(ApState state, BattleAction action,
-                                                            PreparedBattleAction prepared, ApContent content) {
-        ApBattle.Snapshot battle = state.battle();
-        ApBattle.Tactics tactics = battle.tactics();
-        ApBattle.ActionKind kind = action.action();
-        ApBattle.Combatant actor = prepared.actor();
-        ApBattle.Combatant target = prepared.target();
-        Ability ability = prepared.ability();
-        List<ApBattle.Combatant> values = new ArrayList<>(battle.combatants());
-        int cost = prepared.apCost();
-        int spCost = ability == null ? 0 : ability.spCost();
-        int guardBefore = actor.guard();
-        int powerUsed = 0;
-        int apRestored = 0;
-        int damage = 0;
-        int hpRestored = 0;
-        int spRestored = 0;
-        String outcome = "";
-        String effect = "";
-        String eventType = "battle_action";
-        String detail = "";
-        List<ApEvent> statusEvents = new ArrayList<>();
-        if (kind == ApBattle.ActionKind.ATTACK || kind == ApBattle.ActionKind.HEAVY || kind == ApBattle.ActionKind.RELEASE) {
-            int power = switch (kind) {
-                case HEAVY -> scale(actor.power(), 150);
-                case RELEASE -> scale(actor.power(), tactics.pendingCharge().powerPercent());
-                default -> actor.power();
-            };
-            powerUsed = power;
-            DamageResult hit = damage(power, target);
-            int appliedDamage = hit.damage();
-            outcome = hit.outcome();
-            if (kind == ApBattle.ActionKind.ATTACK && actor.player() && appliedDamage > 0 && tactics.weakness() == ApBattle.Weakness.READY) {
-                tactics = tactics.withWeakness(ApBattle.Weakness.SPENT);
-                appliedDamage = scale(appliedDamage, 150);
-                outcome = "CRITICAL";
-                eventType = "battle_critical";
-                detail = "命中了已识别的弱点，触发暴击。";
-            }
-            if (kind == ApBattle.ActionKind.RELEASE) {
-                tactics = tactics.withCharge(null);
-                eventType = "battle_charge_released";
-            }
-            damage = Math.min(target.hp(), appliedDamage);
-            detail += hit.description();
-            target = applyDirectHit(target, hit, damage);
-            MonsterDefinition monster = !actor.player() && content != null ? content.monsters().get(actor.monsterType()) : null;
-            if (!actor.player() && kind == ApBattle.ActionKind.ATTACK && damage > 0 && target.alive()
-                    && monster != null && monster.poisonous()) {
-                target = applyStrikeStatus(state, actor, target, POISON, statusEvents);
-            }
-            actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), actor.currentAp() - cost, actor.guard(), action.action() == ApBattle.ActionKind.HEAVY ? 1 : actor.exposedRounds(), actor.defending(), actor.dodging(), actor.statuses(), actor.usedAbilities());
-            values = replace(replace(values, actor), target);
-        } else if (action.action() == ApBattle.ActionKind.DEFEND) {
-            actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), actor.currentAp() - cost,
-                    actor.guard(), actor.exposedRounds(), true, false, actor.statuses(), actor.usedAbilities());
-            values = replace(values, actor);
-            detail = "下一次直接命中的基础防御减免翻倍。";
-        } else if (kind == ApBattle.ActionKind.WAIT) {
-            eventType = "battle_wait";
-            detail = "饥饿时等待不会恢复行动力。";
-        } else if (kind == ApBattle.ActionKind.REST) {
-            apRestored = Math.min(REST_RECOVERY, actor.maxAp() - actor.currentAp());
-            actor = actor.withAp(actor.currentAp() + apRestored);
-            values = replace(values, actor);
-            eventType = "battle_rest";
-            if (!actor.player() && tactics.pendingCharge() != null) {
-                tactics = tactics.withCharge(null);
-                detail = "行动点不足，取消蓄势。";
-            }
-            detail += "休息恢复了 " + apRestored + " 点行动点。";
-        } else if (kind == ApBattle.ActionKind.INSPECT) {
-            MonsterTactics known = monsterTactics(content, target);
-            actor = actor.withAp(actor.currentAp() - cost);
-            values = replace(values, actor);
-            eventType = "battle_inspected";
-            boolean found = known != null && !known.weaknessHint().isBlank();
-            if (found && tactics.weakness() == ApBattle.Weakness.UNSEEN) {
-                tactics = tactics.withWeakness(ApBattle.Weakness.READY);
-                detail = known.weaknessHint() + "下一次命中的普通攻击将触发一次弱点暴击。";
-            } else if (!found) {
-                detail = "没有发现可利用的弱点。";
-            }
-            ApBattle.PendingCharge pending = tactics.pendingCharge();
-            detail += pending != null
-                    ? "已识别蓄势：第 " + pending.releaseRound() + " 轮敌方行动时将尝试扑击。" + pending.cue()
-                    : "当前未发现蓄势。" + (known == null ? "" : known.attackHabit());
-        } else if (kind == ApBattle.ActionKind.CHARGE) {
-            MonsterTactics known = Objects.requireNonNull(monsterTactics(content, actor));
-            int releaseRound = Math.addExact(battle.round(), 1);
-            tactics = tactics.withCharge(new ApBattle.PendingCharge(releaseRound, known.releaseCost(),
-                    known.releasePowerPercent(), known.chargeCue()));
-            actor = actor.withAp(actor.currentAp() - cost);
-            values = replace(values, actor);
-            eventType = "battle_charge";
-            detail = known.chargeCue() + "已开始蓄势，将在第 " + releaseRound + " 轮的敌方回合尝试扑击。";
-        } else if (kind == ApBattle.ActionKind.NARRATIVE || kind == ApBattle.ActionKind.RETREAT) {
-            actor = actor.withAp(actor.currentAp() - cost);
-            values = replace(values, actor);
-            if (kind == ApBattle.ActionKind.RETREAT) {
-                eventType = "battle_retreated";
-                outcome = "ESCAPED";
-                detail = "已成功撤出本场战斗。";
-            }
-        } else if (action.action() == ApBattle.ActionKind.DODGE) {
-            actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), actor.currentAp() - cost, actor.guard(), actor.exposedRounds(), false, true, actor.statuses(), actor.usedAbilities()); values = replace(values, actor);
-        } else if (action.action() == ApBattle.ActionKind.FOCUS) {
-            spRestored = Math.min(2, actor.maxSp() - actor.sp());
-            actor = actor.update(actor.hp(), actor.sp() + spRestored, actor.power(), actor.mitigation(), actor.currentAp() - cost, actor.guard(), actor.exposedRounds(), actor.defending(), actor.dodging(), actor.statuses(), actor.usedAbilities());
-            values = replace(values, actor);
-        } else if (action.action() == ApBattle.ActionKind.ITEM) {
-            if (isPotion(action.itemName())) {
-                effect = "药水";
-                hpRestored = Math.min(10, actor.maxHp() - actor.hp());
-                actor = actor.update(actor.hp() + hpRestored, actor.sp(), actor.power(), actor.mitigation(), actor.currentAp() - cost, actor.guard(), actor.exposedRounds(), actor.defending(), actor.dodging(), actor.statuses(), actor.usedAbilities());
-                state = state.withResources(state.resources().withPotions(state.resources().potions() - 1));
-            } else {
-                Item used = usableItem(state, action.itemName());
-                effect = used.name();
-                ApItemEffect itemEffect = used.effect();
-                hpRestored = Math.min(itemEffect.hpRecovery(), actor.maxHp() - actor.hp());
-                spRestored = Math.min(itemEffect.spRecovery(), actor.maxSp() - actor.sp());
-                List<ApBattle.CombatStatus> statuses = itemEffect.clearStatuses() ? List.of() : actor.statuses();
-                if (itemEffect.clearStatuses() && hasStatus(actor, POISON)) {
-                    detail = "解除中毒。";
-                }
-                actor = actor.update(actor.hp() + hpRestored, actor.sp() + spRestored, actor.power(), actor.mitigation(), actor.currentAp() - cost, actor.guard(), actor.exposedRounds(), actor.defending(), actor.dodging(), statuses, actor.usedAbilities());
-                state = state.withInventory(consumeItem(state.inventory(), used));
-            }
-            values = replace(values, actor);
-        } else if (ability != null) {
-            AbilityMechanic mechanic = ability.mechanic();
-            Set<String> usedAbilities = new HashSet<>(actor.usedAbilities());
-            if (mechanic.oncePerCombat()) usedAbilities.add(ability.id());
-            List<ApBattle.CombatStatus> statuses = new ArrayList<>(actor.statuses());
-            int nextGuard = actor.guard();
-            int nextHp = actor.hp();
-            switch (mechanic.category()) {
-                case DAMAGE, ATTACK_MODIFIER, DAMAGE_DEBUFF, DOT -> {
-                    int basePower = ability.templateId() != null || ability.power() > 0 ? ability.power()
-                            : mechanic.power() > 0 ? mechanic.power() : actor.power();
-                    int power = scale(basePower, mechanic.powerMultiplierPercent());
-                    if (mechanic.category() == AbilityMechanic.Category.ATTACK_MODIFIER && mechanic.powerMultiplierPercent() == 100) power = scale(actor.power(), 150);
-                    powerUsed = power;
-                    DamageResult hit = damage(power, target);
-                    damage = Math.min(target.hp(), hit.damage()); outcome = hit.outcome();
-                    detail += hit.description();
-                    target = applyDirectHit(target, hit, damage);
-                    if (damage > 0 && target.alive() && (POISON.equals(mechanic.effect()) || VULNERABILITY.equals(mechanic.effect()))) {
-                        target = applyStrikeStatus(state, actor, target, mechanic.effect(), statusEvents);
-                    } else if (damage > 0 && target.alive()
-                            && (mechanic.category() == AbilityMechanic.Category.DAMAGE_DEBUFF || mechanic.category() == AbilityMechanic.Category.DOT)) {
-                        String statusEffect = mechanic.effect().isBlank() ? "hp_drain" : mechanic.effect();
-                        List<ApBattle.CombatStatus> targetStatuses = new ArrayList<>(target.statuses());
-                        targetStatuses.add(new ApBattle.CombatStatus(ability.name(), statusEffect, mechanic.amount(), Math.max(1, mechanic.duration())));
-                        target = target.update(target.hp(), target.sp(), target.power(), target.mitigation(), target.currentAp(), target.guard(), target.exposedRounds(), target.defending(), target.dodging(), targetStatuses, target.usedAbilities());
-                    }
-                    values = replace(values, target);
-                    if (mechanic.activation().equals("active") && mechanic.category() == AbilityMechanic.Category.ATTACK_MODIFIER) actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), actor.currentAp(), actor.guard(), 1, actor.defending(), actor.dodging(), statuses, usedAbilities);
-                }
-                case HEAL, SELF_HEAL -> {
-                    hpRestored = Math.min(mechanic.healAmount(), actor.maxHp() - actor.hp());
-                    nextHp += hpRestored;
-                    if (mechanic.clearStatuses()) statuses.clear();
-                }
-                case DEBUFF -> {
-                    List<ApBattle.CombatStatus> targetStatuses = new ArrayList<>(target.statuses());
-                    String statusEffect = mechanic.effect().isBlank() ? "exposed" : mechanic.effect();
-                    if (statusEffect.endsWith("_drain") && statusEffect.startsWith("mitigation")) {
-                        int applied = Math.min(target.mitigation(), mechanic.amount());
-                        target = target.update(target.hp(), target.sp(), target.power(), target.mitigation() - applied, target.currentAp(), target.guard(), target.exposedRounds(), target.defending(), target.dodging(), targetStatuses, target.usedAbilities());
-                        statusEffect = "mitigation_restore";
-                        targetStatuses.add(new ApBattle.CombatStatus(ability.name(), statusEffect, applied, Math.max(1, mechanic.duration())));
-                    } else targetStatuses.add(new ApBattle.CombatStatus(ability.name(), statusEffect, mechanic.amount(), Math.max(1, mechanic.duration())));
-                    target = target.update(target.hp(), target.sp(), target.power(), target.mitigation(), target.currentAp(), target.guard(), target.exposedRounds(), target.defending(), target.dodging(), targetStatuses, target.usedAbilities());
-                    values = replace(values, target);
-                }
-                case SELF_BUFF -> {
-                    if ("guard".equals(mechanic.buffStat())) nextGuard += mechanic.buffAmount();
-                    statuses.add(new ApBattle.CombatStatus(ability.name(), "barrier", mechanic.buffAmount(), Math.max(1, mechanic.duration())));
-                }
-                default -> { }
-            }
-            actor = actor.update(nextHp, actor.sp() - spCost, actor.power(), actor.mitigation(), actor.currentAp() - cost, nextGuard,
-                    actor.exposedRounds(), actor.defending(), actor.dodging(), statuses, usedAbilities);
-            values = replace(values, actor);
-            effect = ability.name();
-            if (outcome.isBlank()) outcome = "ABILITY";
-        }
-        String targetId = target == null ? actor.id() : target.id();
-        ApBattle.BattleEvent event = new ApBattle.BattleEvent(battle.round(), actor.id(), action.action(), targetId,
-                cost, spCost, powerUsed, damage, hpRestored, outcome, effect);
-        List<ApBattle.BattleEvent> log = new ArrayList<>(battle.log());
-        log.add(event);
-        ApBattle.Result result = kind == ApBattle.ActionKind.RETREAT ? ApBattle.Result.ESCAPED : battleResult(values);
-        ApBattle.Snapshot nextBattle = battle.with(battle.round(), battle.turnIndex(), values, log,
-                result == ApBattle.Result.ACTIVE, result, tactics);
-        ApState next = state.withVitality(playerHp(values, state.hpCurrent()), playerSp(values, state.spCurrent()))
-                .withSystems(state.systems().withBattle(nextBattle));
-        int guard = actor.guard() - guardBefore;
-        String actionName = switch (action.action()) {
-            case ATTACK -> "普通攻击";
-            case DEFEND -> "防御";
-            case NARRATIVE -> "叙事行动";
-            case REST -> "战斗休息";
-            case INSPECT -> "战术观察";
-            case CHARGE -> "蓄势";
-            case RELEASE -> "扑击";
-            case RETREAT -> "撤退";
-            case WAIT -> "等待";
-            case SKILL, SPELL, ITEM -> effect;
-            default -> action.action().name().toLowerCase(Locale.ROOT);
-        };
-        String description = actor.name() + "使用「" + actionName + "」，消耗 " + cost + " 点行动力、" + spCost + " 点法力。" + detail;
-        if (target != null && !outcome.isBlank()) description += "对「" + target.name() + "」造成 " + damage + " 点伤害。";
-        if (hpRestored > 0) description += "恢复 " + hpRestored + " 点生命。";
-        if (spRestored > 0) description += "恢复 " + spRestored + " 点法力。";
-        if (guard > 0) description += "获得 " + guard + " 点护盾。";
-        if (result == ApBattle.Result.VICTORY) description += "敌方已被击败。";
-        if (result == ApBattle.Result.DEFEAT) description += "玩家已被击败。";
-        long amount = kind == ApBattle.ActionKind.REST ? apRestored
-                : target != null ? damage : Math.max(hpRestored + spRestored, guard);
-        List<ApEvent> confirmed = new ArrayList<>();
-        confirmed.add(new ApEvent(eventType, amount, description, actor.id(), targetId));
-        confirmed.addAll(statusEvents);
-        return new RulesetResolution<>(next, confirmed);
-    }
 
-    /** 结算直接命中并消耗这次命中使用的防御和破绽。
-     * @param target 受击目标
-     * @param hit 直接攻击的判定
-     * @param damage 实际生命损失
-     */
-    private static Combatant applyDirectHit(Combatant target, DamageResult hit, int damage) {
-        boolean landed = !"DODGE".equals(hit.outcome());
-        List<CombatStatus> statuses = landed ? target.statuses().stream()
-                .filter(status -> !VULNERABILITY.equals(status.effect())).toList() : target.statuses();
-        return target.update(target.hp() - damage, target.sp(), target.power(), target.mitigation(), target.currentAp(),
-                target.guard(), target.exposedRounds(), target.defending() && !landed, false, statuses, target.usedAbilities());
-    }
 
-    /** 对存活且刚被命中的目标施加单份破绽或中毒。
-     * @param state 当前 AP 角色状态，提供本局难度
-     * @param actor 施加状态的战斗单位
-     * @param target 被命中的存活目标
-     * @param effect 稳定的破绽或中毒标识
-     * @param events 累积待返回的状态确认事件
-     */
-    private Combatant applyStrikeStatus(ApState state, Combatant actor, Combatant target, String effect,
-                                       List<ApEvent> events) {
-        boolean poison = POISON.equals(effect);
-        int amount = poison ? difficultyPresets().get(state.difficulty()).poisonPercent() : VULNERABILITY_LOSS;
-        int ticks = poison ? poisonDuration.getAsInt() : 2;
-        int duration = target.statuses().stream().filter(status -> effect.equals(status.effect()))
-                .mapToInt(CombatStatus::duration).max().orElse(0);
-        int remaining = Math.max(ticks, duration);
-        String name = poison ? "中毒" : "破绽";
-        List<CombatStatus> statuses = new ArrayList<>(target.statuses());
-        statuses.removeIf(status -> effect.equals(status.effect()));
-        statuses.add(new CombatStatus(name, effect, amount, remaining));
-        String detail = poison ? "，每次行动前扣最大生命的 " + amount + "%，剩 " + remaining + " 次。" : "，下次直接受击减免降低 " + amount + " 点。";
-        events.add(new ApEvent(poison ? "battle_poison_applied" : "battle_vulnerability_applied", remaining,
-                "「" + target.name() + "」获得" + name + detail, actor.id(), target.id()));
-        return target.withStatuses(statuses);
-    }
 
-    /** 查询战斗单位是否持有指定的状态。
-     * @param unit 当前战斗单位
-     * @param effect 状态稳定标识
-     */
-    private static boolean hasStatus(Combatant unit, String effect) {
-        return unit.statuses().stream().anyMatch(status -> effect.equals(status.effect()));
-    }
 
-    /** 自动轮转到玩家下一次行动，或在当前结算内发放胜利奖励。
-     * @param initial 开战或单次玩家行动后的状态和确认事件
-     * @param playerActed 是否已消耗当前玩家回合的行动机会
-     * @param content 已确认的怪物素材，可为空
-     */
-    private RulesetResolution<ApState, ApEvent> continueBattle(RulesetResolution<ApState, ApEvent> initial,
-                                                               boolean playerActed, ApContent content) {
-        ApState state = initial.nextState();
-        List<ApEvent> events = new ArrayList<>(initial.events());
-        if (playerActed && state.battle().active()) {
-            RulesetResolution<ApState, ApEvent> turn = advanceBattle(state);
-            state = turn.nextState();
-            events.addAll(turn.events());
-        }
-        while (state.battle().active() && !state.battle().currentActor().player()) {
-            BattleAction action = enemyAction(state.battle(), content);
-            RulesetResolution<ApState, ApEvent> acted = battleAction(state, action,
-                    prepareBattleAction(state, action, false, content), content);
-            state = acted.nextState();
-            events.addAll(acted.events());
-            if (state.battle().active()) {
-                RulesetResolution<ApState, ApEvent> turn = advanceBattle(state);
-                state = turn.nextState();
-                events.addAll(turn.events());
-            }
-        }
-        if (!state.battle().active() && state.battle().result() != ApBattle.Result.ESCAPED) {
-            RulesetResolution<ApState, ApEvent> settled = settleBattle(state);
-            state = settled.nextState();
-            events.addAll(settled.events());
-        }
-        return new RulesetResolution<>(state, events);
-    }
 
-    /** 按已宣布动作、蓄势资格、普攻和休息的优先级选择敌方唯一行动。
-     * @param battle 当前由存活敌方行动的战斗快照
-     * @param content 已确认的怪物素材，可为空
-     */
-    private BattleAction enemyAction(ApBattle.Snapshot battle, ApContent content) {
-        ApBattle.Combatant actor = battle.currentActor();
-        ApBattle.PendingCharge pending = battle.tactics().pendingCharge();
-        if (pending != null) {
-            return actor.currentAp() >= pending.releaseCost()
-                    ? new BattleAction(ApBattle.ActionKind.RELEASE, "player", "", "")
-                    : new BattleAction(ApBattle.ActionKind.REST, "", "", "");
-        }
-        MonsterTactics known = monsterTactics(content, actor);
-        if (known != null && !battle.tactics().chargeUsed()
-                && 100L * actor.hp() <= (long) known.chargeHpPercent() * actor.maxHp()
-                && actor.currentAp() >= known.chargeCost() + known.releaseCost()) {
-            return new BattleAction(ApBattle.ActionKind.CHARGE, "", "", "");
-        }
-        return actor.currentAp() >= BASIC_ATTACK_COST
-                ? new BattleAction(ApBattle.ActionKind.ATTACK, "player", "", "")
-                : new BattleAction(ApBattle.ActionKind.REST, "", "", "");
-    }
 
-    /** 读取当前怪物素材配置的战术规则。
-     * @param content 已确认的素材集合，可为空
-     * @param enemy 本场的敌方单位
-     */
-    private MonsterTactics monsterTactics(ApContent content, ApBattle.Combatant enemy) {
-        MonsterDefinition monster = content == null ? null : content.monsters().get(enemy.monsterType());
-        return monster == null ? null : monster.tactics();
-    }
 
-    /** 推进到下一个存活单位，处理轮次效果并保留剩余 AP。
-     * @param state 当前 AP 状态
-     */
-    private RulesetResolution<ApState, ApEvent> advanceBattle(ApState state) {
-        ApBattle.Snapshot battle = state.systems().battle();
-        int next = battle.turnIndex(); int round = battle.round();
-        for (int i = 0; i < battle.turnOrder().size(); i++) { next = (next + 1) % battle.turnOrder().size(); if (battle.combatant(battle.turnOrder().get(next)).alive()) break; }
-        boolean newRound = next <= battle.turnIndex();
-        int selected = next;
-        if (newRound) round++;
-        List<ApEvent> events = new ArrayList<>();
-        List<ApBattle.Combatant> refreshed = new ArrayList<>();
-        for (ApBattle.Combatant combatant : battle.combatants()) {
-            refreshed.add(tickCombatant(combatant, newRound, combatant.id().equals(battle.turnOrder().get(selected)), events));
-        }
-        ApBattle.Result outcome = battleResult(refreshed);
-        boolean active = outcome == ApBattle.Result.ACTIVE;
-        String nextId = battle.turnOrder().get(next);
-        if (active && refreshed.stream().noneMatch(unit -> unit.id().equals(nextId) && unit.alive())) {
-            while (true) {
-                next = (next + 1) % battle.turnOrder().size();
-                String candidate = battle.turnOrder().get(next);
-                ApBattle.Combatant alive = refreshed.stream().filter(unit -> unit.id().equals(candidate) && unit.alive())
-                        .findFirst().orElse(null);
-                if (alive == null) continue;
-                refreshed = replace(refreshed, tickCombatant(alive, false, true, events));
-                break;
-            }
-        }
-        ApBattle.Snapshot snapshot = battle.with(round, next, refreshed, battle.log(), active, outcome, battle.tactics());
-        ApState updated = state.withVitality(playerHp(refreshed, state.hpCurrent()), playerSp(refreshed, state.spCurrent()))
-                .withSystems(state.systems().withBattle(snapshot));
-        if (!active) {
-            events.add(new ApEvent(outcome == ApBattle.Result.VICTORY ? "battle_victory" : "battle_defeat", 0,
-                    outcome == ApBattle.Result.VICTORY ? "敌方已被击败。" : "玩家已被击败。", "", ""));
-            return new RulesetResolution<>(updated, events);
-        }
-        ApBattle.Combatant actor = snapshot.currentActor();
-        events.add(new ApEvent("battle_turn", round, "第 " + round + " 轮，轮到「" + actor.name() + "」行动。",
-                actor.id(), ""));
-        return new RulesetResolution<>(updated, events);
-    }
 
-    /** 确认战斗结束并结算一次战利奖励。
-     * @param state 当前 AP 状态
-     */
-    private RulesetResolution<ApState, ApEvent> settleBattle(ApState state) {
-        ApBattle.Snapshot battle = state.battle();
-        if (battle.result() == ApBattle.Result.VICTORY) {
-            long xp = battle.combatants().stream().filter(c -> !c.player()).mapToLong(ApBattle.Combatant::experienceReward).sum();
-            long copper = battle.combatants().stream().filter(c -> !c.player()).mapToLong(ApBattle.Combatant::copperReward).sum();
-            ApState next = applyExperience(state.withResources(state.resources().add(copper, 0, 0)), xp);
-            List<Item> inventory = new ArrayList<>(next.inventory());
-            for (String loot : battle.combatants().stream().filter(c -> !c.player()).flatMap(c -> c.lootItems().stream()).toList()) {
-                inventory.add(new Item(loot, "loot", "", 1));
-            }
-            next = next.withInventory(inventory);
-            return result(next, new ApEvent("battle_settled", xp, "战斗获胜，获得 " + xp + " 点经验和 " + copper + " 枚铜币。",
-                    "player", ""));
-        }
-        return result(state, new ApEvent("battle_settled", 0, "战斗已结束，未获得胜利奖励。", "player", ""));
-    }
 
-    private ApBattle.Result battleResult(List<ApBattle.Combatant> combatants) {
-        boolean playerAlive = combatants.stream().anyMatch(c -> c.player() && c.alive());
-        boolean enemiesAlive = combatants.stream().anyMatch(c -> !c.player() && c.alive());
-        return !playerAlive ? ApBattle.Result.DEFEAT : !enemiesAlive ? ApBattle.Result.VICTORY : ApBattle.Result.ACTIVE;
-    }
 
-    /** 根据攻击威力和目标防御状态计算伤害。
-     * @param power 本次实际攻击威力
-     * @param target 受到攻击的存活战斗单位
-     */
-    private DamageResult damage(int power, ApBattle.Combatant target) {
-        if (target.dodging() && target.speed() >= power) return new DamageResult(0, "DODGE", "");
-        boolean vulnerable = hasStatus(target, VULNERABILITY);
-        int base = Math.max(0, target.mitigation() - (vulnerable ? VULNERABILITY_LOSS : 0));
-        int mitigation = base * (target.defending() ? 2 : 1) + target.guard();
-        String description = vulnerable ? "命中破绽，基础减免降低 " + (target.mitigation() - base) + " 点。" : "";
-        if (target.defending()) description += "防御使基础减免从 " + base + " 翻倍至 " + base * 2 + "，防御已消耗。";
-        int effectivePower = target.exposedRounds() > 0 ? scale(power, 150) : power;
-        int value = Math.max(1, effectivePower - mitigation);
-        if (mitigation > 0 && effectivePower > mitigation * 3) return new DamageResult(Math.multiplyExact(value, 2), "OVERWHELM", description);
-        return new DamageResult(value, "HIT", description);
-    }
 
-    /** 推进状态效果，轮到该单位时清除上一行动保留的防御姿态。
-     * @param combatant 当前战斗单位
-     * @param newRound 是否开始新的战斗轮次
-     * @param active 是否轮到该单位行动
-     * @param events 累积的战斗确认事件
-     */
-    private ApBattle.Combatant tickCombatant(ApBattle.Combatant combatant, boolean newRound, boolean active, List<ApEvent> events) {
-        int hp = combatant.hp();
-        int ap = combatant.currentAp();
-        int mitigation = combatant.mitigation();
-        int exposed = Math.max(0, combatant.exposedRounds() - (newRound ? 1 : 0));
-        List<ApBattle.CombatStatus> statuses = new ArrayList<>();
-        if (active && combatant.defending()) {
-            events.add(new ApEvent("battle_defense_expired", 0,
-                    "「" + combatant.name() + "」的防御姿态已结束。", combatant.id(), combatant.id()));
-        }
-        for (ApBattle.CombatStatus status : combatant.statuses()) {
-            if (POISON.equals(status.effect()) || VULNERABILITY.equals(status.effect())) {
-                if (!active) {
-                    statuses.add(status);
-                    continue;
-                }
-                int remaining = status.duration() - 1;
-                if (POISON.equals(status.effect())) {
-                    int damage = Math.min(hp, Math.max(1, (int) ((long) combatant.maxHp() * status.amount() / 100)));
-                    hp -= damage;
-                    events.add(new ApEvent("battle_poison_tick", damage,
-                            "「" + combatant.name() + "」在行动前受到 " + damage + " 点毒伤，剩 " + remaining + " 次。",
-                            combatant.id(), combatant.id()));
-                } else if (remaining == 0) {
-                    events.add(new ApEvent("battle_vulnerability_expired", 0,
-                            "「" + combatant.name() + "」的破绽已消失。", combatant.id(), combatant.id()));
-                }
-                if (remaining > 0) statuses.add(new CombatStatus(status.name(), status.effect(), status.amount(), remaining));
-                continue;
-            }
-            int nextDuration = status.duration() > 0 && newRound ? status.duration() - 1 : status.duration();
-            if (newRound && "hp_drain".equals(status.effect())) hp = Math.max(0, hp - status.amount());
-            if (newRound && "ap_drain".equals(status.effect())) ap = Math.max(0, ap - status.amount());
-            if (newRound && "mitigation_restore".equals(status.effect()) && nextDuration <= 0) mitigation += status.amount();
-            if (nextDuration != 0) statuses.add(new ApBattle.CombatStatus(status.name(), status.effect(), status.amount(), nextDuration));
-        }
-        return combatant.update(hp, combatant.sp(), combatant.power(), mitigation, ap,
-                newRound && combatant.guard() > 0 ? Math.max(0, combatant.guard() - 1) : combatant.guard(), exposed,
-                !active && combatant.defending(), !active && combatant.dodging(), statuses, combatant.usedAbilities());
-    }
 
-    private int playerHp(List<ApBattle.Combatant> combatants, int fallback) { return combatants.stream().filter(ApBattle.Combatant::player).mapToInt(ApBattle.Combatant::hp).findFirst().orElse(fallback); }
-    private int playerSp(List<ApBattle.Combatant> combatants, int fallback) { return combatants.stream().filter(ApBattle.Combatant::player).mapToInt(ApBattle.Combatant::sp).findFirst().orElse(fallback); }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     /** 记录直接攻击的伤害和用于叙事的减免说明。 */
-    private record DamageResult(int damage, String outcome, String description) {}
 
-    private ApBattle.Combatant target(ApBattle.Snapshot battle, String id) { return id == null ? null : battle.combatants().stream().filter(c -> c.id().equals(id) && c.alive()).findFirst().orElse(null); }
-    private List<ApBattle.Combatant> replace(List<ApBattle.Combatant> values, ApBattle.Combatant replacement) { return values.stream().map(c -> c.id().equals(replacement.id()) ? replacement : c).toList(); }
-    private Ability findAbility(ApState state, String id) { return state.skills().stream().filter(a -> a.id().equals(id)).findFirst().orElseGet(() -> state.spells().stream().filter(a -> a.id().equals(id)).findFirst().orElse(null)); }
+
+
+
+
 
     /** 组装持久化能力以及结算使用的能力视图。
      * @param definition AP 解码后的能力定义
      * @param templateId 绑定的登记规则标识，底层独立定义可为空
      */
-    private static Ability learnedAbility(AbilityDefinition definition, String templateId) {
+    static Ability learnedAbility(AbilityDefinition definition, String templateId) {
         return new Ability(definition.id(), definition.kind(), definition.tier(), definition.apCost(), definition.spCost(),
                 definition.power(), definition.name(), definition.effectHint(), definition.description(), definition.mechanic(), templateId);
     }
-    /** 根据已确认素材登记 NPC 并应用一次性初始库存。
-     * @param input 登记参数和已生成的初始库存
+    /** 根据已确认素材登记 NPC 身份、关系和日程。
+     * @param input 人物登记参数
      * @param content 已确认世界素材，可为空
      */
     private ApNpc createNpc(RegisterNpc input, ApContent content) {
@@ -1095,8 +447,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         return new ApNpc(input.npcId(), input.name(), input.npcType(), personality, input.location(),
                 template == null ? 0 : template.relationshipBase(), ApNpc.Status.ACTIVE, schedule,
                 List.of(), List.of(), template != null && template.canTrain(), template != null && template.canCombat(),
-                template != null && template.sellsItems(), template != null && template.givesQuests(), scheduleTemplate,
-                input.inventory(), input.copper());
+                template != null && template.sellsItems(), template != null && template.givesQuests(), scheduleTemplate);
     }
     private ApQuest quest(ApState state, String id, ApQuest.Status status) { return state.systems().questLog().stream().filter(q -> q.questId().equals(id) && q.status() == status).findFirst().orElse(null); }
     private ApNpc npc(ApState state, String id) { return state.systems().npcs().stream().filter(n -> n.npcId().equals(id)).findFirst().orElse(null); }
@@ -1109,71 +460,111 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         ApNpc current = npc(state, npcId);
         return current != null && current.status() == ApNpc.Status.ACTIVE;
     }
-    private int weaponDamage(ApState state) { return state.inventory().stream().filter(i -> i.name().equals(state.equipment().weapon())).mapToInt(i -> i.weaponDamageBonus() > 0 ? i.weaponDamageBonus() : parseDamage(i.damage(), 3)).findFirst().orElse(3); }
-    private int armorMitigation(ApState state) { return state.inventory().stream().filter(i -> i.name().equals(state.equipment().armor())).mapToInt(i -> i.armorMitigationBonus()).findFirst().orElse(state.archetype().equals("swordsman") || "custom".equals(state.archetype()) ? 1 : 0); }
-    private int parseDamage(String raw, int fallback) { try { return Integer.parseInt(raw == null ? "" : raw.replace("+", "").trim()); } catch (NumberFormatException exception) { return fallback; } }
-    private List<Item> consumeItem(List<Item> inventory, Item used) { var next = new ArrayList<>(inventory); int index = next.indexOf(used); if (used.quantity() <= 1) next.remove(index); else next.set(index, new Item(used.name(), used.type(), used.damage(), used.quantity() - 1, used.effect(), used.price(), used.value(), used.weaponDamageBonus(), used.armorMitigationBonus())); return List.copyOf(next); }
-    private int scale(int value, int percent) { return Math.floorDiv(Math.multiplyExact(value, percent), 100); }
-    private ApState applyExperience(ApState state, long amount) { long xp = Math.addExact(state.xp(), amount); int level = state.level(); long need = state.xpToNext(); while (xp >= need) { xp -= need; level = Math.addExact(level, 1); need = Math.multiplyExact(level, 100L); } return state.withProgression(level, xp, need); }
+    /** 发放经验并由玩家对象维护等级。@param state 当前状态 @param amount 经验数量 */
+    private ApState applyExperience(ApState state, long amount) { return amount == 0 ? state : state.withPlayer(state.player().gainExperience(amount)); }
+    /** 使用统一入包规则加入多种物品。@param inventory 原背包 @param items 待增加物品 */
+    private static ApInventory addAll(ApInventory inventory, List<ApItem> items) { ApInventory next = inventory; for (ApItem item : items) next = next.add(item); return next; }
     private List<StatusEffect> tickStatusEffects(List<StatusEffect> effects) { return effects.stream().filter(e -> e.duration() > 1).map(e -> new StatusEffect(e.name(), e.duration() - 1, e.penalty())).toList(); }
-    /** 判断名称是否指向单独计数的基础药水资源。
-     * @param name 物品名称或基础药水标识，可为空
-     */
-    static boolean isPotion(String name) { return "potion".equalsIgnoreCase(name) || "药水".equals(name); }
+    /** 包装单个确认结果。@param state 新状态 @param event 确认事件 */
     private RulesetResolution<ApState, ApEvent> result(ApState state, ApEvent event) { return new RulesetResolution<>(state, List.of(event)); }
     @Override public ApProjection project(ApState state) { return new ApProjection(state); }
 
     private record Archetype(int strength, int dexterity, int intelligence, int constitution, int wisdom, int charisma, String weapon, String damage, String armor) {}
     public record ApInitializationRequest(String characterName, int age, String gender, String archetype, String difficulty) {}
 
-    public record ApState(String characterName, int age, String gender, String archetype, String difficulty, int level, long xp, long xpToNext, int strength, int dexterity, int constitution, int intelligence, int wisdom, int charisma, int hpCurrent, int hpMax, int spCurrent, int spMax, List<Item> inventory, Equipment equipment, Resources resources, Talent uniqueTalent, List<StatusEffect> statusEffects, List<Ability> skills, List<Ability> spells, ApSystems systems) implements GameState {
-        public ApState { inventory = inventory == null ? List.of() : List.copyOf(inventory); statusEffects = statusEffects == null ? List.of() : List.copyOf(statusEffects); skills = skills == null ? List.of() : List.copyOf(skills); spells = spells == null ? List.of() : List.copyOf(spells); systems = systems == null ? ApSystems.empty() : systems; }
-        public ApState(String characterName, int age, String gender, String archetype, String difficulty, int level, long xp, long xpToNext, int strength, int dexterity, int constitution, int intelligence, int wisdom, int charisma, int hpCurrent, int hpMax, int spCurrent, int spMax, List<Item> inventory, Equipment equipment, Resources resources, Talent uniqueTalent) { this(characterName, age, gender, archetype, difficulty, level, xp, xpToNext, strength, dexterity, constitution, intelligence, wisdom, charisma, hpCurrent, hpMax, spCurrent, spMax, inventory, equipment, resources, uniqueTalent, List.of(), List.of(), List.of(), ApSystems.empty()); }
-        public ApState(String characterName, int age, String gender, String archetype, String difficulty, int level, long xp, long xpToNext, int strength, int dexterity, int constitution, int intelligence, int wisdom, int charisma, int hpCurrent, int hpMax, int spCurrent, int spMax, List<Item> inventory, Equipment equipment, Resources resources, Talent uniqueTalent, List<StatusEffect> statusEffects) { this(characterName, age, gender, archetype, difficulty, level, xp, xpToNext, strength, dexterity, constitution, intelligence, wisdom, charisma, hpCurrent, hpMax, spCurrent, spMax, inventory, equipment, resources, uniqueTalent, statusEffects, List.of(), List.of(), ApSystems.empty()); }
-        /** 应用天赋的初始生命上限加成。
-         * @param bonus 非负生命点数
-         */
-        public ApState withStartingHealthBonus(int bonus) {
-            return copy(hpCurrent + bonus, hpMax + bonus, spCurrent, spMax, inventory, equipment, resources,
-                    uniqueTalent, statusEffects, skills, spells, systems);
-        }
-        /** 计算未受饥饿影响的战斗行动力上限。 */
+    /** 组合唯一玩家与 AP 剧情、任务和战斗状态。
+     * @param player 当前玩家，不可为空
+     * @param systems AP 世界内系统状态，不可为空
+     */
+    public record ApState(ApPlayer player, ApSystems systems) implements GameState {
+        /** 校验组合对象，拒绝缺失状态。 */
+        public ApState { if (player == null || systems == null) throw new IllegalArgumentException("AP 状态缺少玩家或系统"); }
+        /** 读取玩家的 characterName。 */
+        public String characterName() { return player.characterName(); }
+        /** 读取玩家的 age。 */
+        public int age() { return player.age(); }
+        /** 读取玩家的 gender。 */
+        public String gender() { return player.gender(); }
+        /** 读取玩家的 archetype。 */
+        public String archetype() { return player.archetype(); }
+        /** 读取玩家的 difficulty。 */
+        public String difficulty() { return player.difficulty(); }
+        /** 读取玩家的 level。 */
+        public int level() { return player.level(); }
+        /** 读取玩家的 xp。 */
+        public long xp() { return player.xp(); }
+        /** 读取玩家的 xpToNext。 */
+        public long xpToNext() { return player.xpToNext(); }
+        /** 读取玩家的 strength。 */
+        public int strength() { return player.strength(); }
+        /** 读取玩家的 dexterity。 */
+        public int dexterity() { return player.dexterity(); }
+        /** 读取玩家的 constitution。 */
+        public int constitution() { return player.constitution(); }
+        /** 读取玩家的 intelligence。 */
+        public int intelligence() { return player.intelligence(); }
+        /** 读取玩家的 wisdom。 */
+        public int wisdom() { return player.wisdom(); }
+        /** 读取玩家的 charisma。 */
+        public int charisma() { return player.charisma(); }
+        /** 读取玩家的 hpCurrent。 */
+        public int hpCurrent() { return player.hpCurrent(); }
+        /** 读取玩家的 hpMax。 */
+        public int hpMax() { return player.hpMax(); }
+        /** 读取玩家的 spCurrent。 */
+        public int spCurrent() { return player.spCurrent(); }
+        /** 读取玩家的 spMax。 */
+        public int spMax() { return player.spMax(); }
+        /** 读取玩家的 equipment。 */
+        public Equipment equipment() { return player.equipment(); }
+        /** 读取玩家的 uniqueTalent。 */
+        public Talent uniqueTalent() { return player.uniqueTalent(); }
+        /** 读取玩家的 statusEffects。 */
+        public List<StatusEffect> statusEffects() { return player.statusEffects(); }
+        /** 读取玩家的 skills。 */
+        public List<Ability> skills() { return player.skills(); }
+        /** 读取玩家的 spells。 */
+        public List<Ability> spells() { return player.spells(); }
+        /** 读取唯一背包的物品列表。 */
+        public List<ApItem> inventory() { return player.inventory().items(); }
+        /** 读取未受饥饿影响的行动点上限。 */
         @JsonProperty(access = JsonProperty.Access.READ_ONLY)
-        public int getBaseBattleAp() { return Math.min(12, 4 + dexterity / 3 + level / 3); }
-
-        public ApState withVitality(int hp, int sp) { return copy(hp, hpMax, sp, spMax, inventory, equipment, resources, uniqueTalent, statusEffects, skills, spells, systems); }
-        public ApState withResources(Resources value) { return copy(hpCurrent, hpMax, spCurrent, spMax, inventory, equipment, value, uniqueTalent, statusEffects, skills, spells, systems); }
-        public ApState withStatusEffect(StatusEffect effect) { var next = new ArrayList<>(statusEffects); next.add(effect); return withStatusEffects(next); }
-        public ApState withStatusEffects(List<StatusEffect> value) { return copy(hpCurrent, hpMax, spCurrent, spMax, inventory, equipment, resources, uniqueTalent, value, skills, spells, systems); }
-        public ApState withProgression(int value, long nextXp, long nextNeed) { return new ApState(characterName, age, gender, archetype, difficulty, value, nextXp, nextNeed, strength, dexterity, constitution, intelligence, wisdom, charisma, hpCurrent, hpMax, spCurrent, spMax, inventory, equipment, resources, uniqueTalent, statusEffects, skills, spells, systems); }
-        public ApState withSkillsAdd(Ability ability) { var next = new ArrayList<>(skills); next.add(ability); return copy(hpCurrent, hpMax, spCurrent, spMax, inventory, equipment, resources, uniqueTalent, statusEffects, next, spells, systems); }
-        public ApState withSpellsAdd(Ability ability) { var next = new ArrayList<>(spells); next.add(ability); return copy(hpCurrent, hpMax, spCurrent, spMax, inventory, equipment, resources, uniqueTalent, statusEffects, skills, next, systems); }
-        public ApState withEquipment(Equipment value) { return copy(hpCurrent, hpMax, spCurrent, spMax, inventory, value, resources, uniqueTalent, statusEffects, skills, spells, systems); }
-        public ApState withInventory(List<Item> value) { return copy(hpCurrent, hpMax, spCurrent, spMax, value, equipment, resources, uniqueTalent, statusEffects, skills, spells, systems); }
-        public ApState withSystems(ApSystems value) { return copy(hpCurrent, hpMax, spCurrent, spMax, inventory, equipment, resources, uniqueTalent, statusEffects, skills, spells, value); }
+        public int getBaseBattleAp() { return Math.min(12, 4 + dexterity() / 3 + level() / 3); }
+        /** 替换玩家。@param value 已结算的新玩家 */
+        public ApState withPlayer(ApPlayer value) { return new ApState(value, systems); }
+        /** 替换系统状态。@param value 已结算的系统状态 */
+        public ApState withSystems(ApSystems value) { return new ApState(player, value); }
+        /** 更新生命法力。@param hp 生命点数 @param sp 法力点数 */
+        public ApState withVitality(int hp, int sp) { return withPlayer(player.withVitality(hp, sp)); }
+        /** 更新唯一背包。@param value 通过约束的物品列表 */
+        public ApState withInventory(List<ApItem> value) { return withPlayer(player.withInventory(new ApInventory(value))); }
+        /** 更新装备。@param value 新装备选择 */
+        public ApState withEquipment(Equipment value) { return withPlayer(player.withEquipment(value)); }
+        /** 更新持续状态。@param value 新持续状态列表 */
+        public ApState withStatusEffects(List<StatusEffect> value) { return withPlayer(player.withStatuses(value)); }
+        /** 添加持续状态。@param effect 新状态 */
+        public ApState withStatusEffect(StatusEffect effect) { List<StatusEffect> next = new ArrayList<>(statusEffects()); next.add(effect); return withStatusEffects(next); }
+        /** 更新经验进度。@param value 等级 @param nextXp 本级经验 @param nextNeed 下级经验要求 */
+        public ApState withProgression(int value, long nextXp, long nextNeed) { return withPlayer(player.withProgression(value, nextXp, nextNeed)); }
+        /** 学习技能。@param ability 已校验技能 */
+        public ApState withSkillsAdd(Ability ability) { return withPlayer(player.learn(ability, false)); }
+        /** 学习法术。@param ability 已校验法术 */
+        public ApState withSpellsAdd(Ability ability) { return withPlayer(player.learn(ability, true)); }
+        /** 应用开局生命加成。@param bonus 非负加成 */
+        public ApState withStartingHealthBonus(int bonus) { return withPlayer(player.withStartingHealthBonus(bonus)); }
+        /** 检查能力是否已学。@param id 能力实例 ID */
+        public boolean hasAbility(String id) { return player.hasAbility(id); }
+        /** 返回当前委托记录。 */
         public List<ApQuest> questLog() { return systems.questLog(); }
+        /** 返回当前人物记录。 */
         public List<ApNpc> npcs() { return systems.npcs(); }
+        /** 返回当前战斗，可为空。 */
         public ApBattle.Snapshot battle() { return systems.battle(); }
-        private ApState copy(int hp, int maxHp, int sp, int maxSp, List<Item> items, Equipment gear, Resources values, Talent talent, List<StatusEffect> effects, List<Ability> learnedSkills, List<Ability> learnedSpells, ApSystems stateSystems) { return new ApState(characterName, age, gender, archetype, difficulty, level, xp, xpToNext, strength, dexterity, constitution, intelligence, wisdom, charisma, hp, maxHp, sp, maxSp, items, gear, values, talent, effects, learnedSkills, learnedSpells, stateSystems); }
-        public boolean hasAbility(String id) { return skills.stream().anyMatch(a -> a.id().equals(id)) || spells.stream().anyMatch(a -> a.id().equals(id)); }
-        public long attribute(String name) { return switch (name) { case "STR" -> strength; case "DEX" -> dexterity; case "CON" -> constitution; case "INT" -> intelligence; case "WIS" -> wisdom; case "CHA" -> charisma; case "level" -> level; default -> 0; }; }
+        /** 根据属性 ID 读取数值。@param name 属性标识 */
+        public long attribute(String name) { return switch (name) { case "STR" -> strength(); case "DEX" -> dexterity(); case "CON" -> constitution(); case "INT" -> intelligence(); case "WIS" -> wisdom(); case "CHA" -> charisma(); case "level" -> level(); default -> 0; }; }
     }
 
-    public record Item(String name, String type, String damage, int quantity, ApItemEffect effect,
-                       long price, long value, int weaponDamageBonus, int armorMitigationBonus) {
-        public Item { if (name == null || name.isBlank() || quantity < 0 || price < 0 || value < 0 || weaponDamageBonus < 0 || armorMitigationBonus < 0) throw new IllegalArgumentException("Invalid item"); effect = effect == null ? ApItemEffect.none() : effect; }
-        public Item(String name, String type, String damage, int quantity) { this(name, type, damage, quantity, ApItemEffect.none(), 0, 0, 0, 0); }
-        public Item(String name, String type, String damage, int quantity, ApItemEffect effect, long price, long value) { this(name, type, damage, quantity, effect, price, value, 0, 0); }
-
-        /** 复制同一件物品的所有属性，仅替换数量。
-         * @param nextQuantity 复制后的非负数量
-         */
-        public Item withQuantity(int nextQuantity) {
-            return new Item(name, type, damage, nextQuantity, effect, price, value, weaponDamageBonus, armorMitigationBonus);
-        }
-    }
     public record Equipment(String weapon, String armor) { public Equipment withWeapon(String value) { return new Equipment(value, armor); } public Equipment withArmor(String value) { return new Equipment(weapon, value); } }
-    public record Resources(long copper, long rations, long potions) { public Resources { if (copper < 0 || rations < 0 || potions < 0) throw new IllegalArgumentException("Resources must not be negative"); } public Resources withRations(long value) { return new Resources(copper, value, potions); } public Resources withPotions(long value) { return new Resources(copper, rations, value); } public Resources add(long c, long r, long p) { return new Resources(Math.addExact(copper, c), Math.addExact(rations, r), Math.addExact(potions, p)); } }
     public record Talent(String type, String name, String description, boolean awakened) {}
     public record StatusEffect(String name, int duration, String penalty) { public StatusEffect { if (duration <= 0) throw new IllegalArgumentException("Status duration must be positive"); } }
     /** 保存角色已经学会的能力，以及结算时要查找的规则。
@@ -1219,7 +610,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         /** 返回学习能力动作的类型标识。 */
         public String type() { return "learn_ability"; } }
     public record EquipItem(String itemName, String slot) implements ApAction { public String type() { return "equip_item"; } }
-    public record UseItem(String itemName) implements ApAction { public String type() { return "use_item"; } }
+    public record UseItem(String itemId) implements ApAction { public String type() { return "use_item"; } }
     public record OfferQuest(ApQuest quest) implements ApAction { public String type() { return "offer_quest"; } }
     public record AcceptQuest(String questId) implements ApAction { public String type() { return "accept_quest"; } }
     public record ProgressQuest(String questId, int objectiveIndex, int amount) implements ApAction { public String type() { return "progress_quest"; } }
@@ -1232,24 +623,15 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         public String type() { return "complete_quest"; }
     }
     public record FailQuest(String questId, String reason) implements ApAction { public String type() { return "fail_quest"; } }
-    /** 登记一个 NPC 及其初始资产。
-     * @param npcId 稳定的 NPC 实例标识
-     * @param name 展示名称
-     * @param npcType 已确认的 NPC 素材标识
-     * @param location 初始地点
-     * @param seed 初始性格选择的随机种子
-     * @param inventory 初始物品库存，允许为空列表
-     * @param copper 初始铜币余额
+    /** 登记需要持续互动的叙事人物，不初始化库存。
+     * @param npcId 人物实例 ID
+     * @param name 显示名称
+     * @param npcType 人物规则类别
+     * @param location 所在地点
+     * @param seed 性格选择随机种子
      */
-    public record RegisterNpc(String npcId, String name, String npcType, String location, long seed,
-                              List<Item> inventory, long copper) implements ApAction {
-        /** 复制库存并拒绝负余额。 */
-        public RegisterNpc {
-            inventory = List.copyOf(inventory);
-            if (copper < 0) throw new IllegalArgumentException("NPC 初始铜币不能为负数");
-        }
-
-        /** 返回引擎登记动作标识。 */
+    public record RegisterNpc(String npcId, String name, String npcType, String location, long seed) implements ApAction {
+        /** 返回登记动作标识。 */
         public String type() { return "register_npc"; }
     }
 
@@ -1258,24 +640,16 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param give 玩家交付的资产，可为空的一侧用空资产表示
      * @param receive NPC 交付的资产，可为空的一侧用空资产表示
      */
-    public record ExchangeWithNpc(String npcId, ExchangeSide give, ExchangeSide receive) implements ApAction {
-        /** 返回引擎交换动作标识。 */
+    public record ExchangeWithNpc(String npcId, List<InventoryPayment> give, List<ApItem> receive) implements ApAction {
+        /** 复制已谈妥的付出和获得。 */
+        public ExchangeWithNpc { give = List.copyOf(give); receive = List.copyOf(receive); }
+        /** 返回交换动作标识。 */
         public String type() { return "exchange_with_npc"; }
     }
-
-    /** 描述一侧交付的铜币、物品或空资产。
-     * @param copper 铜币枚数，非铜币时为零
-     * @param itemName 现有库存中的精确物品名，非物品时为空字符串
-     * @param quantity 物品件数，非物品时为零
-     */
-    public record ExchangeSide(long copper, String itemName, int quantity) {
-        /** 每侧只允许铜币、物品或空资产之一。 */
-        public ExchangeSide {
-            if (itemName == null || copper < 0 || quantity < 0 || (itemName.isBlank() != (quantity == 0))
-                    || (copper > 0 && quantity > 0)) {
-                throw new IllegalArgumentException("交易每侧最多交付一种资产，数量须为正整数");
-            }
-        }
+    /** 玩家付出的具体物品。@param itemId 当前条目 ID @param count 交付数量 */
+    public record InventoryPayment(String itemId, long count) {
+        /** 拒绝空 ID 或非法数量。 */
+        public InventoryPayment { if (itemId == null || itemId.isBlank() || count <= 0 || count > ApItem.MAX_COUNT) throw new IllegalArgumentException("交付物品或数量无效"); }
     }
     public record InteractNpc(String npcId, String action, ApNpc.InteractionResult result, long seed, long day) implements ApAction { public InteractNpc(String npcId, String action, ApNpc.InteractionResult result, long seed) { this(npcId, action, result, seed, 0); } public String type() { return "interact_npc"; } }
     public record TickNpcs(long seed, long day) implements ApAction { public TickNpcs(long seed) { this(seed, 0); } public String type() { return "tick_npcs"; } }
@@ -1286,12 +660,21 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param encounterName 遭遇展示名称
      * @param monsterId 已登记的怪物素材标识
      * @param retreatOpen GM 已根据场景确认的退路是否畅通
+     * @param loot GM 在开战时确认的结构化掉落，省略为空
      */
-    public record StartBattle(String encounterName, String monsterId, boolean retreatOpen) implements ApAction {
+    public record StartBattle(String encounterName, String monsterId, boolean retreatOpen, List<ApItem> loot) implements ApAction {
+        /** 固定本场掉落，防止结算时重新生成。 */
+        public StartBattle { loot = loot == null ? List.of() : List.copyOf(loot); }
+        /** 创建没有额外掉落的遭遇。
+         * @param encounterName 遭遇显示名称
+         * @param monsterId 已登记怪物 ID
+         * @param retreatOpen 是否有已确认退路
+         */
+        public StartBattle(String encounterName, String monsterId, boolean retreatOpen) { this(encounterName, monsterId, retreatOpen, List.of()); }
         /** 返回开始战斗的动作标识。 */
         public String type() { return "start_battle"; }
     }
-    public record BattleAction(ApBattle.ActionKind action, String targetId, String abilityId, String itemName) implements ApAction { public String type() { return "battle_action"; } }
+    public record BattleAction(ApBattle.ActionKind action, String targetId, String abilityId, String itemId) implements ApAction { public String type() { return "battle_action"; } }
     /** 记录 AP 引擎确认的状态变化，供叙事和接口返回。
      * @param type AP 事件类型
      * @param amount 实际变化量，单位由事件类型决定
@@ -1299,8 +682,21 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param description 供叙事使用的权威结果
      * @param subject 行动者标识，可为空字符串
      * @param target 受影响的实体标识，可为空字符串
+     * @param itemUse 物品使用证据，其他事件为空
      */
-    public record ApEvent(String type, long amount, int levelsGained, String description, String subject, String target) {
+    public record ApEvent(String type, long amount, int levelsGained, String description, String subject, String target,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) ApItemUseReceipt itemUse) {
+        /** 创建不涉及物品消耗的完整事件。
+         * @param type 事件类型
+         * @param amount 实际数值变化
+         * @param levelsGained 提升等级
+         * @param description 权威结果描述
+         * @param subject 行动者标识
+         * @param target 目标标识
+         */
+        public ApEvent(String type, long amount, int levelsGained, String description, String subject, String target) {
+            this(type, amount, levelsGained, description, subject, target, null);
+        }
         /** 创建简洁的状态变化事件。
          * @param type AP 事件类型
          * @param amount 事件的数值

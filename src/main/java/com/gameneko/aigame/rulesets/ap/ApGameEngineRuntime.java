@@ -2,9 +2,9 @@ package com.gameneko.aigame.rulesets.ap;
 
 import com.gameneko.aigame.rulesets.ap.ApContent.AbilityDefinition;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.Ability;
-import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ExchangeSide;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.InventoryPayment;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ExchangeWithNpc;
-import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.Item;
+import com.gameneko.aigame.rulesets.ap.ApItem;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.RegisterNpc;
 import com.gameneko.aigame.engine.ActionIntent;
 import com.gameneko.aigame.engine.ActionSource;
@@ -25,14 +25,12 @@ import com.gameneko.aigame.engine.WorldState;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.MissingNode;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.SplittableRandom;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -44,7 +42,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     private static final String RETREAT = "retreat";
     private static final String WAIT = "wait";
     private static final Set<String> BATTLE_ACTIONS = Set.of(
-            "attack", "defend", "use_skill", "cast_spell", "use_item", "use_potion",
+            "attack", "defend", "use_skill", "cast_spell", "use_item",
             NARRATIVE_BATTLE_ACTION, BATTLE_REST, INSPECT_ENEMY, RETREAT, WAIT);
     private static final int MAX_QUEST_OFFERS = 4;
     private static final String OFFER_AND_ACCEPT_QUEST = "offer_and_accept_quest";
@@ -57,6 +55,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                     + "已登记的委托沿用原实例和条件；传闻与尚未开放的委托只作叙事线索。";
     private static final List<SupportedAction.Parameter> START_BATTLE_PARAMETERS = List.of(
             new SupportedAction.Parameter("monsterId", "text", "本局世界素材 monster_types 中的怪物 ID", true),
+            new SupportedAction.Parameter("loot", "list", "开战时固定的额外掉落物品列表，胜利后按统一背包规则发放。" + ApItemProtocol.instruction(), false),
             new SupportedAction.Parameter("retreatOpen", "flag", "根据开战场景确认有可用退路时填 true；省略按未确认处理，本场沿用该事实", false));
     private static final Set<String> START_BATTLE_FIELDS = START_BATTLE_PARAMETERS.stream()
             .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
@@ -75,15 +74,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     private static final Set<String> QUEST_COMPLETION_FIELDS = QUEST_COMPLETION_PARAMETERS.stream()
             .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
     private static final List<SupportedAction.Parameter> NPC_EXCHANGE_PARAMETERS = List.of(
-            new SupportedAction.Parameter("npcId", "text", "当前快照中已登记且活跃的 NPC 实例标识", true),
-            new SupportedAction.Parameter("giveCopper", "integer", "玩家交付的铜币枚数，必须为正整数", false),
-            new SupportedAction.Parameter("giveItem", "text", "玩家交付的物品名，精确使用玩家背包中的名称", false),
-            new SupportedAction.Parameter("giveQuantity", "integer", "交付的物品件数，默认 1，仅与 giveItem 同用", false),
-            new SupportedAction.Parameter("receiveCopper", "integer", "玩家从 NPC 获得的铜币枚数，必须为正整数", false),
-            new SupportedAction.Parameter("receiveItem", "text", "玩家获得的物品名，精确使用 NPC 库存中的名称", false),
-            new SupportedAction.Parameter("receiveQuantity", "integer", "收到的物品件数，默认 1，仅与 receiveItem 同用", false));
-    private static final Set<String> NPC_EXCHANGE_FIELDS = NPC_EXCHANGE_PARAMETERS.stream()
-            .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
+            new SupportedAction.Parameter("npcId", "text", "已登记且活跃的 NPC ID，不校验 NPC 库存或余额", true),
+            new SupportedAction.Parameter("give", "list", "玩家付出列表，元素为 {itemId:当前物品ID,count:正整数}，无付出为[]，不能重复ID", true),
+            new SupportedAction.Parameter("receive", "list", "玩家获得列表，无获得为[]。" + ApItemProtocol.instruction(), true));
+    private static final Set<String> NPC_EXCHANGE_FIELDS = Set.of("npcId", "give", "receive");
 
     private final ApContent content;
     private final JsonNode materials;
@@ -193,7 +187,6 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         }
         return List.of(
                 new SupportedAction("rest", "战斗外就地休息，恢复少量生命和法力。", List.of()),
-                new SupportedAction("use_potion", "使用一瓶药水。", List.of()),
                 new SupportedAction("advance_time", "剧情进入下一时段时提交。每个时段开始时自动结算一份口粮，缺粮时立即饥饿。战斗中不可推进。", List.of()),
                 new SupportedAction("advance_day", "推进到次日上午，自动结算新开始的各时段口粮并触发一次日结。战斗中不可推进。", List.of()),
                 new SupportedAction("grant_experience", "获得经验值。", List.of(
@@ -217,18 +210,14 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         + "战斗进行中每个玩家回合都须提交一次合法战斗动作，不能返回空 action。"
                         + "本动作消耗 1 AP 和本回合的行动机会，不施加伤害或状态。引擎自动轮转，确认后结合玩家原文描写行动与回应。"
                         + "涉及战术观察、攻击、技能、道具等规则效果时，使用相应的结构化动作。", List.of()),
-                new SupportedAction("register_npc", "首次遇到需要持续追踪或将参与委托、交易的 NPC 时登记。可设置一种初始库存物品及铜币。", List.of(
-                        new SupportedAction.Parameter("npcId", "text", "角色标识", true),
-                        new SupportedAction.Parameter("npcType", "text", builtIn ? "叙事中的角色类别，默认 other" : "世界素材中的角色类别", !builtIn),
-                        new SupportedAction.Parameter("name", "text", "展示名称", true),
-                        new SupportedAction.Parameter("stockItemName", "text", "初始库存道具的具体名称，如山草药剂，与 stockItemCategory 同用", false),
-                        new SupportedAction.Parameter("stockItemCategory", "text", builtIn ? "AP 道具效果：restore_hp 或 cure_poison" : "初始库存物品的世界道具素材标识", false),
-                        new SupportedAction.Parameter("stockQuantity", "integer", "初始库存物品件数，默认 1", false),
-                        new SupportedAction.Parameter("stockCopper", "integer", "初始持有的铜币枚数，默认 0", false))),
+                new SupportedAction("register_npc", "登记需要持续互动的 NPC，不提供库存或初始金额。", List.of(
+                        new SupportedAction.Parameter("npcId", "text", "人物 ID", true),
+                        new SupportedAction.Parameter("npcType", "text", builtIn ? "叙事人物类别，默认 other" : "世界人物素材类别", !builtIn),
+                        new SupportedAction.Parameter("name", "text", "人物名称", true))),
                 new SupportedAction("talk_npc", "与已登记角色交谈。", List.of(new SupportedAction.Parameter("npcId", "text", "角色标识", true))),
                 new SupportedAction(EXCHANGE, "在 NPC 同意具体条件时，登记一份待玩家确认的交易或赠礼方案。"
-                        + "每侧最多一种资产，允许一侧为空；付款换情报只提交 giveCopper。单纯询价或协商只叙述。"
-                        + "登记时双方资产不变，提示玩家查看确认卡；收到成交事件后才描写交接或交付付费情报。", NPC_EXCHANGE_PARAMETERS),
+                        + "玩家付出精确物品ID，获得使用完整物品描述；每侧允许为空列表，NPC没有库存前置。单纯询价或协商只叙述。"
+                        + "登记时玩家背包不变，提示玩家查看确认卡；收到成交事件后才描写交接或交付付费情报。", NPC_EXCHANGE_PARAMETERS),
                 new SupportedAction("supply_event", "处理已发生的补给事件。", List.of(new SupportedAction.Parameter("eventId", "text",
                         builtIn ? "AP 事件类型：grant_rations" : "世界事件素材标识", true))),
                 new SupportedAction("create_skill", "创作并学习技能或法术。" + (builtIn ? "可用效果：" : "可用模板：") + String.join("、", skillRules), List.of(
@@ -243,8 +232,8 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("equip_item", "装备一件物品到指定槽位。", List.of(
                         new SupportedAction.Parameter("itemName", "text", "物品名称", true),
                         new SupportedAction.Parameter("slot", "text", "装备槽位", false))),
-                new SupportedAction("use_item", "使用一件物品。", List.of(
-                        new SupportedAction.Parameter("itemName", "text", "物品名称", true))),
+                new SupportedAction("use_item", "使用当前玩家背包中指定ID的一份物品。仅当玩家明确名称或属性可唯一确定当前条目时使用；模糊指代统一先由GM提问澄清，禁止用交易事实、来源或旧正文推断，返回 needs_input，不扣药、不等待。", List.of(
+                        new SupportedAction.Parameter("itemId", "text", "engineProjection.state.player.inventory 中物品的稳定id，禁止使用名称或旧资源引用", true))),
                 new SupportedAction("accept_quest", "仅接取当前快照 engineProjection.state.systems.questLog 中状态为 AVAILABLE 的任务。"
                         + "复用条目中的 questId，禁止猜测。剧情中已提出且唯一匹配的委托尚未登记时，见 offer_and_accept_quest。"
                         + "有多个匹配时请玩家选定；没有明确的委托时先询问。", List.of(
@@ -319,18 +308,20 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             String cancelId = CANCEL_EXCHANGE + ":" + pending.id();
             EngineActionChoice.Confirmation confirmation = new EngineActionChoice.Confirmation(
                     "与" + pending.npcName() + "交易", List.of(
-                    new EngineActionChoice.Detail("你付出", ApNpcExchange.describe(pending.exchange().give())),
-                    new EngineActionChoice.Detail("你获得", ApNpcExchange.describe(pending.exchange().receive()))), cancelId);
+                    new EngineActionChoice.Detail("你付出", ApExchangeRules.describeGive(state, pending.exchange().give())),
+                    new EngineActionChoice.Detail("你获得", ApExchangeRules.describeReceive(pending.exchange().receive()))), cancelId);
             return List.of(new EngineActionChoice(CONFIRM_EXCHANGE + ":" + pending.id(), "确认交易",
                             new ActionIntent(CONFIRM_EXCHANGE, pending.id(), List.of()), confirmation),
                     new EngineActionChoice(cancelId, "取消交易", new ActionIntent(CANCEL_EXCHANGE, pending.id(), List.of())));
         }
         if (state.battle() != null && state.battle().active()) return battleChoices(state);
-        return state.systems().questLog().stream()
+        List<EngineActionChoice> choices = new ArrayList<>(state.systems().questLog().stream()
                 .filter(quest -> quest.status() == ApQuest.Status.AVAILABLE)
                 .map(quest -> new EngineActionChoice("accept_quest:" + quest.questId(), "接取「" + quest.title() + "」",
                         new ActionIntent("accept_quest", quest.questId(), List.of())))
-                .toList();
+                .toList());
+        addItemChoices(state, choices);
+        return List.copyOf(choices);
     }
 
     /** 从权威战斗状态生成常用、可展开及暂不可用的撤退选项。
@@ -375,22 +366,32 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         for (Ability ability : abilities) {
             boolean spell = "spell".equals(ability.kind());
             String type = spell ? "cast_spell" : "use_skill";
-            String target = ApRulesetRuntime.targetsOpponent(ability) ? enemy.id() : player.id();
+            String target = ApBattleRules.targetsOpponent(ability) ? enemy.id() : player.id();
             ActionIntent intent = new ActionIntent(type, ability.id(),
                     List.of(new ActionIntent.Argument("targetId", new InitializationValue.Text(target))));
             addMoreChoice(state, choices, type + ":" + ability.id(),
                     (spell ? "施放" : "使用") + ability.name(), intent);
         }
-        addMoreChoice(state, choices, "use_potion", "喝药水", new ActionIntent("use_potion", "", List.of()));
-        for (String name : state.inventory().stream().filter(item -> !ApRulesetRuntime.isPotion(item.name()))
-                .map(Item::name).distinct().toList()) {
-            String id = "use_item:" + UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
-            addMoreChoice(state, choices, id, "使用" + name, new ActionIntent("use_item", name, List.of()));
-        }
+        addItemChoices(state, choices);
         ActionIntent retreat = new ActionIntent(RETREAT, "", List.of());
         ActionValidation valid = runtime.validate(state, toAction(retreat, state, null), content);
         choices.add(new EngineActionChoice(RETREAT, "撤退", retreat, null,
                 new EngineActionChoice.Presentation(true, valid.accepted() ? null : valid.reason())));
+    }
+
+    /** 按具体背包条目提供战斗内外共用的使用入口。
+     * @param state 当前权威状态
+     * @param choices 累加选项
+     */
+    private void addItemChoices(ApRulesetRuntime.ApState state, List<EngineActionChoice> choices) {
+        for (ApItem item : state.inventory()) {
+            if (!item.effects().usable()) continue;
+            ActionIntent intent = new ActionIntent("use_item", "", List.of(new ActionIntent.Argument("itemId", new InitializationValue.Text(item.id()))));
+            ActionValidation valid = runtime.validate(state, itemAction(state, item.id()), content);
+            String label = "使用「" + item.name() + "」（恢复HP " + item.effects().hpRecovery() + "，SP " + item.effects().spRecovery() + "）";
+            choices.add(new EngineActionChoice("use_item:" + item.id(), label, intent, null,
+                    new EngineActionChoice.Presentation(true, valid.accepted() ? null : valid.reason())));
+        }
     }
 
     /** 仅将通过当前 AP 规则校验的动作放到更多行动中。
@@ -480,7 +481,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         ApPendingExchange pending = new ApPendingExchange(UUID.randomUUID().toString(), npcName, exchange);
         return exchangeStatus(state.withSystems(state.systems().withPendingExchange(pending)), pending,
                 "npc_exchange_proposed", "「" + npcName + "」的交换方案已登记，等待玩家确认，双方资产尚未变化。"
-                        + "玩家付出" + ApNpcExchange.describe(exchange.give()) + "，获得" + ApNpcExchange.describe(exchange.receive()) + "。");
+                        + "玩家付出" + ApExchangeRules.describeGive(state, exchange.give()) + "，获得" + ApExchangeRules.describeReceive(exchange.receive()) + "。");
     }
 
     /** 使用确认卡上绑定的原始条件结算，或清除取消及失效的方案。
@@ -575,13 +576,14 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      */
     @Override
     public EngineResolution<ApRulesetRuntime.ApState> onPeriodStarted(ApRulesetRuntime.ApState state, WorldState world) {
-        boolean supplied = state.resources().rations() > 0;
+        ApItem food = state.player().inventory().nextFood();
+        boolean supplied = food != null;
         ApRulesetRuntime.ApState next = state.withSystems(state.systems().withHunger(!supplied));
-        if (supplied) next = next.withResources(next.resources().add(0, -1, 0));
+        if (supplied) next = next.withPlayer(next.player().withInventory(next.player().inventory().remove(food.id(), 1)));
         String detail = supplied ? (state.systems().hungry() ? "消耗 1 份口粮，饥饿解除。" : "消耗 1 份口粮。")
                 : (state.systems().hungry() ? "没有口粮，饥饿持续。" : "没有口粮，当前时段进入饥饿。");
         ConfirmedEvent event = new ConfirmedEvent(id(), supplied ? "period_ration" : "period_hunger",
-                "第 " + world.day() + " 天" + world.time() + "，" + detail, supplied ? 1 : 0,
+                "第 " + world.day() + " 天" + world.time() + "，" + (supplied ? "使用「" + food.name() + "」（ID：" + food.id() + "）。" : "") + detail, supplied ? 1 : 0,
                 "player", world.period().id());
         return new EngineResolution<>(next, List.of(event));
     }
@@ -627,7 +629,13 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      * @param event AP 确认的结算事实
      */
     private ConfirmedEvent confirmed(ApRulesetRuntime.ApEvent event) {
-        return new ConfirmedEvent(id(), event.type(), event.description(), event.amount(), event.subject(), event.target());
+        ApItemUseReceipt use = event.itemUse();
+        Map<String, InitializationValue> details = use == null ? Map.of() : Map.of(
+                "itemId", new InitializationValue.Text(use.itemId()), "itemName", new InitializationValue.Text(use.itemName()),
+                "count", new InitializationValue.IntegerNumber(use.count()), "hpRecovery", new InitializationValue.IntegerNumber(use.hpRecovery()),
+                "spRecovery", new InitializationValue.IntegerNumber(use.spRecovery()),
+                "remainingCount", new InitializationValue.IntegerNumber(use.remainingCount()));
+        return new ConfirmedEvent(id(), event.type(), event.description(), event.amount(), event.subject(), event.target(), details);
     }
 
     @Override public ApRulesetRuntime.ApProjection project(ApRulesetRuntime.ApState state) { return runtime.project(state); }
@@ -669,11 +677,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         String location = worldState == null || worldState.location() == null ? "" : worldState.location();
         return switch (intent.type().toLowerCase(Locale.ROOT)) {
             case "rest" -> new ApRulesetRuntime.Rest();
-            case "use_potion" -> itemAction(state, "potion");
             case "grant_experience" -> new ApRulesetRuntime.GrantExperience(longArg(intent, "amount", 0));
             case "start_battle" -> {
                 if (!START_BATTLE_FIELDS.containsAll(fields)) throw new IllegalArgumentException("遭遇包含不支持的参数");
-                yield new ApRulesetRuntime.StartBattle("遭遇", textArg(intent, "monsterId", ""), retreatOpen(intent));
+                yield new ApRulesetRuntime.StartBattle("遭遇", textArg(intent, "monsterId", ""), retreatOpen(intent), intent.arguments().stream().anyMatch(a -> a.name().equals("loot")) ? readItems(listArg(intent, "loot")) : List.of());
             }
             case "attack" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.ATTACK, textArg(intent, "targetId", intent.target()), "", "");
             case "use_skill" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SKILL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");
@@ -707,7 +714,12 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case "defend" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.DEFEND, "", "", "");
             case "learn_ability" -> learnAbility(textArg(intent, "abilityId", intent.target()));
             case "equip_item" -> new ApRulesetRuntime.EquipItem(textArg(intent, "itemName", intent.target()), textArg(intent, "slot", "weapon"));
-            case "use_item" -> itemAction(state, textArg(intent, "itemName", intent.target()));
+            case "use_item" -> {
+                if (!fields.equals(Set.of("itemId")) || !intent.target().isBlank()) throw new IllegalArgumentException("use_item 仅接受必填文本 itemId，不能按名称或旧资源引用使用");
+                String itemId = textArg(intent, "itemId", "");
+                if (!itemId.matches("[A-Za-z0-9_-]{1,100}")) throw new IllegalArgumentException("itemId 格式无效");
+                yield itemAction(state, itemId);
+            }
             case "accept_quest" -> new ApRulesetRuntime.AcceptQuest(textArg(intent, "questId", intent.target()));
             case "complete_quest" -> {
                 if (!QUEST_COMPLETION_FIELDS.containsAll(fields)) throw new IllegalArgumentException("委托验收包含不支持的参数");
@@ -724,27 +736,16 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         };
     }
 
-    /** 从已确认的物品素材生成 NPC 首次登记时的库存。
-     * @param intent NPC 登记意图，初始物品参数可以整体省略
+    /** 解析 NPC 身份登记，拒绝旧库存与余额参数。
+     * @param intent NPC 身份登记意图
      * @param location 登记时的当前世界地点
-     * @param seed 生成 NPC 与初始物品的确定性种子
+     * @param day 当前世界日，用于确定性初始化人物资料
      */
-    private RegisterNpc registerNpc(ActionIntent intent, String location, long seed) {
-        String name = textArg(intent, "stockItemName", "");
-        String category = textArg(intent, "stockItemCategory", "");
-        long quantity = longArg(intent, "stockQuantity", name.isBlank() ? 0 : 1);
-        List<Item> inventory = List.of();
-        if (!name.isBlank() || !category.isBlank() || quantity != 0
-                || intent.arguments().stream().anyMatch(argument -> argument.name().equals("stockQuantity"))) {
-            if (name.isBlank() || ApRulesetRuntime.isPotion(name) || !content.itemTemplates().containsKey(category + ":common")
-                    || quantity < 1 || quantity > Integer.MAX_VALUE) {
-                throw new IllegalArgumentException("NPC 初始库存需要有效的物品名称、素材和正整数数量");
-            }
-            inventory = List.of(runtime.createItem(content, name, category, "common", new SplittableRandom(seed))
-                    .withQuantity((int) quantity));
-        }
+    private RegisterNpc registerNpc(ActionIntent intent, String location, long day) {
+        Set<String> names = intent.arguments().stream().map(ActionIntent.Argument::name).collect(Collectors.toSet());
+        if (!Set.of("npcId", "name", "npcType").containsAll(names)) throw new IllegalArgumentException("NPC 登记不接受库存或资金参数");
         return new RegisterNpc(textArg(intent, "npcId", ""), textArg(intent, "name", ""),
-                textArg(intent, "npcType", builtIn ? "other" : ""), location, seed, inventory, longArg(intent, "stockCopper", 0));
+                textArg(intent, "npcType", builtIn ? "other" : ""), location, day);
     }
 
     /** 解析一笔 NPC 交换并拒绝没有定义的参数。
@@ -752,30 +753,29 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      * @param fields 实际提交的参数名集合
      */
     private static ExchangeWithNpc exchangeWithNpc(ActionIntent intent, Set<String> fields) {
-        if (!NPC_EXCHANGE_FIELDS.containsAll(fields)) throw new IllegalArgumentException("NPC 交易包含未知参数");
-        return new ExchangeWithNpc(textArg(intent, "npcId", ""), exchangeSide(intent, fields, "give"),
-                exchangeSide(intent, fields, "receive"));
+        if (!NPC_EXCHANGE_FIELDS.equals(fields)) throw new IllegalArgumentException("交换参数必须为 npcId、give、receive");
+        JsonNode give = listArg(intent, "give");
+        JsonNode receive = listArg(intent, "receive");
+        List<InventoryPayment> payments = new ArrayList<>();
+        for (JsonNode entry : give) {
+            Set<String> names = new HashSet<>(); entry.fieldNames().forEachRemaining(names::add);
+            if (!entry.isObject() || !names.equals(Set.of("itemId", "count")) || !entry.path("itemId").isTextual()
+                    || !entry.path("count").isIntegralNumber() || !entry.path("count").canConvertToLong()) throw new IllegalArgumentException("give 条目必须是 itemId 与整数 count");
+            payments.add(new InventoryPayment(entry.path("itemId").textValue(), entry.path("count").longValue()));
+        }
+        List<ApItem> items = new ArrayList<>();
+        for (JsonNode entry : receive) items.add(ApItemProtocol.read(entry));
+        return new ExchangeWithNpc(textArg(intent, "npcId", ""), payments, items);
     }
 
-    /** 读取玩家付出或获得一侧的资产，省略的参数代表空资产。
-     * @param intent 本次交换的结构化意图
-     * @param fields 实际提交的参数名集合
-     * @param prefix 参数名前缀，give 表示交付，receive 表示获得
-     */
-    private static ExchangeSide exchangeSide(ActionIntent intent, Set<String> fields, String prefix) {
-        String copperField = prefix + "Copper";
-        String itemField = prefix + "Item";
-        String quantityField = prefix + "Quantity";
-        boolean hasItem = fields.contains(itemField);
-        String item = textArg(intent, itemField, "");
-        long copper = longArg(intent, copperField, 0);
-        long quantity = longArg(intent, quantityField, hasItem ? 1 : 0);
-        if ((fields.contains(copperField) && copper <= 0) || (hasItem && (item.isBlank() || quantity <= 0))
-                || (fields.contains(quantityField) && !hasItem) || quantity > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("NPC 交易资产名称或数量无效");
-        }
-        return new ExchangeSide(copper, item, (int) quantity);
+    /** 获取受限的通用列表参数。@param intent 当前意图 @param name 参数名 */
+    private static JsonNode listArg(ActionIntent intent, String name) {
+        InitializationValue value = intent.arguments().stream().filter(arg -> arg.name().equals(name)).map(ActionIntent.Argument::value).findFirst().orElseThrow();
+        if (!(value instanceof InitializationValue.ListValue list)) throw new IllegalArgumentException(name + " 必须为 list 参数");
+        return list.value();
     }
+
+
 
     /** 解析要发放的补给事件，补给量来自该素材关联的 AP 模板。
      * @param intent 包含补给事件素材标识的动作
@@ -845,15 +845,24 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         return new ApRulesetRuntime.LearnAbility(id, definition, rule.path("template_id").asText());
     }
 
-    /** 根据当前战斗状态选择对应的道具结算。
-     * @param state 当前 AP 状态
-     * @param name 背包道具名称或药水别名
+    /** 将固定的获得列表读取为引擎物品，禁止由 GM 指定内部 ID。
+     * @param values 经通用协议约束的原生 JSON 列表
      */
-    private static ApRulesetRuntime.ApAction itemAction(ApRulesetRuntime.ApState state, String name) {
+    private static List<ApItem> readItems(JsonNode values) {
+        List<ApItem> items = new ArrayList<>();
+        for (JsonNode value : values) items.add(ApItemProtocol.read(value));
+        return List.copyOf(items);
+    }
+
+    /** 根据当前战斗状态选择统一的物品结算。
+     * @param state 当前 AP 状态
+     * @param itemId 本次明确选中的背包条目 ID
+     */
+    private static ApRulesetRuntime.ApAction itemAction(ApRulesetRuntime.ApState state, String itemId) {
         if (state.battle() != null && state.battle().active()) {
-            return new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.ITEM, "", "", name);
+            return new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.ITEM, "", "", itemId);
         }
-        return new ApRulesetRuntime.UseItem(name);
+        return new ApRulesetRuntime.UseItem(itemId);
     }
 
     /** 以已注册的计算模板创建可保存的具名能力。

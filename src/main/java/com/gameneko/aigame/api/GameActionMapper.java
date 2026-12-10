@@ -52,6 +52,8 @@ public final class GameActionMapper {
                 case "decimal" -> argument.decimal() == null ? null : new InitializationValue.DecimalNumber(argument.decimal());
                 case "flag", "boolean" -> argument.flag() == null ? null : new InitializationValue.Flag(argument.flag());
                 case "text" -> argument.text() == null ? null : new InitializationValue.Text(argument.text());
+                case "object" -> argument.object() == null ? null : new InitializationValue.ObjectValue(argument.object());
+                case "list" -> argument.list() == null ? null : new InitializationValue.ListValue(argument.list());
                 default -> throw GameRequestException.invalid("Unsupported argument type: " + argument.type());
             };
             if (value == null) throw GameRequestException.invalid("Argument value is required: " + argument.name());

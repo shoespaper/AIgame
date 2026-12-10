@@ -168,10 +168,14 @@ class NarrativeUpdatesTests {
                       "talent_types":[],"item_types":[],"quest_templates":[],"event_templates":[]}}
                     """)));
         }, emptyTemplates, List.of(new ApTemplatePolicy(mapper)), registryFile.toString());
-        ReflectionTestUtils.invokeMethod(engines, "configureTemplates", registry, new ApTemplatePolicy(mapper));
+        ReflectionTestUtils.invokeMethod(engines, "configureTemplates", registry);
+        ReflectionTestUtils.invokeMethod(engines, "configureBuiltInRules", new ApTemplatePolicy(mapper));
+        ReflectionTestUtils.setField(engines, "templatesEnabled", true);
 
+        ReflectionTestUtils.setField(catalog, "templatesEnabled", true);
         GameInstanceService instances = new GameInstanceService(new WorldInitializationService(catalog), catalog, engines);
         ReflectionTestUtils.invokeMethod(instances, "configureTemplates", registry);
+        ReflectionTestUtils.setField(instances, "templatesEnabled", true);
         NarrativeApplicationService narratives = new NarrativeApplicationService(repository, catalog,
                 new DefaultNarrationService(prompt -> {
                     if (openingCalls.incrementAndGet() == 1) throw new NarrativeProviderException("开场暂不可用", true);

@@ -1,5 +1,6 @@
 package com.gameneko.aigame;
 
+import com.gameneko.aigame.rulesets.ap.ApItem;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.content.ClasspathContentCatalog;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime;
@@ -24,9 +25,9 @@ class ApInitializationTests {
         assertEquals(12, state.constitution());
         assertEquals(32, state.hpMax());
         assertEquals(10, state.spMax());
-        assertEquals(15, state.resources().copper());
-        assertEquals(3, state.resources().rations());
-        assertEquals(2, state.resources().potions());
+        assertEquals(15, state.player().inventory().copper());
+        assertEquals(3, state.player().inventory().foodCount());
+        assertEquals(2, state.player().inventory().items().stream().filter(item -> item.effects().requiresMissingHp()).mapToLong(ApItem::count).sum());
         assertEquals("短剑", state.equipment().weapon());
         assertNotNull(state.uniqueTalent());
         assertFalse(state.uniqueTalent().awakened());
@@ -39,9 +40,9 @@ class ApInitializationTests {
 
         assertEquals(16, state.intelligence());
         assertEquals(14, state.spMax());
-        assertEquals(5, state.resources().copper());
-        assertEquals(2, state.resources().rations());
-        assertEquals(1, state.resources().potions());
+        assertEquals(5, state.player().inventory().copper());
+        assertEquals(2, state.player().inventory().foodCount());
+        assertEquals(1, state.player().inventory().items().stream().filter(item -> item.effects().requiresMissingHp()).mapToLong(ApItem::count).sum());
     }
 
     @Test

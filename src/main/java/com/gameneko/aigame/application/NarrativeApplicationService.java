@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,6 +41,7 @@ public final class NarrativeApplicationService {
     /** 两种游玩接口向模型传递的近期对话上限。 */
     public static final int MAX_HISTORY_MESSAGES = 40;
     private static final String WORLD_UPDATE_CORRECTION = "上一份回复中的世界变更被拒绝。按当前快照重新选择有效的变更；没有变更时返回空对象。";
+    private final Map<String, Clarification> clarifications = new LinkedHashMap<>();
     private final GameRepository repository;
     private final ContentCatalog contentCatalog;
     private final NarrationService narrationService;
@@ -123,6 +125,7 @@ public final class NarrativeApplicationService {
         NarrativeResponse response = narrationService.narrate(
                 new NarrativeRequest(gameId, expectedRevision, playerInput, locale, snapshot(instance), context),
                 supportedActions(instance));
+        if (response.needsInput()) return clarification(instance, playerInput, response);
         GameActionService.AppliedAction applied = gameActionService.applyNarrativeTurn(
                 gameId, expectedRevision, response.action(), response.updates(),
                 turnId == null ? null : new TurnDraft(new TurnInput(turnId, playerInput, true), display(response)));
@@ -155,6 +158,7 @@ public final class NarrativeApplicationService {
             GameActionService.AppliedAction applied;
             try {
                 response = narrationService.proposeOnce(request, actions, correction);
+                if (response.needsInput()) return Optional.of(clarification(instance, input, response));
                 applied = gameActionService.applyNarrativeTurn(gameId, revision, response.action(), response.updates(),
                         new TurnDraft(new TurnInput(turnId, input, true), display(response)));
             } catch (NarrativeProviderException failure) {
@@ -167,7 +171,7 @@ public final class NarrativeApplicationService {
             } catch (GameRequestException failure) {
                 if (!actionRejected(failure)) throw failure;
                 onFailure.accept(new AttemptFailure(attempt, "动作未通过引擎校验"));
-                correction = actionCorrection(response);
+                correction = actionCorrection(response) + "\n具体拒绝原因：" + failure.getMessage() + "。不得替代玩家指定物品；歧义时返回 needs_input。";
                 continue;
             } catch (WorldActionRejected failure) {
                 onFailure.accept(new AttemptFailure(attempt, "世界变更未通过校验"));
@@ -241,8 +245,34 @@ public final class NarrativeApplicationService {
                 messages.add(new NarrativeRequest.ConversationMessage("gm", turn.display().narration()));
             }
         }
+        synchronized (clarifications) {
+            Clarification pending = clarifications.get(instance.gameId());
+            if (pending != null && pending.revision() == instance.revision()) messages.addAll(pending.messages());
+            else clarifications.remove(instance.gameId());
+        }
         return List.copyOf(messages.subList(Math.max(0, messages.size() - MAX_HISTORY_MESSAGES), messages.size()));
     }
+
+    /** 返回不推进权威状态的澄清，并保存有界的会话上下文。
+     * @param instance 当前权威实例
+     * @param input 玩家原始输入
+     * @param response 经过协议校验的澄清回复
+     */
+    private NarratedTurn clarification(GameInstance<?> instance, String input, NarrativeResponse response) {
+        synchronized (clarifications) {
+            if (clarifications.size() >= 128) clarifications.remove(clarifications.keySet().iterator().next());
+            Clarification existing = clarifications.get(instance.gameId());
+            List<NarrativeRequest.ConversationMessage> messages = new ArrayList<>();
+            if (existing != null && existing.revision() == instance.revision()) messages.addAll(existing.messages());
+            messages.add(new NarrativeRequest.ConversationMessage("player", input));
+            messages.add(new NarrativeRequest.ConversationMessage("gm", response.narration()));
+            clarifications.put(instance.gameId(), new Clarification(instance.revision(), List.copyOf(messages.subList(Math.max(0, messages.size() - 8), messages.size()))));
+        }
+        return new NarratedTurn(instance, response.narration(), response.options(), List.of(), gameActionService.actionChoices(instance), false, true);
+    }
+
+    /** 非权威澄清上下文。@param revision 关联修订号 @param messages 有界的原文与问题 */
+    private record Clarification(long revision, List<NarrativeRequest.ConversationMessage> messages) {}
 
     /** 发布结算回执，并用剩余的回合预算描写结果。
      * @param applied 已结算的实例和确认事件
@@ -444,7 +474,7 @@ public final class NarrativeApplicationService {
             } catch (GameRequestException failure) {
                 if (!actionRejected(failure)) throw failure;
                 progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, true, "开场动作未通过引擎校验"));
-                correction = actionCorrection(response);
+                correction = actionCorrection(response) + "\n具体拒绝原因：" + failure.getMessage() + "。不得替代玩家指定物品；歧义时返回 needs_input。";
                 continue;
             } catch (WorldActionRejected failure) {
                 progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, true, "开场世界变更未通过校验"));
@@ -603,7 +633,7 @@ public final class NarrativeApplicationService {
      * @param receiptOnly 是否只有已结算回执，没有 GM 描写
      */
     public record NarratedTurn(GameInstance<?> instance, String narration, List<String> options,
-                               List<ConfirmedEvent> confirmedEvents, List<EngineActionChoice> actionChoices, boolean receiptOnly) {
+                               List<ConfirmedEvent> confirmedEvents, List<EngineActionChoice> actionChoices, boolean receiptOnly, boolean needsInput) {
         /** 复制选项和确认事件，保持返回快照不可变。
          * @param instance 当前权威实例
          * @param narration 本轮叙事
@@ -616,6 +646,19 @@ public final class NarrativeApplicationService {
             options = List.copyOf(options);
             confirmedEvents = List.copyOf(confirmedEvents);
             actionChoices = List.copyOf(actionChoices);
+        }
+
+        /** 创建已经完成结算的普通回合。
+         * @param instance 当前权威实例
+         * @param narration 正文
+         * @param options 文本建议
+         * @param confirmedEvents 确认事件
+         * @param actionChoices 当前选项
+         * @param receiptOnly 是否为系统回执
+         */
+        public NarratedTurn(GameInstance<?> instance, String narration, List<String> options,
+                            List<ConfirmedEvent> confirmedEvents, List<EngineActionChoice> actionChoices, boolean receiptOnly) {
+            this(instance, narration, options, confirmedEvents, actionChoices, receiptOnly, false);
         }
 
         /** 取得可持久化的正文、建议和回执标记。 */

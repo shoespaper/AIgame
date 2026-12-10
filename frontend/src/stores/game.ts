@@ -262,6 +262,7 @@ export const useGameStore = defineStore('game', {
         this.game = result.game
         this.narration = result
         this.pendingTurn = null
+        if (result.needsInput) { this.notice = "请先选定具体物品，本次未消耗行动。"; return result }
         const display = { narration: result.narration, options: result.options, receiptOnly: result.receiptOnly }
         const restored = this.turns.find(turn => turn.id === pending.id)
         if (restored) restored.display = display

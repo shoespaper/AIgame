@@ -3,6 +3,7 @@ package com.gameneko.aigame.narrative;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.gameneko.aigame.engine.ActionIntent;
 import com.gameneko.aigame.engine.InitializationValue;
+import com.gameneko.aigame.engine.ActionProtocol;
 
 import java.util.List;
 import java.util.Map;
@@ -16,7 +17,8 @@ import java.util.Map;
  */
 public record NarrativeResponse(String narration, ActionIntent action, List<String> options,
                                 Map<String, InitializationValue> updates,
-                                @JsonInclude(JsonInclude.Include.NON_NULL) SceneDescription scene) {
+                                @JsonInclude(JsonInclude.Include.NON_NULL) SceneDescription scene,
+                                String disposition) {
     /** 单条候选行动的字符上限，包含标点。 */
     public static final int MAX_OPTION_LENGTH = 24;
 
@@ -25,7 +27,23 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
         narration = narration == null ? "" : narration;
         options = options == null ? List.of() : List.copyOf(options);
         updates = updates == null ? Map.of() : Map.copyOf(updates);
+        disposition = disposition == null ? "propose" : disposition;
     }
+
+    /** 创建普通提案，场景可为空。
+     * @param narration 正文
+     * @param action 可为空的意图
+     * @param options 文本候选
+     * @param updates 世界变更
+     * @param scene 可为空的场景描述
+     */
+    public NarrativeResponse(String narration, ActionIntent action, List<String> options,
+                             Map<String, InitializationValue> updates, SceneDescription scene) {
+        this(narration, action, options, updates, scene, "propose");
+    }
+
+    /** 判断是否为不结算的澄清回复。 */
+    public boolean needsInput() { return "needs_input".equals(disposition); }
 
     /** 创建未提供场景展示提议的叙事响应。
      * @param narration 叙事正文
@@ -70,14 +88,18 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
             throw NarrativeProviderException.invalidOutput("候选行动字段无效", null);
         }
         validateUpdates();
+        if (!List.of("propose", "needs_input").contains(disposition)) throw NarrativeProviderException.invalidOutput("回复状态无效", null);
+        if (needsInput() && (action != null || !updates.isEmpty() || scene != null)) {
+            throw NarrativeProviderException.invalidOutput("澄清不能包含动作、世界更新或场景变更", null);
+        }
         if (action == null) return;
         if (!identifier(action.type())) throw NarrativeProviderException.invalidOutput("行动意图类型无效", null);
-        if (action.target().length() > 256 || action.arguments().size() > 32) {
+        if (action.target().length() > ActionProtocol.MAX_TARGET || action.arguments().size() > ActionProtocol.MAX_ARGUMENTS) {
             throw NarrativeProviderException.invalidOutput("行动意图无效", null);
         }
         for (ActionIntent.Argument argument : action.arguments()) {
             if (!identifier(argument.name())) throw NarrativeProviderException.invalidOutput("行动参数名无效", null);
-            if (argument.value() instanceof InitializationValue.Text text && text.value().length() > 1000) {
+            if (argument.value() instanceof InitializationValue.Text text && text.value().length() > ActionProtocol.MAX_TEXT) {
                 throw NarrativeProviderException.invalidOutput("行动文本参数过长", null);
             }
         }

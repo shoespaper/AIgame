@@ -96,7 +96,7 @@ public final class ApBattle {
                             int hp, int maxHp, int sp, int maxSp, int power, int mitigation,
                             int speed, int maxAp, int currentAp, int guard, int exposedRounds,
                             boolean defending, boolean dodging, List<CombatStatus> statuses,
-                            long experienceReward, long copperReward, List<String> lootItems,
+                            long experienceReward, long copperReward, List<ApItem> lootItems,
                             Set<String> usedAbilities) {
         public Combatant {
             if (id == null || id.isBlank() || name == null || name.isBlank()) throw new IllegalArgumentException("Combatant identity is required");
@@ -163,9 +163,24 @@ public final class ApBattle {
         }
     }
 
+    /** 记录单次已确认战斗动作，与后续敌方行动分开。
+     * @param round 行动所在轮次，从一开始
+     * @param actorId 行动者稳定标识
+     * @param action 战斗动作类型
+     * @param targetId 目标稳定标识
+     * @param apCost 实际行动点消耗
+     * @param spCost 实际法力消耗
+     * @param power 实际攻击强度
+     * @param damage 实际造成伤害
+     * @param healing 实际恢复生命
+     * @param outcome 判定结果
+     * @param effect 效果展示名称
+     * @param itemUse 物品使用证据，其余动作为空
+     */
     public record BattleEvent(int round, String actorId, ActionKind action, String targetId,
                               int apCost, int spCost, int power, int damage, int healing,
-                              String outcome, String effect) {
+                              String outcome, String effect, ApItemUseReceipt itemUse) {
+        /** 校验战斗日志数值，物品使用证据可为空。 */
         public BattleEvent {
             if (round < 1 || apCost < 0 || spCost < 0 || damage < 0 || healing < 0) {
                 throw new IllegalArgumentException("Invalid battle event values");

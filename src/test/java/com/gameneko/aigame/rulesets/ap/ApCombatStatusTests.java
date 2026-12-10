@@ -181,11 +181,11 @@ class ApCombatStatusTests {
                 repeated.nextState().battle().combatant("player").statuses());
         assertEquals(1, repeated.events().stream().filter(event -> "battle_poison_tick".equals(event.type())).count());
         RulesetResolution<ApState, ApEvent> cured = runtime.resolve(repeated.nextState(),
-                new BattleAction(ActionKind.ITEM, "", "", "解毒剂"), 0, content);
+                new BattleAction(ActionKind.ITEM, "", "", repeated.nextState().inventory().stream().filter(item -> item.name().equals("解毒剂")).findFirst().orElseThrow().id()), 0, content);
         assertTrue(cured.nextState().battle().combatant("player").statuses().isEmpty());
         assertTrue(cured.events().getFirst().description().contains("解除中毒"));
         assertFalse(cured.events().stream().anyMatch(event -> "battle_poison_tick".equals(event.type())));
-        assertEquals(2, cured.nextState().inventory().size());
+        assertEquals(equipped.inventory().size() - 1, cured.nextState().inventory().size());
     }
 
     /** 验证中毒致死时跳过敌方行动，在同一次结算发奖。 */

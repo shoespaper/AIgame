@@ -56,7 +56,7 @@ class StageAProtocolTests {
         assertEquals(new InitializationValue.Text("小明"), response.updates().get("name"));
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var json = mapper.readTree(mapper.writeValueAsString(response));
-        assertEquals(4, json.size());
+        assertEquals(5, json.size());
         assertEquals("text", json.path("updates").path("name").path("type").asText());
         assertEquals(response, mapper.treeToValue(json, NarrativeResponse.class));
         assertTrue(new NarrativeResponse("开始", null, null, null).updates().isEmpty());

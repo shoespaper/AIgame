@@ -1,6 +1,5 @@
 package com.gameneko.aigame.rulesets.ap;
 
-import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.Item;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,7 +10,7 @@ public record ApNpc(String npcId, String name, String type, String personality, 
                     int relationship, Status status, List<ScheduleEntry> schedule,
                     List<LifeEvent> lifeEvents, List<Interaction> interactions,
                     boolean canTrain, boolean canCombat, boolean sellsItems, boolean givesQuests,
-                    String scheduleTemplate, List<Item> inventory, long copper) {
+                    String scheduleTemplate) {
     /** NPC 当前的可互动状态。 */
     public enum Status { ACTIVE, DEAD, MISSING }
     /** 互动对好感的影响方向。 */
@@ -21,7 +20,6 @@ public record ApNpc(String npcId, String name, String type, String personality, 
     public ApNpc {
         if (npcId == null || npcId.isBlank()) throw new IllegalArgumentException("NPC id is required");
         if (name == null || name.isBlank()) throw new IllegalArgumentException("NPC name is required");
-        if (copper < 0) throw new IllegalArgumentException("NPC 铜币余额不能为负数");
         type = type == null ? "other" : type;
         personality = personality == null ? "" : personality;
         location = location == null ? "" : location;
@@ -31,7 +29,6 @@ public record ApNpc(String npcId, String name, String type, String personality, 
         schedule = schedule == null ? List.of() : List.copyOf(schedule);
         lifeEvents = lifeEvents == null ? List.of() : List.copyOf(lifeEvents);
         interactions = interactions == null ? List.of() : List.copyOf(interactions);
-        inventory = inventory == null ? List.of() : List.copyOf(inventory);
     }
 
     /** 记录互动并应用好感变化。
@@ -44,7 +41,7 @@ public record ApNpc(String npcId, String name, String type, String personality, 
         if (status != Status.ACTIVE) throw new IllegalArgumentException("NPC is not available for interaction");
         List<Interaction> history = new ArrayList<>(interactions);
         history.add(new Interaction(day, action, result, relationshipDelta));
-        return copy(relationship + relationshipDelta, status, lifeEvents, history, inventory, copper);
+        return copy(relationship + relationshipDelta, status, lifeEvents, history);
     }
 
     /** 在日结时让活跃 NPC 的好感缓慢回归中性。
@@ -56,7 +53,7 @@ public record ApNpc(String npcId, String name, String type, String personality, 
         SplittableRandom random = new SplittableRandom(seed);
         int nextRelationship = relationship > 0 ? Math.max(0, relationship - random.nextInt(0, 2))
                 : relationship < 0 ? Math.min(0, relationship + random.nextInt(0, 2)) : 0;
-        return copy(nextRelationship, status, lifeEvents, interactions, inventory, copper);
+        return copy(nextRelationship, status, lifeEvents, interactions);
     }
 
     /** 追加一条 NPC 生活事件。
@@ -65,22 +62,14 @@ public record ApNpc(String npcId, String name, String type, String personality, 
     public ApNpc withLifeEvent(LifeEvent event) {
         List<LifeEvent> next = new ArrayList<>(lifeEvents);
         next.add(event);
-        return copy(relationship, status, next, interactions, inventory, copper);
+        return copy(relationship, status, next, interactions);
     }
 
     /** 更新 NPC 状态。
      * @param nextStatus 新的可互动状态
      */
     public ApNpc withStatus(Status nextStatus) {
-        return copy(relationship, nextStatus, lifeEvents, interactions, inventory, copper);
-    }
-
-    /** 应用一次已计算的交易结果。
-     * @param nextInventory 交易后的物品库存
-     * @param nextCopper 交易后的非负铜币余额
-     */
-    public ApNpc withAssets(List<Item> nextInventory, long nextCopper) {
-        return copy(relationship, status, lifeEvents, interactions, nextInventory, nextCopper);
+        return copy(relationship, nextStatus, lifeEvents, interactions);
     }
 
     /** 复制 NPC 并替换变更过的状态。
@@ -88,14 +77,11 @@ public record ApNpc(String npcId, String name, String type, String personality, 
      * @param nextStatus 更新后的状态
      * @param nextLifeEvents 更新后的生活事件
      * @param nextInteractions 更新后的互动历史
-     * @param nextInventory 更新后的库存
-     * @param nextCopper 更新后的铜币余额
      */
     private ApNpc copy(int nextRelationship, Status nextStatus, List<LifeEvent> nextLifeEvents,
-                       List<Interaction> nextInteractions, List<Item> nextInventory, long nextCopper) {
+                       List<Interaction> nextInteractions) {
         return new ApNpc(npcId, name, type, personality, location, nextRelationship, nextStatus, schedule,
-                nextLifeEvents, nextInteractions, canTrain, canCombat, sellsItems, givesQuests, scheduleTemplate,
-                nextInventory, nextCopper);
+                nextLifeEvents, nextInteractions, canTrain, canCombat, sellsItems, givesQuests, scheduleTemplate);
     }
 
     /** 一条 NPC 日程。 */

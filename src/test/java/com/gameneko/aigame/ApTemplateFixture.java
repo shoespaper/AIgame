@@ -11,6 +11,7 @@ import com.gameneko.aigame.rulesets.ap.ApTemplateContent;
 import com.gameneko.aigame.rulesets.ap.ApTemplatePolicy;
 
 import java.io.IOException;
+import org.springframework.test.util.ReflectionTestUtils;
 import java.io.UncheckedIOException;
 
 /** 为底层 AP 规则测试组装已确认的异世界模板。 */
@@ -19,7 +20,12 @@ final class ApTemplateFixture {
      * @param catalog 测试使用的世界内容目录
      */
     static ApContent confirmed(ContentCatalog catalog) {
-        WorldTemplate template = catalog.template("isekai");
+        Object enabled = ReflectionTestUtils.getField(catalog, "templatesEnabled");
+        WorldTemplate template;
+        try {
+            ReflectionTestUtils.setField(catalog, "templatesEnabled", true);
+            template = catalog.template("isekai");
+        } finally { ReflectionTestUtils.setField(catalog, "templatesEnabled", enabled); }
         ObjectNode rules = JsonNodeFactory.instance.objectNode();
         try {
             ApTemplatePolicy policy = new ApTemplatePolicy(new ObjectMapper());

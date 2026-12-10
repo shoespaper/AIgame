@@ -1,5 +1,6 @@
 package com.gameneko.aigame;
 
+import com.gameneko.aigame.rulesets.ap.ApItem;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.content.ClasspathContentCatalog;
 import com.gameneko.aigame.engine.ActionIntent;
@@ -34,10 +35,9 @@ class AdvancedApFeatureTests {
     @Test
     void complexItemEffectsAreAppliedAndConsumed() {
         var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
-        var item = new ApRulesetRuntime.Item("tonic", "consumable", "", 1,
-                new ApItemEffect(7, 3, true, List.of(new ApItemEffect.StatusApplication("focus", 2, "")), 0, 0, 0), 5, 5);
+        var item = new ApItem(null, "tonic", "consumable", 1, new ApItemEffect(7, 3, true, List.of(new ApItemEffect.StatusApplication("focus", 2, "")), 0, 0, 0), "", 0, 0);
         state = state.withInventory(List.of(item)).withVitality(10, 1).withStatusEffect(new ApRulesetRuntime.StatusEffect("poison", 2, "HP -1"));
-        var next = runtime.resolve(state, new ApRulesetRuntime.UseItem("tonic"), 0, ApTemplateFixture.confirmed(catalog)).nextState();
+        var next = runtime.resolve(state, new ApRulesetRuntime.UseItem(item.id()), 0, ApTemplateFixture.confirmed(catalog)).nextState();
         assertEquals(17, next.hpCurrent());
         assertEquals(4, next.spCurrent());
         assertEquals(1, next.statusEffects().size());
@@ -50,8 +50,7 @@ class AdvancedApFeatureTests {
     void questLifecycleRequiresObjectivesAndPaysOnce() {
         ApContent content = ApTemplateFixture.confirmed(catalog);
         ApRulesetRuntime.ApState state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), content);
-        state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("guide", "向导", "merchant", "forest", 1,
-                List.of(), 0), 0, content).nextState();
+        state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("guide", "向导", "merchant", "forest", 1), 0, content).nextState();
         ApQuest quest = new ApQuest("q1", "Clear", "forest", "guide", "清理道路", "", ApQuest.Status.AVAILABLE,
                 List.of(new ApQuest.Objective("wolves", "", 0, 2)), new ApQuest.Reward(50, 7, 1, 0), 1, 5, 0, "");
         state = runtime.resolve(state, new ApRulesetRuntime.OfferQuest(quest), 0, ApTemplateFixture.confirmed(catalog)).nextState();
@@ -62,7 +61,7 @@ class AdvancedApFeatureTests {
         state = runtime.resolve(state, new ApRulesetRuntime.ProgressQuest("q1", 0, 2), 0, ApTemplateFixture.confirmed(catalog)).nextState();
         state = runtime.resolve(state, new ApRulesetRuntime.CompleteQuest("q1", "guide"), 0, content).nextState();
         assertEquals(ApQuest.Status.COMPLETED, state.systems().questLog().getFirst().status());
-        assertEquals(22, state.resources().copper());
+        assertEquals(22, state.player().inventory().copper());
         ApRulesetRuntime.ApState completed = state;
         assertThrows(IllegalArgumentException.class, () -> runtime.resolve(completed, new ApRulesetRuntime.CompleteQuest("q1", "guide"), 0, content));
     }
@@ -71,8 +70,7 @@ class AdvancedApFeatureTests {
     void npcRelationshipIsBoundedAndInteractionIsRecorded() {
         org.junit.jupiter.api.Assertions.assertTrue(ApTemplateFixture.confirmed(catalog).npcTypes().containsKey("merchant"));
         var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
-        state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("n1", "Mara", "merchant", "town", 2,
-                List.of(), 0), 0, ApTemplateFixture.confirmed(catalog)).nextState();
+        state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("n1", "Mara", "merchant", "town", 2), 0, ApTemplateFixture.confirmed(catalog)).nextState();
         for (int i = 0; i < 30; i++) state = runtime.resolve(state, new ApRulesetRuntime.InteractNpc("n1", "trade", ApNpc.InteractionResult.POSITIVE, i, 1), 0, ApTemplateFixture.confirmed(catalog)).nextState();
         assertEquals(100, state.systems().npcs().getFirst().relationship());
         assertEquals(30, state.systems().npcs().getFirst().interactions().size());
@@ -84,24 +82,24 @@ class AdvancedApFeatureTests {
         ApContent content = ApTemplateFixture.confirmed(catalog);
         ApRulesetRuntime.ApState state = runtime.initialize(
                 new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), content);
-        ApRulesetRuntime.Item tonic = new ApRulesetRuntime.Item("山草药剂", "consumable", "", 1);
-        state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("horn", "霍恩", "merchant", "town", 1,
-                List.of(tonic), 5), 0, content).nextState();
+        ApItem tonic = new ApItem("山草药剂", "consumable", "", 1);
+        state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("horn", "霍恩", "merchant", "town", 1), 0, content).nextState();
         ApGameEngineRuntime engine = new ApGameEngineRuntime();
+        ApItem copper = state.inventory().stream().filter(item -> item.type().equals("currency")).findFirst().orElseThrow();
+        ObjectMapper mapper = new ObjectMapper();
         ActionIntent proposal = new ActionIntent("exchange_with_npc", "", List.of(
                 new ActionIntent.Argument("npcId", new InitializationValue.Text("horn")),
-                new ActionIntent.Argument("giveCopper", new InitializationValue.IntegerNumber(2)),
-                new ActionIntent.Argument("receiveItem", new InitializationValue.Text("山草药剂"))));
+                new ActionIntent.Argument("give", new InitializationValue.ListValue(mapper.valueToTree(List.of(Map.of("itemId", copper.id(), "count", 2))))),
+                new ActionIntent.Argument("receive", new InitializationValue.ListValue(mapper.valueToTree(List.of(Map.of("name", "山草药剂", "type", "consumable", "count", 1, "effects", Map.of("hpRecovery", 5))))))));
         ApRulesetRuntime.ApState pending = engine.resolve(state, proposal).nextState();
         EngineActionChoice confirmation = engine.actionChoices(pending).getFirst();
-        ApNpc soldOut = pending.npcs().getFirst().withAssets(List.of(), 5);
-        ApRulesetRuntime.ApState changed = pending.withSystems(pending.systems().replaceNpc(soldOut));
+        ApRulesetRuntime.ApState changed = pending.withInventory(pending.inventory().stream().filter(item -> !item.type().equals("currency")).toList());
         EngineResolution<ApRulesetRuntime.ApState> result = engine.resolve(changed, confirmation.intent());
         assertEquals("npc_exchange_expired", result.events().getFirst().type());
-        assertEquals(changed.resources(), result.nextState().resources());
+        assertEquals(changed.player().inventory(), result.nextState().player().inventory());
         assertEquals(changed.inventory(), result.nextState().inventory());
         assertEquals(changed.npcs(), result.nextState().npcs());
-        assertTrue(engine.actionChoices(result.nextState()).isEmpty());
+        assertTrue(engine.actionChoices(result.nextState()).stream().noneMatch(choice -> choice.confirmation() != null));
     }
 
     /** 验证按素材开战、叙事行动后自动轮转以及敌方攻击的整数减伤。 */

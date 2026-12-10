@@ -12,6 +12,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.gameneko.aigame.engine.InitializationValue;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -374,6 +375,7 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
             if (object.path("repairFailed").isBoolean() && object.path("repairFailed").booleanValue()) {
                 throw new IllegalArgumentException("纠错模型无法从原文确定必填值");
             }
+            if (!object.has("disposition")) ((ObjectNode) object).put("disposition", "propose");
             WireResponse wire = objectMapper.readerFor(WireResponse.class)
                     .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .with(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
@@ -516,7 +518,7 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
         if (wire == null) throw new IllegalArgumentException("叙事响应为空");
         ActionIntent action = wire.action() == null ? null : new ActionIntent(wire.action().type(),
                 wire.action().target(), arguments(wire.action()));
-        return new NarrativeResponse(wire.narration(), action, wire.options(), wire.updates(), scene);
+        return new NarrativeResponse(wire.narration(), action, wire.options(), wire.updates(), scene, wire.disposition());
     }
 
     /** 将意图中的参数数组转换为引擎中立参数，缺失时返回空列表。 */
@@ -605,7 +607,7 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
     /** 结构化输出的根 DTO。 */
     @JsonIgnoreProperties("scene")
     record WireResponse(String narration, IntentWire action, List<String> options,
-                        Map<String, InitializationValue> updates) {}
+                        Map<String, InitializationValue> updates, String disposition) {}
     /** 引擎中立的行动意图。 */
     private record IntentWire(String type, String target, List<ArgumentWire> arguments) {}
     /** 行动意图中的类型化参数。 */

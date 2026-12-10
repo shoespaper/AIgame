@@ -11,7 +11,7 @@ type JsonMap = { [key: string]: JsonValue }
 export interface StatEntry { key: string; label: string; value: number }
 
 /** 背包物品视图。 */
-export interface ItemView { name: string; typeLabel: string; damage: string; quantity: number }
+export interface ItemView { id: string; name: string; typeLabel: string; damage: string; count: number; effectHint: string }
 
 /** 技能/法术能力视图。 */
 export interface AbilityView { name: string; kindLabel: string; effectHint: string }
@@ -30,7 +30,6 @@ export interface CharacterView {
   hpMax: number
   spCurrent: number
   spMax: number
-  resources: { copper: number; rations: number; potions: number }
 }
 
 /** 单个 NPC 视图。 */
@@ -40,7 +39,6 @@ export interface NpcView {
   typeLabel: string
   location: string
   relationship: number
-  inventory: ItemView[]
   statusLabel: string
   statusKey: string
   personality: string
@@ -93,7 +91,7 @@ const NPC_TYPE_LABELS: Record<string, string> = {
 }
 const NPC_STATUS_LABELS: Record<string, string> = { ACTIVE: '活跃', DEAD: '死亡', MISSING: '失踪' }
 const QUEST_STATUS_LABELS: Record<string, string> = { AVAILABLE: '可接取', ACTIVE: '进行中', COMPLETED: '已完成', FAILED: '已失败' }
-const ITEM_TYPE_LABELS: Record<string, string> = { weapon: '武器', armor: '护甲', accessory: '饰品', consumable: '消耗品', material: '材料' }
+const ITEM_TYPE_LABELS: Record<string, string> = { food: '食物', currency: '货币', loot: '战利品', weapon: '武器', armor: '护甲', accessory: '饰品', consumable: '消耗品', material: '材料' }
 
 /** 从标签映射中取中文文案，未知时回退为原始键。 */
 /** @param map 键到中文文案的映射 @param key 原始枚举键 */
@@ -141,6 +139,7 @@ function asBool(value: JsonValue | null | undefined): boolean {
 /** 从规则状态解析角色面板视图模型；没有角色名时返回 null。 */
 /** @param state 规则状态根对象 */
 export function parseCharacter(state: JsonMap | null): CharacterView | null {
+  state = asMap(state?.player)
   if (!state) return null
   const name = asStr(state.characterName).trim()
   if (!name) return null
@@ -152,7 +151,6 @@ export function parseCharacter(state: JsonMap | null): CharacterView | null {
     { key: 'wisdom', label: '感知', value: asNum(state.wisdom) },
     { key: 'charisma', label: '魅力', value: asNum(state.charisma) },
   ]
-  const resources = asMap(state.resources)
   return {
     name,
     gender: asStr(state.gender, '未知'),
@@ -166,14 +164,13 @@ export function parseCharacter(state: JsonMap | null): CharacterView | null {
     hpMax: asNum(state.hpMax),
     spCurrent: asNum(state.spCurrent),
     spMax: asNum(state.spMax),
-    resources: { copper: asNum(resources?.copper), rations: asNum(resources?.rations), potions: asNum(resources?.potions) },
   }
 }
 
 /** 从规则状态解析背包物品列表。 */
 /** @param state 规则状态根对象 */
 export function parseInventory(state: JsonMap | null): ItemView[] {
-  return parseItems(state?.inventory)
+  return parseItems(asMap(state?.player)?.inventory)
 }
 
 /** 读取 AP 当前是否仍在战斗中。
@@ -207,7 +204,7 @@ export function isApHungry(state: JsonMap | null): boolean {
 export function parseApStatuses(state: JsonMap | null): string[] {
   const statuses: string[] = []
   if (isApHungry(state)) statuses.push('饥饿 · AP 上限减半，无法恢复')
-  for (const entry of asList(state?.statusEffects)) {
+  for (const entry of asList(asMap(state?.player)?.statusEffects)) {
     const effect = asMap(entry)
     const name = asStr(effect?.name)
     if (!name) continue
@@ -229,17 +226,22 @@ export function parseApStatuses(state: JsonMap | null): string[] {
   return statuses
 }
 
-/** 将玩家或 NPC 库存转换为界面物品列表。
+/** 将统一背包转换为界面物品列表。
  * @param value 规则状态中的库存数组，可为空
  */
 function parseItems(value: JsonValue | undefined): ItemView[] {
   return asList(value).map((entry) => {
     const item = asMap(entry)
     return {
+      id: asStr(item?.id),
       name: asStr(item?.name),
       typeLabel: label(ITEM_TYPE_LABELS, asStr(item?.type)),
       damage: asStr(item?.damage),
-      quantity: asNum(item?.quantity, 1),
+      count: asNum(item?.count),
+      effectHint: [asNum(asMap(item?.effects)?.hpRecovery) ? `恢复HP ${asNum(asMap(item?.effects)?.hpRecovery)}` : '',
+        asNum(asMap(item?.effects)?.spRecovery) ? `恢复SP ${asNum(asMap(item?.effects)?.spRecovery)}` : '',
+        asNum(asMap(item?.effects)?.supplyUnits) ? '提供1份补给' : '',
+        asBool(asMap(item?.effects)?.clearStatuses) ? '清除状态' : ''].filter(Boolean).join(' · '),
     }
   }).filter((item) => item.name)
 }
@@ -247,6 +249,7 @@ function parseItems(value: JsonValue | undefined): ItemView[] {
 /** 从规则状态解析技能与法术（合并展示，法术加标签）。 */
 /** @param state 规则状态根对象 */
 export function parseAbilities(state: JsonMap | null): AbilityView[] {
+  state = asMap(state?.player)
   if (!state) return []
   const read = (value: JsonValue, kindLabel: string): AbilityView[] => asList(value).map((entry) => {
     const ability = asMap(entry)
@@ -272,7 +275,6 @@ export function parseNpcGroups(state: JsonMap | null): NpcGroup[] {
       typeLabel: npcTypeLabel(npc.type),
       location: asStr(npc.location),
       relationship: asNum(npc.relationship),
-      inventory: parseItems(npc.inventory),
       statusKey,
       statusLabel: label(NPC_STATUS_LABELS, statusKey),
       personality: asStr(npc.personality),
@@ -323,6 +325,7 @@ export function parseQuests(state: JsonMap | null): QuestView[] {
 /** 从规则状态与世界状态解析规则状态面板。 */
 /** @param state 规则状态根对象 @param rulesetId 规则集标识 */
 export function parseRules(state: JsonMap | null, rulesetId: string | null): RulesView {
+  state = asMap(state?.player)
   const talent = asMap(state?.uniqueTalent)
   const talentName = asStr(talent?.name)
   const talentAwakened = asBool(talent?.awakened)

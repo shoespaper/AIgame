@@ -1,5 +1,6 @@
 package com.gameneko.aigame;
 
+import com.gameneko.aigame.rulesets.ap.ApItem;
 import com.gameneko.aigame.application.GameInstanceService;
 import com.gameneko.aigame.application.InitializeWorldRequest;
 import com.gameneko.aigame.application.WorldInitializationService;
@@ -50,7 +51,7 @@ class GameEngineSelectionTests {
         ApRulesetRuntime.ApState state = assertInstanceOf(ApRulesetRuntime.ApState.class, game.rulesetState());
 
         assertEquals("adventure", state.difficulty());
-        assertEquals(new ApRulesetRuntime.Resources(15, 2, 2), state.resources());
+        assertEquals(List.of(15L, 2L, 2L), List.of(state.player().inventory().copper(), state.player().inventory().foodCount(), state.inventory().stream().filter(item -> item.effects().requiresMissingHp()).mapToLong(ApItem::count).sum()));
         assertEquals(TimeAdvance.NEXT_DAY, runtime.resolve(state, new ActionIntent("advance_day", "", List.of())).timeAdvance());
     }
 

@@ -3,6 +3,7 @@ package com.gameneko.aigame.narrative;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.gameneko.aigame.content.WorldbookDefinition;
 import com.gameneko.aigame.engine.CharacterProfile;
+import com.gameneko.aigame.engine.InitializationValue;
 
 import java.util.List;
 import java.util.Map;
@@ -98,5 +99,18 @@ public record NarrativeSnapshot(WorldView world,
     public record WorldEventView(long day, String type, String description, String materialId) {}
     public record PriceView(String category, int multiplierPercent) {}
     public record ConfirmedEvent(String domain, String type, String subject,
-                                 String target, long amount, String outcome) {}
+                                 String target, long amount, String outcome,
+                                 @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, InitializationValue> details) {
+        /** 创建无补充事实的事件。
+         * @param domain 所属引擎或世界
+         * @param type 事件类型
+         * @param subject 行动者
+         * @param target 目标
+         * @param amount 主要数值
+         * @param outcome 权威描述
+         */
+        public ConfirmedEvent(String domain, String type, String subject, String target, long amount, String outcome) {
+            this(domain, type, subject, target, amount, outcome, Map.of());
+        }
+    }
 }

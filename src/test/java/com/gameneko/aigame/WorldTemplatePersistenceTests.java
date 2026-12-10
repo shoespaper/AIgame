@@ -13,6 +13,7 @@ import com.gameneko.aigame.persistence.FileWorldbookRepository;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApState;
 import com.gameneko.aigame.narrative.WorldDraftModel;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.DefaultResourceLoader;
 
@@ -33,8 +34,10 @@ class WorldTemplatePersistenceTests {
     void savedTemplateSurvivesReloadAndInitializesAp() {
         var templateFiles = new FileTemplateRepository(mapper, temporary.resolve("templates"));
         var worldFiles = new FileWorldbookRepository(mapper, temporary.resolve("worldbooks"));
+        ReflectionTestUtils.setField(worldFiles, "templatesEnabled", true);
         var catalog = catalog(worldFiles, templateFiles);
         var api = new GameCatalogController(catalog, catalog, new ClasspathGameEngineCatalog(), worldFiles, templateFiles);
+        ReflectionTestUtils.setField(api, "templatesEnabled", true);
         GameCatalogController.TemplateResponse saved = api.saveTemplate(new GameCatalogController.TemplateRequest(
                 "moon_template", "双月", "isekai", List.of("双月", "生存"), "isekai"));
         assertEquals("moon_template", saved.templateId());
@@ -61,13 +64,14 @@ class WorldTemplatePersistenceTests {
         api.saveWorldbook(new GameCatalogController.WorldbookRequest("moon_world", "双月世界", "isekai", "moon_template", "hardcore",
                 "双月之下的世界", List.of(), List.of(), List.of("魔法有代价"), Map.of()));
         var fresh = catalog(worldFiles, templateFiles);
+        ReflectionTestUtils.setField(fresh, "templatesEnabled", true);
         GameInstance<?> instance = new GameInstanceService(new WorldInitializationService(fresh), fresh, new ClasspathGameEngineFactory())
                 .initialize("moon_game", InitializeWorldRequest.defaults("moon_world"), "ap", Map.of(
                         "characterName", new InitializationValue.Text("旅者"), "age", new InitializationValue.IntegerNumber(20),
                         "gender", new InitializationValue.Text("未指定"), "archetype", new InitializationValue.Text("mage"), "difficulty", new InitializationValue.Text("hard")));
         assertEquals("ap", instance.rulesetId());
         assertEquals(5L,
-                assertInstanceOf(ApState.class, instance.rulesetState()).resources().copper());
+                assertInstanceOf(ApState.class, instance.rulesetState()).player().inventory().copper());
         assertEquals("hardcore", fresh.worldBook("moon_world").tone());
     }
 
@@ -76,12 +80,15 @@ class WorldTemplatePersistenceTests {
     void blankTypeCreatesNarrativeWorldAndReusableEmptyTemplate() {
         var templateFiles = new FileTemplateRepository(mapper, temporary.resolve("templates"));
         var worldFiles = new FileWorldbookRepository(mapper, temporary.resolve("worldbooks"));
+        ReflectionTestUtils.setField(worldFiles, "templatesEnabled", true);
         var catalog = catalog(worldFiles, templateFiles);
         var api = new GameCatalogController(catalog, catalog, new ClasspathGameEngineCatalog(), worldFiles, templateFiles);
+        ReflectionTestUtils.setField(api, "templatesEnabled", true);
         api.saveTemplate(new GameCatalogController.TemplateRequest("neon", "霓虹", "cyberpunk", List.of("都市"), ""));
         api.saveWorldbook(new GameCatalogController.WorldbookRequest("neon_world", "霓虹城", "cyberpunk", "neon", "balanced",
                 "巨型都市", List.of(), List.of(), List.of(), Map.of()));
         var fresh = catalog(worldFiles, templateFiles);
+        ReflectionTestUtils.setField(fresh, "templatesEnabled", true);
         var service = new GameInstanceService(new WorldInitializationService(fresh), fresh, new ClasspathGameEngineFactory());
         var instance = service.initialize("neon_game", InitializeWorldRequest.defaults("neon_world"), null,
                 Map.of("characterName", new InitializationValue.Text("旅者"), "age", new InitializationValue.IntegerNumber(20),
@@ -99,8 +106,10 @@ class WorldTemplatePersistenceTests {
     void creationRejectsInvalidReferencesTraversalAndReservedIds() {
         var templateFiles = new FileTemplateRepository(mapper, temporary.resolve("templates"));
         var worldFiles = new FileWorldbookRepository(mapper, temporary.resolve("worldbooks"));
+        ReflectionTestUtils.setField(worldFiles, "templatesEnabled", true);
         var catalog = catalog(worldFiles, templateFiles);
         var api = new GameCatalogController(catalog, catalog, new ClasspathGameEngineCatalog(), worldFiles, templateFiles);
+        ReflectionTestUtils.setField(api, "templatesEnabled", true);
         assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("cinder_continent", "isekai", "isekai", "balanced")));
         assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("../escape", "isekai", "isekai", "balanced")));
         assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("bad_tone", "isekai", "isekai", "invalid")));
@@ -117,8 +126,10 @@ class WorldTemplatePersistenceTests {
     void worldbooksCanBeEditedAndDeletedButBuiltinsAreProtected() {
         var templateFiles = new FileTemplateRepository(mapper, temporary.resolve("templates"));
         var worldFiles = new FileWorldbookRepository(mapper, temporary.resolve("worldbooks"));
+        ReflectionTestUtils.setField(worldFiles, "templatesEnabled", true);
         var catalog = catalog(worldFiles, templateFiles);
         var api = new GameCatalogController(catalog, catalog, new ClasspathGameEngineCatalog(), worldFiles, templateFiles);
+        ReflectionTestUtils.setField(api, "templatesEnabled", true);
         api.saveWorldbook(new GameCatalogController.WorldbookRequest("custom_a", "测试世界", "dying-gods-wasteland", "", "balanced",
                 "测试描述", List.of(), List.of(), List.of(), Map.of()));
         assertEquals("dying-gods-wasteland", catalog.worldBook("custom_a").type());
@@ -140,7 +151,9 @@ class WorldTemplatePersistenceTests {
      * @return 可重新加载的组合目录
      */
     private ClasspathContentCatalog catalog(FileWorldbookRepository worlds, FileTemplateRepository templates) {
-        return new ClasspathContentCatalog(mapper, new DefaultResourceLoader(), worlds, templates);
+        ClasspathContentCatalog catalog = new ClasspathContentCatalog(mapper, new DefaultResourceLoader(), worlds, templates);
+        ReflectionTestUtils.setField(catalog, "templatesEnabled", true);
+        return catalog;
     }
 
     /** 构造用于拒绝路径和枚举错误的世界书请求。

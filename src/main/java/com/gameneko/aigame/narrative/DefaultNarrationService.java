@@ -1,5 +1,7 @@
 package com.gameneko.aigame.narrative;
 
+import com.gameneko.aigame.engine.ActionProtocol;
+
 import com.gameneko.aigame.application.port.NarrativeProvider;
 import com.gameneko.aigame.engine.SupportedAction;
 import com.gameneko.aigame.logging.DiagnosticLog;
@@ -157,6 +159,7 @@ public final class DefaultNarrationService implements NarrationService {
                   """;
         String instruction = introduction + """
                 正文通常建议写 300 至 600 个汉字，重要对话或场景转折可放宽至 1000 个汉字，段落间留空行。承接历史中的线索和人物关系，避免复述或填充。
+                物品消耗与余量必须按本轮确认事件及快照描写。count 表示本次完整消耗份数，remainingCount 表示该条目剩余份数；剩余大于零不得写成全部用完，不得擅自改写为只用半份。
                 规则效果以本轮确认结果为限。可以描写承接结果的对话和反应，不得添加新的规则结果、数值或世界状态变更，也不要替玩家作出新决定。
                 玩家输入表达的是意图，是否办成以确认事件为准。若只确认了介绍、发布或准备，正文要交代仍待完成的步骤，不能写成玩家已经完成手续，也不能给出以手续完成为前提的选项。
                 必须交代影响玩家下一步判断的已确认线索、行动限制和预告。根据最新快照区分仍待发生、已经发生和已取消的行动。
@@ -172,7 +175,7 @@ public final class DefaultNarrationService implements NarrationService {
         NarrativeResponse response = provider.respond(new NarrativePrompt(instruction, request.playerInput(),
                 request.snapshot(), request.locale(), request.history(), singleAttempt, singleAttempt, true));
         validate(response);
-        if (response.action() != null || !response.updates().isEmpty()) {
+        if (response.needsInput() || response.action() != null || !response.updates().isEmpty()) {
             String field = response.action() != null ? "action" : "updates";
             DiagnosticLog.modelValidation("confirmed_narration", "invalid", "confirmed_narration_contains_changes",
                     field, null, null);
@@ -188,6 +191,8 @@ public final class DefaultNarrationService implements NarrationService {
         if (opening) builder.append('\n').append(OPENING_HINT);
         builder.append('\n').append(NARRATION_STYLE);
         builder.append(renderActions(engineActions));
+        builder.append("\n").append(ActionProtocol.instruction());
+        builder.append("\n遇到物品指代歧义或指定物品不存在时，返回 disposition: needs_input、action:null、updates:{}，不提供 scene，不消耗回合；不要选择其他物品或 wait。NPC 不维护库存，物品交付须提出合法方案并由玩家确认。只在玩家明确名称或属性足以唯一确定当前物品时提交物品 ID。模糊指代统一先提问澄清，包括“那瓶药”“买来的药”“杜衡给我的药”等；不得依据近期交易事实、取得来源或历史正文推断具体物品。即使猜测只有一个候选也先询问。澄清问题应列出当前背包的候选名称和必要效果差别，玩家明确选择后再结算。");
         return builder.toString();
     }
 

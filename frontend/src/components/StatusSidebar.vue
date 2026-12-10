@@ -179,11 +179,15 @@ function questStatusClass(statusKey: string): string {
           <details class="side-sub">
             <summary class="side-row">背包 <em v-if="inventory.length" class="side-count">{{ inventory.length }}</em></summary>
             <div class="sub-body">
-              <div class="sub-item money"><strong>存款 · 铜币</strong><span>×{{ character.resources.copper }}</span></div>
-              <div class="sub-item"><strong>口粮</strong><span>×{{ character.resources.rations }}</span></div>
-              <div class="sub-item"><strong>药水</strong><span>×{{ character.resources.potions }}</span></div>
               <template v-if="inventory.length">
-                <div v-for="item in inventory" :key="item.name" class="sub-item"><strong>{{ item.name }} · {{ item.typeLabel }}{{ item.damage ? ' · ' + item.damage : '' }}</strong><span>×{{ item.quantity }}</span></div>
+                <div v-for="item in inventory" :key="item.id" class="sub-item">
+                  <strong>{{ item.name }} · {{ item.typeLabel }}{{ item.damage ? ' · ' + item.damage : '' }}</strong>
+                  <span>×{{ item.count }}{{ item.effectHint ? ' · ' + item.effectHint : '' }}</span>
+                  <button v-if="availableChoices.has('use_item:' + item.id)" type="button" class="secondary-button"
+                    :disabled="acting || !!availableChoices.get('use_item:' + item.id)?.presentation?.unavailableReason"
+                    @click="emit('execute', availableChoices.get('use_item:' + item.id)!)">立即使用一份</button>
+                  <small v-if="availableChoices.get('use_item:' + item.id)?.presentation?.unavailableReason">{{ availableChoices.get('use_item:' + item.id)?.presentation?.unavailableReason }}</small>
+                </div>
               </template>
               <p v-else class="side-empty">暂无其他物品。</p>
             </div>
@@ -205,7 +209,6 @@ function questStatusClass(statusKey: string): string {
                 <div class="sub-body">
                   <div class="kv-row"><span class="kv-key">位置</span><span class="kv-val">{{ npc.location || '未知' }}</span></div>
                   <div class="kv-row"><span class="kv-key">好感</span><span class="kv-val">{{ npc.relationship > 0 ? '+' + npc.relationship : npc.relationship }}</span></div>
-                  <div class="kv-row"><span class="kv-key">物品</span><span class="kv-val">{{ npc.inventory.map(item => `${item.name} ×${item.quantity}`).join('、') || '无' }}</span></div>
                   <div class="kv-row"><span class="kv-key">性格</span><span class="kv-val">{{ npc.personality || '—' }}</span></div>
                   <div class="kv-row"><span class="kv-key">能力</span><span class="kv-val">{{ npcCapabilities(npc) }}</span></div>
                 </div>

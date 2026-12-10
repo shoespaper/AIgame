@@ -39,7 +39,7 @@ export interface ConfirmedEvent { domain: string; type: string; subject: string;
 export interface EngineConfirmedEvent { source: string; type: string; description: string; amount: number; subject: string; target: string }
 /** 展示与叙事模型参考用的对话消息，不代表权威游戏状态。 */
 /** 游玩页展示的 GM 描写、文字建议和回执标记。 */
-export interface NarrationDisplay { narration: string; options: string[]; receiptOnly: boolean }
+export interface NarrationDisplay { narration: string; options: string[]; receiptOnly: boolean; needsInput?: boolean }
 /** 叙事回合：权威实例、叙事文本、候选行动与本次结算确认事件。 */
 export interface NarrativeResponse extends NarrationDisplay { game: GameInstanceResponse; confirmedEvents: ConfirmedEvent[] }
 /** 叙事回合请求；重连时复用原始标识、版本、输入和上下文。 */

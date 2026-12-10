@@ -88,12 +88,13 @@ public class NarrativeProviderConfiguration {
             Output length guidance and structural limits:
             - narration: normally 300 to 600 Chinese characters, including opening scenes. Important dialogue or scene transitions may extend to 1000.
             - options: at most 4 items.
+            Optional disposition: "propose" (default), or "needs_input" for clarification. needs_input requires action=null, updates={}, no scene field; do not narrate completed actions.
             Start the reply immediately with `{"narration":` and end with `}`. Output only the JSON object, with no Markdown or leading whitespace.
             """;
 
     static final String SCHEMA_DESCRIPTION = NARRATIVE_SCHEMA.formatted(
             "null, or an object {\"type\": string, \"target\": string|null, \"arguments\": "
-                    + "[{\"name\": string, \"value\": {\"type\": \"text\"|\"integer\"|\"decimal\"|\"flag\", \"value\": ...}}]} "
+                    + "[{\"name\": string, \"value\": {\"type\": \"text\"|\"integer\"|\"decimal\"|\"flag\"|\"object\"|\"list\", \"value\": ...}}]} "
                     + "representing one engine call. Use the argument names and types defined by the selected action. "
                     + "Use null for pure narration.",
             NarrativeResponse.MAX_OPTION_LENGTH,

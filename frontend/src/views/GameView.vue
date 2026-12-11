@@ -6,6 +6,8 @@ import type { EngineActionChoice, HistoryTurn, SceneAsset, ScenePeriod } from '.
 import { useGameStore } from '../stores/game'
 import { useDisplaySettings } from '../stores/displaySettings'
 import ActionPopover from '../components/ActionPopover.vue'
+import ExchangeConfirmation from '../components/ExchangeConfirmation.vue'
+import { exchangeReceipt } from '../components/exchangePresentation'
 import NarrationRetryNotice from '../components/NarrationRetryNotice.vue'
 import CreateGameFlow from '../components/CreateGameFlow.vue'
 import StatusSidebar from '../components/StatusSidebar.vue'
@@ -51,7 +53,9 @@ const battleHint = computed(() => {
   return apExhausted.value ? 'AP 已耗尽，可选择战斗休息。' : ''
 })
 const otherChoices = computed(() => (store.game?.actionChoices ?? []).filter(choice => !choice.id.startsWith('accept_quest:')))
+const exchangeCard = ref<InstanceType<typeof ExchangeConfirmation> | null>(null)
 const pendingConfirmation = computed(() => store.pendingConfirmation?.confirmation)
+const settledExchange = computed(() => pendingConfirmation.value ? null : exchangeReceipt(store.narration?.confirmedEvents))
 const cancelChoice = computed(() => store.game?.actionChoices.find(choice => choice.id === pendingConfirmation.value?.cancelChoiceId))
 const confirmationHeading = ref<HTMLElement | null>(null)
 
@@ -194,7 +198,7 @@ async function confirmRewind() {
 }
 
 /** 在确认卡出现时将键盘焦点移到标题，以便先阅读交付明细。 */
-function focusConfirmation() { confirmationHeading.value?.focus() }
+function focusConfirmation() { if (exchangeCard.value) exchangeCard.value.focus(); else confirmationHeading.value?.focus() }
 watch(pendingConfirmation, focusConfirmation, { flush: 'post' })
 
 /** 将候选行动填入输入框，供玩家编辑和发送。 */
@@ -344,7 +348,11 @@ watch(gameId, async (id, _, onCleanup) => {
         <div v-if="store.error || store.notice" class="message-bar" :class="{ error: store.error }" role="status">{{ store.error || store.notice }}</div>
         <NarrationRetryNotice :hint="store.retryHint" :message="store.turnError"
           :can-resume="!!store.pendingTurn && !store.acting" @resume="resumeTurn" />
-        <section v-if="pendingConfirmation && store.pendingConfirmation" class="engine-confirmation" aria-labelledby="engine-confirmation-title">
+        <ExchangeConfirmation v-if="pendingConfirmation?.exchange && store.pendingConfirmation" ref="exchangeCard"
+          :exchange="pendingConfirmation.exchange" :busy="turnBusy" :can-cancel="!!cancelChoice"
+          @confirm="execute(store.pendingConfirmation!)" @cancel="cancelChoice && execute(cancelChoice)" />
+        <ExchangeConfirmation v-else-if="settledExchange" :exchange="settledExchange.exchange" :phase="settledExchange.phase" />
+        <section v-else-if="pendingConfirmation && store.pendingConfirmation" class="engine-confirmation" aria-labelledby="engine-confirmation-title">
           <h3 id="engine-confirmation-title" ref="confirmationHeading" tabindex="-1">{{ pendingConfirmation.title }}</h3>
           <dl>
             <div v-for="(detail, index) in pendingConfirmation.details" :key="index">

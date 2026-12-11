@@ -4,6 +4,8 @@ export type InitializationValue =
   | { type: 'integer'; value: number }
   | { type: 'decimal'; value: number }
   | { type: 'flag'; value: boolean }
+  | { type: 'list'; value: JsonValue[] }
+  | { type: 'object'; value: { [key: string]: JsonValue } }
 export interface GameSelection { worldId: string; engineId: string | null }
 export interface GameCatalog {
   worlds: { id: string; version: string; name: string; description: string; type: string; templateId?: string; editable: boolean }[]
@@ -34,19 +36,19 @@ export interface WorldbookDetail {
   originContexts: string[]
   worldTropes: string[]
 }
-export interface ConfirmedEvent { domain: string; type: string; subject: string; target: string | null; amount: number; outcome: string }
+export interface ConfirmedEvent { domain: string; type: string; subject: string; target: string | null; amount: number; outcome: string; details?: Record<string, InitializationValue> }
 /** 直接动作接口返回的引擎确认事件。 */
-export interface EngineConfirmedEvent { source: string; type: string; description: string; amount: number; subject: string; target: string }
+export interface EngineConfirmedEvent { source: string; type: string; description: string; amount: number; subject: string; target: string; details?: Record<string, InitializationValue> }
 /** 展示与叙事模型参考用的对话消息，不代表权威游戏状态。 */
 /** 游玩页展示的 GM 描写、文字建议和回执标记。 */
-export interface NarrationDisplay { narration: string; options: string[]; receiptOnly: boolean; needsInput?: boolean }
+export interface NarrationDisplay { narration: string; options: string[]; receiptOnly: boolean; needsInput?: boolean; confirmedEvents?: ConfirmedEvent[] }
 /** 叙事回合：权威实例、叙事文本、候选行动与本次结算确认事件。 */
 export interface NarrativeResponse extends NarrationDisplay { game: GameInstanceResponse; confirmedEvents: ConfirmedEvent[] }
 /** 叙事回合请求；重连时复用原始标识、版本、输入和上下文。 */
 export interface NarrationTurnRequest { id: string; gameId: string; expectedRevision: number; playerInput: string; choiceId?: string }
 
 /** 服务端确认的当前回合历史。 */
-export interface HistoryTurn { id: string; text: string; editable: boolean; display: NarrationDisplay }
+export interface HistoryTurn { id: string; text: string; editable: boolean; display: NarrationDisplay; confirmedEvents: EngineConfirmedEvent[] }
 
 /** 当前存档的开场和保留下来的回合。 */
 export interface PlayHistory { opening: NarrationDisplay | null; turns: HistoryTurn[] }
@@ -67,7 +69,11 @@ export interface EngineActionChoice {
   presentation?: { secondary: boolean; unavailableReason: string | null } | null
 }
 /** 由引擎提供的确认内容和对应取消选项。 */
-export interface EngineConfirmation { title: string; details: { label: string; value: string }[]; cancelChoiceId: string }
+export interface EngineConfirmation { title: string; details: { label: string; value: string }[]; cancelChoiceId: string; exchange?: AssetExchange | null }
+/** 引擎已确定的一条交付及整笔交易前后数量，前端不重新计算。 */
+export interface AssetChange { itemId: string; name: string; category: string; effectSummary: string; count: number; beforeCount: number; afterCount: number }
+/** 引擎中立的资产交换展示，供确认卡和本次回执复用。 */
+export interface AssetExchange { counterparty: string; give: AssetChange[]; receive: AssetChange[] }
 /** 世界期限事件及其已确认的结果。 */
 export interface TimedWorldEvent { id: string; kind: string; description: string; answer: string; consequence: string; registeredDay: number; deadlineDay: number; daysRemaining: number; status: 'ACTIVE' | 'RESOLVED' | 'EXPIRED'; materialId: string; outcome: string; resolvedDay: number }
 /** 已发生的世界事件事实。 */

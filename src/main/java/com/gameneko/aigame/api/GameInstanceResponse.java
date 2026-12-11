@@ -66,7 +66,7 @@ public record GameInstanceResponse(
                 List.copyOf(events), choices.stream().map(choice -> new ActionChoice(
                         choice.id(), choice.label(), choice.confirmation(), choice.presentation())).toList(),
                 history == null ? null : new PlayHistory(history.opening(), history.turns().stream()
-                        .map(turn -> new HistoryTurn(turn.input().id(), turn.input().text(), turn.input().editable(), turn.display())).toList()));
+                        .map(turn -> new HistoryTurn(turn.input().id(), turn.input().text(), turn.input().editable(), turn.display(), turn.events())).toList()));
     }
 
     /** 前端可浏览的开场和按提交顺序排列的回合。
@@ -80,8 +80,9 @@ public record GameInstanceResponse(
      * @param text 玩家输入原文或按钮操作文案
      * @param editable 自由输入回合为真，可从历史回溯编辑
      * @param display GM 的正文或系统回执
+     * @param confirmedEvents 本轮已归档的引擎回执，用于重载后的结果展示
      */
-    public record HistoryTurn(UUID id, String text, boolean editable, Narration display) {}
+    public record HistoryTurn(UUID id, String text, boolean editable, Narration display, List<ConfirmedEvent> confirmedEvents) {}
 
     /** 公开可执行选项的标识和展示文字，动作意图由服务器保管。
      * @param id 当前对局内的行动标识

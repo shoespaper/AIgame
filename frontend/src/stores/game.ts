@@ -158,7 +158,11 @@ export const useGameStore = defineStore('game', {
       this.game = game
       this.opening = game.history?.opening ?? null
       this.turns = game.history?.turns ?? []
-      this.narration = this.turns.at(-1)?.display ?? this.opening
+      const last = this.turns.at(-1)
+      this.narration = last ? { ...last.display, confirmedEvents: last.confirmedEvents.map(item => ({
+        domain: item.source, type: item.type, subject: item.subject, target: item.target,
+        amount: item.amount, outcome: item.description, details: item.details,
+      })) } : this.opening
     },
     /** 执行玩家确认的回溯，并返回待回填的原文。
      * @param turnId 可回溯的自由文本回合标识
@@ -242,6 +246,7 @@ export const useGameStore = defineStore('game', {
         if (update.type === 'committed') {
           receipt = update.result
           this.game = update.result.game
+          this.narration = update.result
         }
       })
       try {
@@ -265,8 +270,10 @@ export const useGameStore = defineStore('game', {
         if (result.needsInput) { this.notice = "请先选定具体物品，本次未消耗行动。"; return result }
         const display = { narration: result.narration, options: result.options, receiptOnly: result.receiptOnly }
         const restored = this.turns.find(turn => turn.id === pending.id)
-        if (restored) restored.display = display
-        else this.turns.push({ id: pending.id, text: pending.playerInput, editable: !pending.choiceId, display })
+        const confirmedEvents = result.confirmedEvents.map(item => ({ source: item.domain, type: item.type,
+          subject: item.subject, target: item.target ?? '', amount: item.amount, description: item.outcome, details: item.details }))
+        if (restored) { restored.display = display; restored.confirmedEvents = confirmedEvents }
+        else this.turns.push({ id: pending.id, text: pending.playerInput, editable: !pending.choiceId, display, confirmedEvents })
         if (result.receiptOnly) this.turnError = '行动已结算，GM 暂未生成后续描写。你可以继续行动。'
         result.confirmedEvents.forEach(item => this.events.push(confirmedEvent(item)))
         return result

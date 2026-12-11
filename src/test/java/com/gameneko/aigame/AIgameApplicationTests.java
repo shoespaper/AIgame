@@ -60,6 +60,7 @@ import static org.mockito.AdditionalAnswers.returnsElementsOf;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -443,7 +444,7 @@ class AIgameApplicationTests {
         String cancelId = proposal.at("/game/actionChoices/1/id").asText();
         assertEquals("npc_exchange_proposed", proposal.at("/confirmedEvents/0/type").asText());
         assertEquals("与霍恩交易", proposal.at("/game/actionChoices/0/confirmation/title").asText());
-        assertEquals("「铜币」×2", proposal.at("/game/actionChoices/0/confirmation/details/0/value").asText());
+        assertEquals("「铜币」×2，背包 15→13", proposal.at("/game/actionChoices/0/confirmation/details/0/value").asText());
         assertTrue(proposal.at("/game/actionChoices/0/confirmation/details/1/value").asText().startsWith("「山草药剂」×1"));
         assertEquals(cancelId, proposal.at("/game/actionChoices/0/confirmation/cancelChoiceId").asText());
         assertEquals(15, proposal.at("/game/rulesetState/player/inventory/0/count").asInt());
@@ -482,12 +483,36 @@ class AIgameApplicationTests {
                 Map.of("expectedRevision", 3, "choiceId", confirmId)).getLast().path("code").asText());
         mockMvc.perform(get("/api/games/{gameId}", gameId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value(3))
+                .andExpect(jsonPath("$.history.turns[1].confirmedEvents[0].details.stage.value").value("completed"))
+                .andExpect(jsonPath("$.history.turns[1].confirmedEvents[0].details.give.value[0].beforeCount").value(15))
+                .andExpect(jsonPath("$.history.turns[1].confirmedEvents[0].details.give.value[0].afterCount").value(13))
                 .andExpect(httpResult -> assertEquals(13, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "currency")));
         UUID offerTurn = gameRepository.history(gameId).turns().getFirst().input().id();
         requestRewind(gameId, offerTurn, 3).andExpect(status().isOk())
                 .andExpect(jsonPath("$.game.actionChoices[?(@.id =~ /confirm_npc_exchange.*/)]").isEmpty())
                 .andExpect(jsonPath("$.game.history.turns").isEmpty());
         assertEquals(beforeOffer.withRevision(4), gameRepository.load(gameId).orElseThrow());
+    }
+
+    /** 确认交换提交失败时保留原资产和固定方案，不开始成交描写。 */
+    @Test
+    void exchangePersistenceFailureDoesNotDeliverAssets() throws Exception {
+        String gameId = "exchange-write-failure-" + UUID.randomUUID();
+        openApInTown(gameId);
+        performAction(gameId, 0, "register_npc", Map.of("npcId", "horn", "npcType", "merchant", "name", "霍恩"));
+        ApState state = (ApState) gameRepository.load(gameId).orElseThrow().rulesetState();
+        String potionId = state.inventory().stream().filter(item -> item.name().equals("基础药水")).findFirst().orElseThrow().id();
+        JsonNode proposal = proposeExchange(gameId, 1, List.of(
+                new ActionIntent.Argument("give", new InitializationValue.ListValue(mapper.valueToTree(List.of(Map.of("itemId", potionId, "count", 1))))),
+                new ActionIntent.Argument("receive", new InitializationValue.ListValue(mapper.createArrayNode()))));
+        GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
+        doThrow(new IllegalStateException("模拟磁盘写入失败")).when(gameRepository).saveTurn(any(), any(), any());
+        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), Map.of("expectedRevision", 2,
+                "choiceId", proposal.at("/game/actionChoices/0/id").asText()));
+        assertEquals("failed", events.getLast().path("type").asText());
+        assertFalse(eventTypes(events).contains("committed"));
+        assertEquals(before, gameRepository.load(gameId).orElseThrow());
+        verify(narrativeProvider, times(2)).respond(any());
     }
 
     /** 验证取消后恢复正常输入，单向收礼也由玩家确认。 */

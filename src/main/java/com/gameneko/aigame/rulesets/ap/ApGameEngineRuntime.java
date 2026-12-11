@@ -12,6 +12,7 @@ import com.gameneko.aigame.engine.ActionValidation;
 import com.gameneko.aigame.engine.CharacterProfile;
 import com.gameneko.aigame.engine.ConfirmedEvent;
 import com.gameneko.aigame.engine.EngineActionChoice;
+import com.gameneko.aigame.engine.EngineActionChoice.AssetExchange;
 import com.gameneko.aigame.engine.EngineResolution;
 import com.gameneko.aigame.engine.EngineResolution.TimeAdvance;
 import com.gameneko.aigame.engine.GameEngineRuntime;
@@ -27,6 +28,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import java.util.Locale;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -217,7 +219,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("talk_npc", "与已登记角色交谈。", List.of(new SupportedAction.Parameter("npcId", "text", "角色标识", true))),
                 new SupportedAction(EXCHANGE, "在 NPC 同意具体条件时，登记一份待玩家确认的交易或赠礼方案。"
                         + "玩家付出精确物品ID，获得使用完整物品描述；每侧允许为空列表，NPC没有库存前置。单纯询价或协商只叙述。"
-                        + "登记时玩家背包不变，提示玩家查看确认卡；收到成交事件后才描写交接或交付付费情报。", NPC_EXCHANGE_PARAMETERS),
+                        + "赠送只有 give，收礼只有 receive，易物两侧都填；交付不是玩家使用物品，不能用 use_item 代替赠送。实际收礼人未登记时先 register_npc，本轮只准备，下一轮正常对话承接原意图；协助者不替代实际收礼人。登记时玩家背包不变，提示玩家查看确认卡；收到成交事件后才描写交接。不得额外赠送玩家未授权的食品或物品。", NPC_EXCHANGE_PARAMETERS),
                 new SupportedAction("supply_event", "处理已发生的补给事件。", List.of(new SupportedAction.Parameter("eventId", "text",
                         builtIn ? "AP 事件类型：grant_rations" : "世界事件素材标识", true))),
                 new SupportedAction("create_skill", "创作并学习技能或法术。" + (builtIn ? "可用效果：" : "可用模板：") + String.join("、", skillRules), List.of(
@@ -308,8 +310,8 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             String cancelId = CANCEL_EXCHANGE + ":" + pending.id();
             EngineActionChoice.Confirmation confirmation = new EngineActionChoice.Confirmation(
                     "与" + pending.npcName() + "交易", List.of(
-                    new EngineActionChoice.Detail("你付出", ApExchangeRules.describeGive(state, pending.exchange().give())),
-                    new EngineActionChoice.Detail("你获得", ApExchangeRules.describeReceive(pending.exchange().receive()))), cancelId);
+                    new EngineActionChoice.Detail("你付出", ApExchangePresentation.describe(pending.assets().give())),
+                    new EngineActionChoice.Detail("你获得", ApExchangePresentation.describe(pending.assets().receive()))), cancelId, pending.assets());
             return List.of(new EngineActionChoice(CONFIRM_EXCHANGE + ":" + pending.id(), "确认交易",
                             new ActionIntent(CONFIRM_EXCHANGE, pending.id(), List.of()), confirmation),
                     new EngineActionChoice(cancelId, "取消交易", new ActionIntent(CANCEL_EXCHANGE, pending.id(), List.of())));
@@ -474,14 +476,14 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      * @param exchange NPC 已同意、等待玩家确认的双方交付内容
      */
     private EngineResolution<ApRulesetRuntime.ApState> proposeExchange(ApRulesetRuntime.ApState state, ExchangeWithNpc exchange) {
-        ActionValidation validation = runtime.validate(state, exchange, content);
-        if (!validation.accepted()) throw new IllegalArgumentException(validation.reason());
+        RulesetResolution<ApRulesetRuntime.ApState, ApRulesetRuntime.ApEvent> checked = runtime.resolve(state, exchange, 0, content);
         String npcName = state.npcs().stream().filter(npc -> npc.npcId().equals(exchange.npcId()))
                 .findFirst().orElseThrow().name();
-        ApPendingExchange pending = new ApPendingExchange(UUID.randomUUID().toString(), npcName, exchange);
+        ApPendingExchange pending = new ApPendingExchange(UUID.randomUUID().toString(), npcName, exchange,
+                ApExchangePresentation.assets(state, checked.nextState(), exchange, npcName));
         return exchangeStatus(state.withSystems(state.systems().withPendingExchange(pending)), pending,
                 "npc_exchange_proposed", "「" + npcName + "」的交换方案已登记，等待玩家确认，双方资产尚未变化。"
-                        + "玩家付出" + ApExchangeRules.describeGive(state, exchange.give()) + "，获得" + ApExchangeRules.describeReceive(exchange.receive()) + "。");
+                        + "玩家付出" + ApExchangePresentation.describe(pending.assets().give()) + "，获得" + ApExchangePresentation.describe(pending.assets().receive()) + "。");
     }
 
     /** 使用确认卡上绑定的原始条件结算，或清除取消及失效的方案。
@@ -500,7 +502,13 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         try {
             RulesetResolution<ApRulesetRuntime.ApState, ApRulesetRuntime.ApEvent> result =
                     runtime.resolve(cleared, pending.exchange(), 0, content);
-            return new EngineResolution<>(result.nextState(), result.events().stream().map(this::confirmed).toList());
+            List<ConfirmedEvent> events = result.events().stream().map(event -> {
+                ConfirmedEvent value = confirmed(event);
+                Map<String, InitializationValue> details = new HashMap<>(value.details());
+                details.put("exchangeId", new InitializationValue.Text(pending.id()));
+                return new ConfirmedEvent(value.source(), value.type(), value.description(), value.amount(), value.subject(), value.target(), details);
+            }).toList();
+            return new EngineResolution<>(result.nextState(), events);
         } catch (IllegalArgumentException exception) {
             return exchangeStatus(cleared, pending, "npc_exchange_expired", "交易方案失效：" + exception.getMessage());
         }
@@ -514,7 +522,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      */
     private EngineResolution<ApRulesetRuntime.ApState> exchangeStatus(ApRulesetRuntime.ApState state,
             ApPendingExchange pending, String type, String description) {
-        return new EngineResolution<>(state, List.of(new ConfirmedEvent(id(), type, description, 0, "player", pending.exchange().npcId())));
+        String stage = switch (type) { case "npc_exchange_proposed" -> "proposed"; case "npc_exchange_cancelled" -> "cancelled"; default -> "expired"; };
+        AssetExchange assets = stage.equals("proposed") ? pending.assets() : ApExchangePresentation.unchanged(pending.assets(), state);
+        return new EngineResolution<>(state, List.of(new ConfirmedEvent(id(), type, description, 0, "player", pending.exchange().npcId(),
+                ApExchangePresentation.details(assets, pending.exchange().npcId(), stage, pending.id()))));
     }
 
     /** 复用发布和接取的校验与结算，只返回两步都成功后的状态和事件。
@@ -630,7 +641,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      */
     private ConfirmedEvent confirmed(ApRulesetRuntime.ApEvent event) {
         ApItemUseReceipt use = event.itemUse();
-        Map<String, InitializationValue> details = use == null ? Map.of() : Map.of(
+        Map<String, InitializationValue> details = use == null ? event.details() : Map.of(
                 "itemId", new InitializationValue.Text(use.itemId()), "itemName", new InitializationValue.Text(use.itemName()),
                 "count", new InitializationValue.IntegerNumber(use.count()), "hpRecovery", new InitializationValue.IntegerNumber(use.hpRecovery()),
                 "spRecovery", new InitializationValue.IntegerNumber(use.spRecovery()),

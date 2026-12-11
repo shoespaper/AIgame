@@ -8,6 +8,7 @@ import com.gameneko.aigame.rulesets.ap.ApContent.AbilityMechanic;
 import com.gameneko.aigame.rulesets.ap.ApContent.AbilityDefinition;
 import com.gameneko.aigame.rulesets.ap.ApContent.DifficultyDefinition;
 import com.gameneko.aigame.engine.ActionValidation;
+import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.engine.GameState;
 import com.gameneko.aigame.engine.RulesetResolution;
 import com.gameneko.aigame.engine.RulesetRuntime;
@@ -307,7 +308,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         }
         if (action instanceof FailQuest fail) return questTransition(state, fail.questId(), q -> q.fail(fail.reason()), "quest_failed");
         if (action instanceof RegisterNpc register) return result(state.withSystems(state.systems().withNpc(createNpc(register, content))),
-                new ApEvent("npc_registered", 1, register.name() + "已登场。", register.npcId(), ""));
+                new ApEvent("npc_registered", 1, register.name() + "已登场。本次只登记人物，尚未交付或使用任何物品。若玩家提出赠送或交换，仍需后续提出方案并由玩家确认；正文应交代这一步尚未完成。", register.npcId(), ""));
         if (action instanceof InteractNpc interact) {
             ApNpc current = npc(state, interact.npcId());
             SplittableRandom random = new SplittableRandom(interact.seed());
@@ -683,9 +684,25 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param subject 行动者标识，可为空字符串
      * @param target 受影响的实体标识，可为空字符串
      * @param itemUse 物品使用证据，其他事件为空
+     * @param details 引擎生成的本次类型化事实，其他事件为空集合
      */
     public record ApEvent(String type, long amount, int levelsGained, String description, String subject, String target,
-                          @JsonInclude(JsonInclude.Include.NON_NULL) ApItemUseReceipt itemUse) {
+                          @JsonInclude(JsonInclude.Include.NON_NULL) ApItemUseReceipt itemUse,
+                          Map<String, InitializationValue> details) {
+        /** 固定事件附加事实。 */
+        public ApEvent { details = details == null ? Map.of() : Map.copyOf(details); }
+        /** 创建带物品使用证据的事件。
+         * @param type 事件类型
+         * @param amount 实际数值变化
+         * @param levelsGained 提升等级数
+         * @param description 权威描述
+         * @param subject 行动者
+         * @param target 目标
+         * @param itemUse 可空的物品使用证据
+         */
+        public ApEvent(String type, long amount, int levelsGained, String description, String subject, String target, ApItemUseReceipt itemUse) {
+            this(type, amount, levelsGained, description, subject, target, itemUse, Map.of());
+        }
         /** 创建不涉及物品消耗的完整事件。
          * @param type 事件类型
          * @param amount 实际数值变化

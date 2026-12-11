@@ -39,11 +39,34 @@ public record EngineActionChoice(String id, String label, ActionIntent intent, C
      * @param title 确认卡标题
      * @param details 需要玩家查看的方案明细
      * @param cancelChoiceId 与确认选项同时提供的取消选项标识
+     * @param exchange 可空的通用资产交换预览，由引擎提供确定的前后数量
      */
-    public record Confirmation(String title, List<Detail> details, String cancelChoiceId) {
+    public record Confirmation(String title, List<Detail> details, String cancelChoiceId, AssetExchange exchange) {
         /** 固化本次确认所展示的明细。 */
         public Confirmation { details = List.copyOf(details); }
     }
+
+    /** 展示一笔资产交换，不依赖具体引擎的人物或物品类型。
+     * @param counterparty 对手方显示名称
+     * @param give 玩家付出清单
+     * @param receive 玩家获得清单
+     */
+    public record AssetExchange(String counterparty, List<AssetChange> give, List<AssetChange> receive) {
+        /** 固定双方清单，避免显示内容被后续修改。 */
+        public AssetExchange { give = List.copyOf(give); receive = List.copyOf(receive); }
+    }
+
+    /** 保存单条交付及整笔交换的前后数量。
+     * @param itemId 当前或最终入包的条目标识
+     * @param name 物品显示名称
+     * @param category 供界面选择图标的分类
+     * @param effectSummary 引擎生成的有界效果与装备属性摘要
+     * @param count 本侧交付数量，正整数
+     * @param beforeCount 整笔提交前该标识的数量
+     * @param afterCount 整笔提交后该标识的数量
+     */
+    public record AssetChange(String itemId, String name, String category, String effectSummary,
+                              long count, long beforeCount, long afterCount) {}
 
     /** 表示供玩家阅读的一项确认明细。
      * @param label 明细名称

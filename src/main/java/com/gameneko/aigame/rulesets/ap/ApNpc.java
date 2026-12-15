@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
 
-/** 保存 NPC 的身份、好感、日程、互动历史与交易资产。 */
+/** 保存 NPC 的身份、好感、日程与互动历史。 */
 public record ApNpc(String npcId, String name, String type, String personality, String location,
                     int relationship, Status status, List<ScheduleEntry> schedule,
                     List<LifeEvent> lifeEvents, List<Interaction> interactions,
@@ -16,7 +16,7 @@ public record ApNpc(String npcId, String name, String type, String personality, 
     /** 互动对好感的影响方向。 */
     public enum InteractionResult { POSITIVE, NEUTRAL, NEGATIVE }
 
-    /** 校验标识和资产，并复制集合以保持 NPC 状态不可变。 */
+    /** 校验人物标识与状态，并复制集合以保持 NPC 状态不可变。 */
     public ApNpc {
         if (npcId == null || npcId.isBlank()) throw new IllegalArgumentException("NPC id is required");
         if (name == null || name.isBlank()) throw new IllegalArgumentException("NPC name is required");

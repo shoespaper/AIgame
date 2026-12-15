@@ -45,8 +45,18 @@ public final class ApItemUseRules {
             long remaining = player.inventory().items().stream().filter(entry -> entry.id().equals(item.id())).mapToLong(ApItem::count).sum();
             return new ApItemUseReceipt(item.id(), item.name(), 1, hp, sp, remaining);
         }
-        /** 生成与消耗证据一致的确认描述。 */
-        public String description() { return "使用「" + item.name() + "」（ID：" + item.id() + "）×1，恢复 " + hp + " 点生命和 " + sp + " 点法力。该条目本次完整消耗一份，当前背包剩余 " + receipt().remainingCount() + " 份，其他物品未消耗。"
-                + (item.effects().supplyUnits() > 0 ? "补充食物，解除饥饿。" : "") + (item.effects().clearStatuses() ? "清除状态，解除中毒等效果。" : ""); }
+        /** 生成与本次实际消耗、恢复量和饮食结果一致的描述。
+         * @param previous 消费前的AP子系统状态，用于确定饥饿前态
+         */
+        public String description(ApSystems previous) {
+            boolean food = item.effects().supplyUnits() > 0;
+            String detail = (food ? "食用" : "使用") + "「" + item.name() + "」（ID：" + item.id() + "）×1，";
+            if (item.effects().hpRecovery() > 0) detail += "实际恢复 " + hp + " 点生命。";
+            if (item.effects().spRecovery() > 0) detail += "实际恢复 " + sp + " 点法力。";
+            detail += "该条目本次完整消耗一份，当前背包剩余 " + receipt().remainingCount() + " 份，其他物品未消耗。";
+            if (food) detail += "完成本餐进食，饥饿lv" + previous.hungerLevel() + "→lv0；不预支下一餐，也不补满当前AP。";
+            if (item.effects().clearStatuses()) detail += "清除角色异常状态；非食品不会因此清除饥饿或完成本餐。";
+            return detail;
+        }
     }
 }

@@ -51,7 +51,7 @@ class GameEngineSelectionTests {
         ApRulesetRuntime.ApState state = assertInstanceOf(ApRulesetRuntime.ApState.class, game.rulesetState());
 
         assertEquals("adventure", state.difficulty());
-        assertEquals(List.of(15L, 2L, 2L), List.of(state.player().inventory().copper(), state.player().inventory().foodCount(), state.inventory().stream().filter(item -> item.effects().requiresMissingHp()).mapToLong(ApItem::count).sum()));
+        assertEquals(List.of(15L, 3L, 2L), List.of(state.player().inventory().copper(), state.player().inventory().foodCount(), state.inventory().stream().filter(item -> item.effects().requiresMissingHp()).mapToLong(ApItem::count).sum()));
         assertEquals(TimeAdvance.NEXT_DAY, runtime.resolve(state, new ActionIntent("advance_day", "", List.of())).timeAdvance());
     }
 

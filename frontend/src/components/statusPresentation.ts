@@ -191,19 +191,16 @@ export function parseApBattlePoints(state: JsonMap | null): { current: number; m
   return { current: player.currentAp, max: player.maxAp, base: asNum(state?.baseBattleAp, player.maxAp) }
 }
 
-/** 判断角色是否因缺粮而处于饥饿。
- * @param state 服务端 AP 状态，可为空
- */
-export function isApHungry(state: JsonMap | null): boolean {
-  return asMap(state?.systems)?.hungry === true
-}
-
 /** 从权威状态读取角色状态和当前战斗效果。
  * @param state 服务端 AP 状态，可为空
  */
 export function parseApStatuses(state: JsonMap | null): string[] {
   const statuses: string[] = []
-  if (isApHungry(state)) statuses.push('饥饿 · AP 上限减半，无法恢复')
+  const hungerLevel = asNum(asMap(state?.systems)?.hungerLevel)
+  if (hungerLevel > 0) {
+    const effect = hungerLevel === 3 ? ' · AP上限为0，不能接新任务' : hungerLevel === 2 ? ' · AP上限减半' : ''
+    statuses.push(`饥饿lv${hungerLevel}${effect}`)
+  }
   for (const entry of asList(asMap(state?.player)?.statusEffects)) {
     const effect = asMap(entry)
     const name = asStr(effect?.name)

@@ -49,6 +49,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import static org.hamcrest.Matchers.containsString;
@@ -249,7 +250,7 @@ class AIgameApplicationTests {
                 .andExpect(jsonPath("$.gameId").value("instance-test"))
                 .andExpect(jsonPath("$.rulesetState.player.characterName").exists())
                 .andExpect(jsonPath("$.world.period").value("morning"))
-                .andExpect(httpResult -> assertEquals(2, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
+                .andExpect(httpResult -> assertEquals(3, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
     }
 
     @Test
@@ -265,13 +266,13 @@ class AIgameApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value(1))
                 .andExpect(jsonPath("$.world.day").value(2))
-                .andExpect(httpResult -> assertEquals(0, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
+                .andExpect(httpResult -> assertEquals(3, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
 
         mockMvc.perform(get("/api/games/action-api-test"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value(1))
                 .andExpect(jsonPath("$.rulesetState.player.characterName").value("Traveler"))
-                .andExpect(httpResult -> assertEquals(0, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
+                .andExpect(httpResult -> assertEquals(3, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
     }
 
     @Test
@@ -389,7 +390,7 @@ class AIgameApplicationTests {
         NarrativeResponse accepted = new NarrativeResponse("向导核对了你的汇报。", new ActionIntent("complete_quest", "",
                 List.of(new ActionIntent.Argument("questId", new InitializationValue.Text("caravan_job")),
                         new ActionIntent.Argument("npcId", new InitializationValue.Text("guide")))), List.of("听向导回应"));
-        when(narrativeProvider.respond(any())).thenReturn(declined, accepted)
+        when(narrativeProvider.respond(any())).thenReturn(declined, declined, accepted)
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
         mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON)
                         .content("{\"expectedRevision\":5,\"playerInput\":\"我只找到了车辙。\"}"))
@@ -412,7 +413,7 @@ class AIgameApplicationTests {
                 .andExpect(jsonPath("$.revision").value(7))
                 .andExpect(httpResult -> assertEquals(20, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "currency")));
         performAction(gameId, 7, "supply_event", Map.of("eventId", "caravan_arrival")).andExpect(status().isOk())
-                .andExpect(httpResult -> assertEquals(3, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")))
+                .andExpect(httpResult -> assertEquals(4, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")))
                 .andExpect(jsonPath("$.confirmedEvents[0].amount").value(1));
         performAction(gameId, 8, "acquire_item", Map.of("itemName", "山草药剂", "itemCategory", "herbal_draught", "itemTier", "common"))
                 .andExpect(status().isOk())
@@ -695,67 +696,58 @@ class AIgameApplicationTests {
                 .andExpect(jsonPath("$.world.worldEvents.length()").value(1))
                 .andExpect(jsonPath("$.world.worldEvents[0].materialId").value("caravan_arrival"))
                 .andExpect(jsonPath("$.world.worldEvents[0].effects").doesNotExist())
-                .andExpect(httpResult -> assertEquals(1, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")))
-                .andExpect(jsonPath("$.rulesetState.systems.hungry").value(true))
+                .andExpect(httpResult -> assertEquals(4, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")))
+                .andExpect(jsonPath("$.rulesetState.systems.hungerLevel").value(2))
                 .andExpect(jsonPath("$.rulesetState.systems.threatDays").doesNotExist())
                 .andExpect(jsonPath("$.rulesetState.systems.threatStage").doesNotExist())
                 .andExpect(jsonPath("$.rulesetState.threatInterval").doesNotExist())
-                .andExpect(jsonPath("$.confirmedEvents[4].type").value("supply_event"));
+                .andExpect(jsonPath("$.confirmedEvents[3].type").value("supply_event"));
 
         performAction(gameId, 3, "advance_day", Map.of()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.world.worldEvents.length()").value(1))
-                .andExpect(httpResult -> assertEquals(0, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
+                .andExpect(httpResult -> assertEquals(4, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
     }
 
-    /** 验证开局与时段扣粮、GM 自由时间隔离和饥饿耗尽后的直选等待。 */
+    /** 用模型桩验证时间文字隔离、按难度漏餐与lv2零AP休息；不替代真实GM语义验收。 */
     @Test
-    void apAutomaticMealsAndHungryWaitThroughNarration() throws Exception {
-        String gameId = "ap-meals-wait-" + UUID.randomUUID();
+    void apManualMealsAndHungerRestThroughNarration() throws Exception {
+        String gameId = "ap-manual-meals-" + UUID.randomUUID();
         openApInTown(gameId)
                 .andExpect(jsonPath("$.world.period").value("morning"))
-                .andExpect(httpResult -> assertEquals(2, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
+                .andExpect(jsonPath("$.rulesetState.systems.hungerLevel").value(0))
+                .andExpect(result -> assertEquals(3, inventoryCount(mapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
         NarrativeResponse confirmed = new NarrativeResponse("行动已经结算。", null, List.of("查看状态"));
         when(narrativeProvider.respond(any()))
-                .thenReturn(new NarrativeResponse("你望向林道。", null, List.of("查看状态"),
-                        Map.of("time", new InitializationValue.Text("深夜"))))
-                .thenReturn(new NarrativeResponse("你沿林道继续走。", new ActionIntent("advance_time", "", List.of()), List.of("继续行动")))
+                .thenReturn(new NarrativeResponse("你望向林道。", null, List.of("查看状态"), Map.of("time", new InitializationValue.Text("深夜"))))
+                .thenReturn(confirmed)
+                .thenReturn(new NarrativeResponse("你继续赶路。", new ActionIntent("advance_time", "", List.of()), List.of("继续行动")))
                 .thenReturn(confirmed);
         JsonNode unchanged = stream(mockMvc, gameId, UUID.randomUUID(), "看看天色").getLast().path("result");
-        assertEquals(1, unchanged.at("/game/revision").asInt());
         assertEquals("morning", unchanged.at("/game/world/period").asText());
-        JsonNode afternoon = stream(mockMvc, gameId, UUID.randomUUID(),
-                Map.of("expectedRevision", 1, "playerInput", "走到下午")).getLast().path("result");
+        JsonNode afternoon = stream(mockMvc, gameId, UUID.randomUUID(), Map.of("expectedRevision", 1, "playerInput", "走到下午")).getLast().path("result");
         assertEquals("afternoon", afternoon.at("/game/world/period").asText());
-        assertEquals("period_ration", afternoon.at("/confirmedEvents/0/type").asText());
-        assertEquals(1, afternoon.at("/game/rulesetState/player/inventory/1/count").asInt());
+        assertEquals(0, afternoon.at("/game/rulesetState/systems/hungerLevel").asInt());
+        assertEquals(0, afternoon.path("confirmedEvents").size());
         performAction(gameId, 2, "advance_time", Map.of()).andExpect(status().isOk())
-                .andExpect(jsonPath("$.world.period").value("evening"))
-                .andExpect(httpResult -> assertEquals(0, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")))
-                .andExpect(jsonPath("$.rulesetState.systems.hungry").value(false));
+                .andExpect(jsonPath("$.rulesetState.systems.hungerLevel").value(1));
         performAction(gameId, 3, "advance_time", Map.of()).andExpect(status().isOk())
-                .andExpect(jsonPath("$.world.day").value(2))
-                .andExpect(jsonPath("$.world.period").value("morning"))
-                .andExpect(jsonPath("$.rulesetState.systems.hungry").value(true));
+                .andExpect(jsonPath("$.rulesetState.systems.hungerLevel").value(2))
+                .andExpect(result -> assertEquals(3, inventoryCount(mapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
         assertRejected(gameId, 4, "consume_ration", Map.of(), "Unsupported AP intent");
         performAction(gameId, 4, "start_battle", Map.of("monsterId", "greyback_wolf")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.rulesetState.baseBattleAp").value(8))
-                .andExpect(jsonPath("$.rulesetState.systems.battle.combatants[0].currentAp").value(4))
                 .andExpect(jsonPath("$.rulesetState.systems.battle.combatants[0].maxAp").value(4));
         assertRejected(gameId, 5, "advance_time", Map.of(), "战斗中");
-        assertRejected(gameId, 5, "battle_rest", Map.of(), "饥饿");
         performAction(gameId, 5, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk());
         performAction(gameId, 6, "defend", Map.of()).andExpect(status().isOk())
-                .andExpect(jsonPath("$.actionChoices[0].id").value("wait"))
-                .andExpect(jsonPath("$.actionChoices.length()").value(1));
-        JsonNode waited = stream(mockMvc, gameId, UUID.randomUUID(),
-                Map.of("expectedRevision", 7, "choiceId", "wait")).getLast().path("result");
-        assertEquals(8, waited.at("/game/revision").asInt());
-        assertEquals(0, waited.at("/game/rulesetState/systems/battle/combatants/0/currentAp").asInt());
-        assertEquals("battle_wait", waited.at("/confirmedEvents/0/type").asText());
-        assertEquals(0, waited.at("/confirmedEvents/0/amount").asInt());
+                .andExpect(jsonPath("$.rulesetState.systems.battle.combatants[0].currentAp").value(0))
+                .andExpect(jsonPath("$.actionChoices[?(@.id == 'wait')]").isEmpty());
+        JsonNode rested = stream(mockMvc, gameId, UUID.randomUUID(), Map.of("expectedRevision", 7, "choiceId", "battle_rest")).getLast().path("result");
+        assertEquals(8, rested.at("/game/revision").asInt());
+        assertEquals(3, rested.at("/game/rulesetState/systems/battle/combatants/0/currentAp").asInt());
+        assertEquals("battle_rest", rested.at("/confirmedEvents/0/type").asText());
     }
 
-    /** 验证正式开场的模型已经收到上午的扣粮确认，重复确认沿用已保存结果。 */
+    /** 验证开场只初始化未吃餐段，模型收到完整食品且重复确认不重复登记。 */
     @Test
     void apOpeningReceivesSettledMorningBeforeWritingNarration() {
         GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", "ap"));
@@ -764,13 +756,13 @@ class AIgameApplicationTests {
                 Map.of("archetype", "swordsman", "difficulty", "adventure"));
         NarrativeApplicationService.NarratedTurn opening = initialization.confirm(session.id(), form.version());
         assertEquals("morning", opening.instance().worldState().period().id());
-        assertEquals(2, ((ApState) opening.instance().rulesetState()).player().inventory().foodCount());
-        assertEquals("period_ration", opening.confirmedEvents().getFirst().type());
+        assertEquals(3, ((ApState) opening.instance().rulesetState()).player().inventory().foodCount());
+        assertTrue(opening.confirmedEvents().isEmpty());
         assertEquals(opening, initialization.confirm(session.id(), form.version()));
         ArgumentCaptor<NarrativePrompt> prompt = ArgumentCaptor.forClass(NarrativePrompt.class);
-        verify(narrativeProvider).respond(prompt.capture());
+        verify(narrativeProvider, times(2)).respond(prompt.capture());
         assertEquals("上午", prompt.getValue().snapshot().world().time());
-        assertEquals("period_ration", prompt.getValue().snapshot().confirmedEvents().getFirst().type());
+        assertTrue(prompt.getValue().snapshot().confirmedEvents().isEmpty());
     }
 
     /** 验证真实协议解析失败后纠正开场，且错误放置的场景不会参与世界更新。 */
@@ -787,6 +779,10 @@ class AIgameApplicationTests {
                 {"narration":"你来到镇口。","action":null,"options":["进镇看看"],
                  "updates":{"location":{"type":"text","value":"长灯镇"},"region":{"type":"text","value":"北境"},
                             "scene":{"type":"town","description":"雨中的石街"}}}
+                """), APPLICATION_JSON));
+        upstream.expect(requestTo(modelUrl + "/chat/completions")).andRespond(withSuccess(openingModelReply("""
+                {"narration":"你来到长灯镇。","action":null,"options":["进镇看看"],"updates":{},
+                 "scene":{"type":"town","name":"长灯镇","description":"雨中的石街"}}
                 """), APPLICATION_JSON));
         OpenAiCompatibleNarrativeProvider wireProvider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-opening");
         when(narrativeProvider.respond(any())).thenAnswer(call -> wireProvider.respond(call.getArgument(0)));
@@ -809,10 +805,10 @@ class AIgameApplicationTests {
         mockMvc.perform(get("/api/games/{gameId}/scene-background", gameId))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.sceneType").value("town"));
         ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
-        verify(narrativeProvider, times(2)).respond(prompts.capture());
-        assertEquals(prompts.getAllValues().getFirst().snapshot(), prompts.getValue().snapshot());
-        assertTrue(prompts.getValue().systemInstruction().contains("updates.location"));
-        assertTrue(prompts.getValue().systemInstruction().contains("JSON 对象顶层"));
+        verify(narrativeProvider, times(3)).respond(prompts.capture());
+        assertEquals(prompts.getAllValues().getFirst().snapshot(), prompts.getAllValues().get(1).snapshot());
+        assertTrue(prompts.getAllValues().get(1).systemInstruction().contains("updates.location"));
+        assertTrue(prompts.getAllValues().get(1).systemInstruction().contains("JSON 对象顶层"));
         verify(gameRepository).saveOpening(any(), any());
         upstream.verify();
     }
@@ -839,8 +835,8 @@ class AIgameApplicationTests {
         NarrativeApplicationService.NarratedTurn openedGame = initialization.confirm(session.id(), form.version());
         assertEquals("城门打开了。", openedGame.narration());
         ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
-        verify(narrativeProvider, times(NarrativeApplicationService.MAX_MODEL_ATTEMPTS + 1)).respond(prompts.capture());
-        assertEquals(prompts.getAllValues().getFirst().snapshot(), prompts.getValue().snapshot());
+        verify(narrativeProvider, times(NarrativeApplicationService.MAX_MODEL_ATTEMPTS + 2)).respond(prompts.capture());
+        assertEquals(prompts.getAllValues().getFirst().snapshot(), prompts.getAllValues().get(NarrativeApplicationService.MAX_MODEL_ATTEMPTS).snapshot());
         verify(gameRepository).saveOpening(any(), any());
     }
 
@@ -882,9 +878,9 @@ class AIgameApplicationTests {
         assertEquals("complete", complete.path("type").asText());
         JsonNode response = complete.at("/result/opening");
         assertEquals(exhaustDescription, response.path("receiptOnly").asBoolean());
-        String expectedNarration = exhaustDescription ? "第 1 天上午，消耗 1 份口粮。\n玛拉已登场。" : story.narration();
+        String expectedNarration = exhaustDescription ? "玛拉已登场。" : story.narration();
         if (exhaustDescription) {
-            assertTrue(response.path("narration").asText().contains("消耗 1 份口粮"));
+            assertFalse(response.path("narration").asText().contains("消耗 1 份口粮"));
             assertTrue(response.path("narration").asText().contains("玛拉已登场。"));
         } else assertEquals(expectedNarration, response.path("narration").asText());
 
@@ -892,14 +888,14 @@ class AIgameApplicationTests {
         assertEquals(opening, initialization.confirm(session.id(), form.version()));
         assertEquals(opening.instance().gameId(), response.at("/game/gameId").asText());
         assertEquals(exhaustDescription, opening.receiptOnly());
-        assertEquals(List.of("period_ration", "npc_registered"),
+        assertEquals(List.of("npc_registered"),
                 opening.confirmedEvents().stream().map(event -> event.type()).toList());
         assertEquals(response.path("narration").asText(), opening.narration());
         assertEquals(1, opening.instance().revision());
         GameInstance<?> saved = gameRepository.load(opening.instance().gameId()).orElseThrow();
         assertEquals(opening.instance().revision(), saved.revision());
         ApState savedState = (ApState) saved.rulesetState();
-        assertEquals(2, savedState.player().inventory().foodCount());
+        assertEquals(3, savedState.player().inventory().foodCount());
         assertEquals(List.of("mara"), savedState.systems().npcs().stream().map(npc -> npc.npcId()).toList());
         verify(gameRepository).saveOpening(any(), any());
 
@@ -1206,7 +1202,7 @@ class AIgameApplicationTests {
         GameInstance<?> advanced = gameRepository.load(gameId).orElseThrow();
         ApState advancedState = (ApState) advanced.rulesetState();
         assertFalse(advancedState.systems().npcs().getFirst().interactions().isEmpty());
-        assertEquals(1, advancedState.player().inventory().foodCount());
+        assertEquals(3, advancedState.player().inventory().foodCount());
 
         requestRewind(gameId, target, 6).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REVISION_MISMATCH"));
@@ -1270,7 +1266,7 @@ class AIgameApplicationTests {
         NarrativeResponse travel = new NarrativeResponse("你走到瞭望塔。", null, List.of("观察四周"),
                 Map.of("location", new InitializationValue.Text("山坡瞭望塔"), "region", new InitializationValue.Text("北岭")));
         NarrativeResponse idle = new NarrativeResponse("你查看着周围。", null, List.of("继续观察"));
-        when(narrativeProvider.respond(any())).thenReturn(arrive, meet, idle, accept, idle, travel, idle);
+        when(narrativeProvider.respond(any())).thenReturn(arrive, idle, meet, idle, accept, idle, travel, idle);
 
         UUID target = UUID.randomUUID();
         String original = "我离开石桥镇，去北岸码头。";
@@ -1366,7 +1362,7 @@ class AIgameApplicationTests {
         mockMvc.perform(get("/api/games/{gameId}", gameId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value(3))
                 .andExpect(jsonPath("$.history.turns").isEmpty())
-                .andExpect(httpResult -> assertEquals(2, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
+                .andExpect(httpResult -> assertEquals(3, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
     }
 
     /** 发送一次确认回溯的 HTTP 请求。
@@ -1390,14 +1386,14 @@ class AIgameApplicationTests {
                 .thenThrow(NarrativeProviderException.invalidOutput("无效格式", null))
                 .thenReturn(badQuest, new NarrativeResponse("记录员请你先向守备官咨询。", null, List.of("去问守备官")));
         List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "我接北墙巡夜。");
-        assertEquals(List.of("started", "attempt_failed", "attempt_failed", "complete"), eventTypes(events));
+        assertEquals(List.of("started", "attempt_failed", "attempt_failed", "committed", "complete"), eventTypes(events));
         assertEquals(1, events.get(1).path("attempt").asInt());
         assertEquals(2, events.get(2).path("attempt").asInt());
         assertEquals(1, events.getLast().at("/result/game/revision").asInt());
         ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
-        verify(narrativeProvider, times(3)).respond(prompts.capture());
-        assertTrue(prompts.getAllValues().stream().allMatch(prompt -> prompt.singleAttempt()
-                && prompt.userInput().equals("我接北墙巡夜。") && prompt.snapshot().equals(prompts.getValue().snapshot())));
+        verify(narrativeProvider, times(4)).respond(prompts.capture());
+        assertTrue(prompts.getAllValues().subList(0, 3).stream().allMatch(prompt -> prompt.singleAttempt()
+                && prompt.userInput().equals("我接北墙巡夜。") && prompt.snapshot().equals(prompts.getAllValues().getFirst().snapshot())));
         assertTrue(prompts.getAllValues().get(1).systemInstruction().contains("上一次回复不符合协议"));
         assertTrue(prompts.getAllValues().get(2).systemInstruction().contains("引擎动作被拒绝"));
     }
@@ -1446,7 +1442,7 @@ class AIgameApplicationTests {
         mockMvc.perform(get("/api/games/{gameId}", gameId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value(1))
                 .andExpect(jsonPath("$.world.period").value("afternoon"))
-                .andExpect(httpResult -> assertEquals(1, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
+                .andExpect(httpResult -> assertEquals(3, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
         mockMvc.perform(get("/api/games/{gameId}/scene-background", gameId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.typeLabels.unconfirmed_dungeon").doesNotExist());
         verify(narrativeProvider, times(10)).respond(any());
@@ -1811,6 +1807,147 @@ class AIgameApplicationTests {
         assertEquals(1, events.getLast().at("/result/game/revision").asInt());
         assertTrue(events.getLast().at("/result/receiptOnly").asBoolean());
         verify(narrativeProvider, times(10)).respond(any());
+    }
+
+    /** 空动作提案只作临时材料，正式归档先保存无变化回执再更新结果正文。 */
+    @Test
+    void off03ActionlessDraftNeverBecomesHistoryOrScene() throws Exception {
+        String gameId = "off03-draft-" + UUID.randomUUID();
+        openApInTown(gameId);
+        GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
+        when(narrativeProvider.respond(any())).thenAnswer(invocation -> {
+            NarrativePrompt prompt = invocation.getArgument(0);
+            if (!prompt.confirmedOnly()) return new NarrativeResponse("药已喝完，还收了十文。", null, List.of("收钱"), Map.of(),
+                    new SceneDescription("fake_scene", "虚构地点", "已经交药的柜台", true));
+            assertEquals("none", prompt.snapshot().turnResult().ruleResult());
+            assertTrue(prompt.snapshot().turnResult().worldChanges().isEmpty());
+            assertTrue(gameRepository.history(gameId).turns().getLast().display().receiptOnly());
+            assertFalse(mapper.writeValueAsString(gameRepository.history(gameId)).contains("药已喝完"));
+            return new NarrativeResponse("本次还没有交药或收钱，可以继续商量。", null, List.of("继续商量"));
+        });
+        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "我想先问一问。");
+        assertEquals(List.of("started", "committed", "complete"), eventTypes(events));
+        assertTrue(events.get(1).at("/result/receiptOnly").asBoolean());
+        assertTrue(events.get(1).at("/result/narration").asText().contains("没有确认新的规则变化"));
+        assertEquals("本次还没有交药或收钱，可以继续商量。", events.getLast().at("/result/narration").asText());
+        assertEquals(before.rulesetState(), gameRepository.load(gameId).orElseThrow().rulesetState());
+        assertFalse(mapper.writeValueAsString(gameRepository.history(gameId)).contains("药已喝完"));
+        mockMvc.perform(get("/api/games/{gameId}/scene-background", gameId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.typeLabels.fake_scene").doesNotExist());
+        verify(narrativeProvider, times(2)).respond(any());
+    }
+
+    /** 动作拒绝后回退空动作时，把未执行事实提供给结果描写，不发布回退草稿。 */
+    @Test
+    void off03RejectedActionThenNullRetainsFailureFacts() throws Exception {
+        String gameId = "off03-reject-" + UUID.randomUUID();
+        openApInTown(gameId);
+        GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
+        AtomicInteger proposals = new AtomicInteger();
+        when(narrativeProvider.respond(any())).thenAnswer(invocation -> {
+            NarrativePrompt prompt = invocation.getArgument(0);
+            if (!prompt.confirmedOnly()) return proposals.getAndIncrement() == 0
+                    ? new NarrativeResponse("已用药。", new ActionIntent("use_item", "", List.of(new ActionIntent.Argument("itemId", new InitializationValue.Text("missing-item")))), List.of("继续"))
+                    : new NarrativeResponse("交易成功，钱药已经交接。", null, List.of("把新药收好"));
+            assertEquals("none", prompt.snapshot().turnResult().ruleResult());
+            assertTrue(prompt.snapshot().turnResult().lastRejection().explanation().contains("missing-item"));
+            assertEquals("ENGINE_ACTION_REJECTED", prompt.snapshot().turnResult().lastRejection().reason());
+            return new NarrativeResponse("指定物品不存在，本轮没有用药或交接。", null, List.of("查看背包"));
+        });
+        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "使用我指定的药。");
+        assertEquals(List.of("started", "attempt_failed", "committed", "complete"), eventTypes(events));
+        assertEquals(before.rulesetState(), gameRepository.load(gameId).orElseThrow().rulesetState());
+        assertFalse(mapper.writeValueAsString(gameRepository.history(gameId)).contains("交易成功"));
+        verify(narrativeProvider, times(3)).respond(any());
+    }
+
+    /** 只有世界字段变化时也根据实际结果描写，不因引擎事件为空直接发布初稿。 */
+    @Test
+    void off03WorldOnlyChangeGetsConfirmedDescription() throws Exception {
+        String gameId = "off03-world-" + UUID.randomUUID();
+        openApInTown(gameId);
+        GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
+        when(narrativeProvider.respond(any())).thenAnswer(invocation -> {
+            NarrativePrompt prompt = invocation.getArgument(0);
+            if (!prompt.confirmedOnly()) return new NarrativeResponse("已经到桥头，还拿了新药。", null, List.of("服新药"), Map.of(
+                    "location", new InitializationValue.Text("镇东木桥"), "unknown", new InitializationValue.Text("不会生效")));
+            assertEquals("none", prompt.snapshot().turnResult().ruleResult());
+            assertTrue(prompt.snapshot().turnResult().worldChanges().stream().anyMatch(change -> change.field().equals("location") && change.after().equals("镇东木桥")));
+            assertFalse(prompt.snapshot().turnResult().worldChanges().stream().anyMatch(change -> change.field().equals("unknown")));
+            return new NarrativeResponse("你走到镇东木桥，没有交接物品。", null, List.of("观察木桥"));
+        });
+        JsonNode response = mapper.readTree(mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("expectedRevision", 0, "playerInput", "走到镇东木桥"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertEquals("你走到镇东木桥，没有交接物品。", response.path("narration").asText());
+        assertEquals("镇东木桥", response.at("/game/world/location").asText());
+        assertEquals(before.rulesetState(), gameRepository.load(gameId).orElseThrow().rulesetState());
+        verify(narrativeProvider, times(2)).respond(any());
+    }
+
+    /** 无规则变化回合的描写耗尽时保留可信回执，重连不得重算或重调模型。 */
+    @Test
+    void off03NoChangeDescriptionExhaustionRecoversReceipt() throws Exception {
+        String gameId = "off03-empty-" + UUID.randomUUID();
+        openApInTown(gameId);
+        GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
+        when(narrativeProvider.respond(any())).thenReturn(new NarrativeResponse("十文已经到账。", null, List.of("收好钱")))
+                .thenThrow(NarrativeProviderException.invalidOutput("模拟描写失败", null));
+        UUID turnId = UUID.randomUUID();
+        Map<String, Object> payload = Map.of("expectedRevision", 0, "playerInput", "问一下价格。");
+        List<JsonNode> events = stream(mockMvc, gameId, turnId, payload);
+        assertFailedAttempts(events.subList(2, events.size() - 1), 2, 10);
+        assertTrue(events.getLast().at("/result/receiptOnly").asBoolean());
+        assertTrue(events.getLast().at("/result/narration").asText().contains("没有确认新的规则变化"));
+        assertFalse(mapper.writeValueAsString(gameRepository.history(gameId)).contains("十文已经到账"));
+        assertEquals(before.rulesetState(), gameRepository.load(gameId).orElseThrow().rulesetState());
+        MockMvc fresh = MockMvcBuilders.standaloneSetup(new NarrationStreamController(narrativeApplication)).build();
+        assertEquals(events.getLast().path("result"), stream(fresh, gameId, turnId, payload).getLast().path("result"));
+        verify(narrativeProvider, times(10)).respond(any());
+    }
+
+    /** 无动作开场仍需正式描写，建档之前不发布候选正文。 */
+    @Test
+    void off03OpeningNeverReturnsUnconfirmedDraft() throws Exception {
+        String gameId = "off03-opening-" + UUID.randomUUID();
+        openApInTown(gameId);
+        GameInstance<?> initial = gameRepository.load(gameId).orElseThrow();
+        when(narrativeProvider.respond(any())).thenAnswer(invocation -> {
+            NarrativePrompt prompt = invocation.getArgument(0);
+            if (!prompt.confirmedOnly()) return new NarrativeResponse("开场已送出十枚。", null, List.of("收钱"));
+            assertTrue(prompt.snapshot().turnResult() != null);
+            return new NarrativeResponse("你站在镇中，尚未交接钱款。", null, List.of("观察四周"));
+        });
+        assertEquals("你站在镇中，尚未交接钱款。", narrativeApplication.prepareOpening(initial, "zh-CN").narration());
+        verify(narrativeProvider, times(2)).respond(any());
+        assertEquals(initial, gameRepository.load(gameId).orElseThrow());
+    }
+
+    /** 正式描写不能再次结算或把已保存的结果反转成未执行澄清。
+     * @param invalidKind 动作、世界更新或澄清三种非法结果
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"action", "updates", "needs_input"})
+    void off03FinalDescriptionCannotSubmitChanges(String invalidKind) throws Exception {
+        String gameId = "off03-final-" + UUID.randomUUID();
+        openApInTown(gameId);
+        GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
+        AtomicInteger descriptions = new AtomicInteger();
+        when(narrativeProvider.respond(any())).thenAnswer(invocation -> {
+            NarrativePrompt prompt = invocation.getArgument(0);
+            if (!prompt.confirmedOnly()) return new NarrativeResponse("准备对话。", null, List.of("继续"));
+            if (descriptions.getAndIncrement() == 0) return new NarrativeResponse("结果中再次修改。",
+                    invalidKind.equals("action") ? new ActionIntent("rest", "", List.of()) : null, List.of("继续"),
+                    invalidKind.equals("updates") ? Map.of("location", new InitializationValue.Text("非法地点")) : Map.of(),
+                    null, invalidKind.equals("needs_input") ? "needs_input" : "propose");
+            return new NarrativeResponse("没有交接，仍在原地。", null, List.of("继续对话"));
+        });
+        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "问一句话。");
+        assertEquals(List.of("started", "committed", "attempt_failed", "complete"), eventTypes(events));
+        assertEquals(before.rulesetState(), gameRepository.load(gameId).orElseThrow().rulesetState());
+        assertEquals(before.worldState().location(), gameRepository.load(gameId).orElseThrow().worldState().location());
+        assertEquals(1, gameRepository.load(gameId).orElseThrow().revision());
+        verify(narrativeProvider, times(3)).respond(any());
     }
 
     /** 验证一段失败事件的类型和连续尝试序号。

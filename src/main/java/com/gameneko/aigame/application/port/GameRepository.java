@@ -63,7 +63,7 @@ public interface GameRepository {
          * @param outcomes 已确认事件的玩家可读结果，可为空列表
          */
         public static Narration receipt(List<String> outcomes) {
-            String text = outcomes.isEmpty() ? "本轮状态已更新。" : String.join("\n", outcomes);
+            String text = outcomes.isEmpty() ? "本轮已记录，没有确认新的规则变化。" : String.join("\n", outcomes);
             return new Narration(text, List.of("继续行动", "观察四周", "查看状态"), true);
         }
     }

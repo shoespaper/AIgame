@@ -33,7 +33,7 @@ class NarrativeFeatureTests {
         var actions = engine.supportedActions();
         var service = new DefaultNarrationService(prompt -> new NarrativeResponse(
                 "就绪。", new ActionIntent("socialize", "", List.of()), List.of("继续前进")));
-        assertEquals("socialize", service.narrate(request(), actions).action().type());
+        assertEquals("socialize", service.proposeOnce(request(), actions, null).action().type());
     }
 
     @Test
@@ -41,7 +41,7 @@ class NarrativeFeatureTests {
         ApGameEngineRuntime engine = new ApGameEngineRuntime();
         var actions = engine.supportedActions();
         var service = new DefaultNarrationService(prompt -> new NarrativeResponse("夜色降临。", null, List.of("继续前进")));
-        var response = service.narrate(request(), actions);
+        var response = service.proposeOnce(request(), actions, null);
         assertTrue(response.action() == null);
     }
 

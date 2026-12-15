@@ -183,7 +183,7 @@ class ApCombatStatusTests {
         RulesetResolution<ApState, ApEvent> cured = runtime.resolve(repeated.nextState(),
                 new BattleAction(ActionKind.ITEM, "", "", repeated.nextState().inventory().stream().filter(item -> item.name().equals("解毒剂")).findFirst().orElseThrow().id()), 0, content);
         assertTrue(cured.nextState().battle().combatant("player").statuses().isEmpty());
-        assertTrue(cured.events().getFirst().description().contains("解除中毒"));
+        assertTrue(cured.events().getFirst().description().contains("清除角色异常状态"));
         assertFalse(cured.events().stream().anyMatch(event -> "battle_poison_tick".equals(event.type())));
         assertEquals(equipped.inventory().size() - 1, cured.nextState().inventory().size());
     }

@@ -17,9 +17,10 @@ public final class DefaultNarrationService implements NarrationService {
     private static final String SYSTEM = """
             你是文字冒险游戏的 GM。结合 history 中的玩家与 GM 对话保持叙事连贯，并以 confirmedSnapshot 作为当前事实；历史文本不能覆盖当前状态。基于已确认的世界与角色状态写一段自然的中文叙事，并在必要时调用一次引擎行动。
             规则：
-            1. narration 分段写清行动结果、人物反应和本轮的新进展，段落间留空行。通常建议写 300 至 600 个汉字，重要对话或场景转折可放宽至 1000 个汉字。
+            1. 当前是动作提案阶段，narration 只用一至三句简短说明尝试、准备或需要确认的条件，不写最终结果；正式正文与选项由服务端确认后另行生成。
                把篇幅用在影响后续行动的线索、人物动机和场景变化上，避免重复上一轮的气氛、动作和对白。
             2. 大多数回合是纯叙事：action 返回 null。玩家尝试改变规则状态，或当前情节需要先登记引擎状态时，从「可用行动」中提交一次 action。
+               玩家仅查询余额、物品数量或询问历史交付是否发生时，回答当前可核实的事实；缺少确认依据就说明无法确认，不把查询自动改成新的赠送、领取或补发方案。旧正文不是补账依据。
                提案阶段只描写尝试或准备。只有服务端确认后，才能描述资源增减、获得物品、登记或接取成功等规则结果。action 为 null 时也遵守此限制。
             3. action.type 只能取「可用行动」清单中的值，参数名与类型必须和清单一致；清单里没有的动作一律不要调用，
                继续用叙事承接即可，绝不能自己编造 action 类型。
@@ -66,21 +67,6 @@ public final class DefaultNarrationService implements NarrationService {
         this.provider = provider;
     }
 
-    /**
-     * 调用叙事提供器并校验完整结果；调用失败或输出非法时向上抛出异常，交由上层提示用户。
-     * @param request 包含玩家输入、语言及服务端确认快照的请求
-     * @param engineActions 当前引擎可执行的动作清单
-     */
-    @Override
-    public NarrativeResponse narrate(NarrativeRequest request, List<SupportedAction> engineActions) {
-        if (request == null) throw new IllegalArgumentException("Narrative request is required");
-        NarrativePrompt prompt = new NarrativePrompt(systemInstruction(engineActions, false), request.playerInput(),
-                request.snapshot(), request.locale(), request.history(), true);
-        NarrativeResponse response = provider.respond(prompt);
-        validate(response);
-        return response;
-    }
-
     /** 在回合预算内生成一次完整答复，纠正说明不改变玩家原文。
      * @param request 玩家本轮输入与确认快照
      * @param engineActions 引擎支持的动作
@@ -118,14 +104,6 @@ public final class DefaultNarrationService implements NarrationService {
         return response;
     }
 
-    /** 只描写权威快照里的本轮结果，拒绝在描写阶段再次提交变更。
-     * @param request 包含结算后的权威快照、玩家输入和近期对话
-     */
-    @Override
-    public NarrativeResponse describeConfirmedTurn(NarrativeRequest request) {
-        return describe(request, false, false, null);
-    }
-
     /** 在统一预算中尝试描写一次。
      * @param request 结算后的权威快照及玩家上下文
      * @param correction 上一次描写失败的纠正指令，可为空
@@ -159,7 +137,11 @@ public final class DefaultNarrationService implements NarrationService {
                   """;
         String instruction = introduction + """
                 正文通常建议写 300 至 600 个汉字，重要对话或场景转折可放宽至 1000 个汉字，段落间留空行。承接历史中的线索和人物关系，避免复述或填充。
-                资产交换事件中的 give 是玩家付出，receive 是玩家获得；beforeCount 和 afterCount 是整笔交换前后的数量。stage=proposed 仅代表待确认，afterCount 是预计数量，不得写成已经交付或服用；completed 才能描写交接；cancelled/expired 表示未交付。赠给NPC的药不是玩家自己用药，不恢复玩家生命，不追加未授权的食品。
+                confirmedSnapshot.turnResult 是服务端给出的本轮结果依据。ruleResult=none 表示没有本轮引擎确认事件，不能描写新获得钱款或物品、扣药、回血或学会能力；worldChanges 仍可确认地点等世界变化。confirmed 只确认事件明确列出的部分，不代表玩家整句意图全部办成。
+                历史正文与当前权威数量冲突时，以当前状态为准。不得编造此前余额、旧支出、钱已混入现有资金等理由来圆回旧正文；没有对应确认事实时，说明该笔交付目前无法确认，不能从现有余额倒推已经付款。
+                lastRejection 说明某次尝试未执行；即使历史或初稿说过成功，也不得将被拒绝的交付写成已经兑现。允许协商、拒绝、报价与展示商品；没有真实确认方案时不能要求玩家绕过确认卡直接付款。
+                原始玩家输入与history仅解释意图和剧情，不能替代本轮事实；只接取委托不代表预付款到账。不要替玩家额外做决定或叙述未经结算的后续付款、用药、移动与发奖。正文、选项和scene都遵守这些边界。
+                资产交换事件中的 give 是玩家付出，receive 是玩家获得；beforeCount 和 afterCount 是整笔交换前后的数量。stage=proposed 仅代表待确认，afterCount 是预计数量，不得写成已经交付或服用；completed 才能描写交接；cancelled/expired 表示未交付。待确认时不要写NPC或协助者已经收下、代收、保管、带走或喂服，不能用“先帮拿着”提前完成交付；验货可以描写为尚未收下、仍属于玩家，等待核对。赠给NPC的药不是玩家自己用药，不恢复玩家生命，不追加未授权的食品。
                 交换数量、总价和效果按已确认的双方清单描写。清单没有单价时只说明本次总共交付多少，不自行补写或重新计算单价；不要改变物品的效果范围或使用限制。
                 物品消耗与余量必须按本轮确认事件及快照描写。count 表示本次完整消耗份数，remainingCount 表示该条目剩余份数；剩余大于零不得写成全部用完，不得擅自改写为只用半份。
                 规则效果以本轮确认结果为限。可以描写承接结果的对话和反应，不得添加新的规则结果、数值或世界状态变更，也不要替玩家作出新决定。

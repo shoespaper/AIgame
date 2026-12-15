@@ -134,6 +134,18 @@ class ApInventoryRulesTests {
         assertThrows(IllegalArgumentException.class, () -> ApItemProtocol.read(node));
     }
 
+    /** 效果类型说明与实际校验共用字段定义，纠错明确指出布尔字段。 */
+    @Test
+    void effectTypeHintsIdentifyRejectedBooleanLists() throws Exception {
+        assertTrue(ApItemProtocol.instruction().contains("clearStatuses（布尔值true/false）"));
+        JsonNode wrong = mapper.readTree("{\"name\":\"解毒剂\",\"type\":\"consumable\",\"count\":1,\"effects\":{\"clearStatuses\":[\"poison\"]}}");
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class, () -> ApItemProtocol.read(wrong));
+        assertTrue(failure.getMessage().contains("effects.clearStatuses"));
+        assertTrue(failure.getMessage().contains("true/false"));
+        ApItem valid = ApItemProtocol.read(mapper.readTree("{\"name\":\"解毒剂\",\"type\":\"consumable\",\"count\":1,\"effects\":{\"clearStatuses\":true}}"));
+        assertTrue(valid.effects().clearStatuses());
+    }
+
     /** 通用协议边界与模型提示共用定义，拒绝超长、超深与空值。 */
     @Test
     void protocolBoundaries() throws Exception {

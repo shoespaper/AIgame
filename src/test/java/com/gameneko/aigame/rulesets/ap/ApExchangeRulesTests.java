@@ -39,7 +39,7 @@ class ApExchangeRulesTests {
     /** 满血时也能赠药，确认才扣除，不恢复玩家生命或改变状态。 */
     @Test
     void giftIsNotSelfUse() throws Exception {
-        ApState full = initial.withVitality(initial.hpMax(), initial.spMax()).withSystems(initial.systems().withHunger(true));
+        ApState full = initial.withVitality(initial.hpMax(), initial.spMax()).withSystems(initial.systems().withMealState(1, "1:daylight", false));
         ApItem potion = item(full, "基础药水");
         ApState offered = offer(full, List.of(payment(potion, 1)), List.of());
         assertEquals(full.player(), offered.player());
@@ -54,7 +54,7 @@ class ApExchangeRulesTests {
         assertEquals(full.hpCurrent(), completed.nextState().hpCurrent());
         assertEquals(full.spCurrent(), completed.nextState().spCurrent());
         assertEquals(full.statusEffects(), completed.nextState().statusEffects());
-        assertTrue(completed.nextState().systems().hungry());
+        assertEquals(1, completed.nextState().systems().hungerLevel());
         assertNull(completed.nextState().systems().pendingExchange());
         assertEquals(offered.systems().pendingExchange().id(), ((InitializationValue.Text) completed.events().getFirst().details().get("exchangeId")).value());
         assertEquals(3, rows(completed, "give").get(0).path("beforeCount").asLong());
@@ -96,12 +96,12 @@ class ApExchangeRulesTests {
     /** 购买多种食物不触发进食或饥饿解除。 */
     @Test
     void buyFoodDoesNotEatIt() {
-        ApState hungry = initial.withSystems(initial.systems().withHunger(true));
+        ApState hungry = initial.withSystems(initial.systems().withMealState(1, "1:daylight", false));
         ApState offered = offer(hungry, List.of(payment(item(hungry, "铜币"), 3)), List.of(food("面包", 2), food("肉干", 1)));
         ApState after = choose(offered, true).nextState();
         assertEquals(52, after.player().inventory().copper());
         assertEquals(6, after.player().inventory().foodCount());
-        assertTrue(after.systems().hungry());
+        assertEquals(1, after.systems().hungerLevel());
         assertEquals(hungry.hpCurrent(), after.hpCurrent());
     }
 

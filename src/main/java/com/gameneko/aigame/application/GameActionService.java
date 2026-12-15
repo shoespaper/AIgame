@@ -9,6 +9,7 @@ import com.gameneko.aigame.content.WorldDefinition;
 import com.gameneko.aigame.engine.*;
 import com.gameneko.aigame.engine.EngineResolution.TimeAdvance;
 import com.gameneko.aigame.narrative.NarrativeSnapshot;
+import com.gameneko.aigame.narrative.TurnResult;
 import com.gameneko.aigame.narrative.NarrativeSnapshotFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -112,22 +113,20 @@ public final class GameActionService {
                         ? loaded.withRevision(loaded.revision() + 1) : result.instance();
                 List<NarrativeSnapshot.ConfirmedEvent> events = NarrativeSnapshotFactory.fromConfirmed(next,
                         result.events(), result.worldEvents(), null).confirmedEvents();
-                Narration display = events.isEmpty() && draft.proposed() != null
-                        ? draft.proposed() : Narration.receipt(events.stream().map(NarrativeSnapshot.ConfirmedEvent::outcome).toList());
+                Narration display = Narration.receipt(result.turnResult().receiptLines(events.stream().map(NarrativeSnapshot.ConfirmedEvent::outcome).toList()));
                 repository.saveTurn(loaded, next, new TurnEntry(draft.input(), next.revision(), display,
                         result.events(), result.worldEvents()));
-                return new AppliedAction(next, result.events(), result.worldEvents());
+                return new AppliedAction(next, result.events(), result.worldEvents(), result.turnResult());
             }
             if (result.instance().revision() != loaded.revision()) repository.save(result.instance());
             return result;
         }
     }
 
-    /** 将用于归档的玩家输入与未结算的模型提案交给结算层。
+    /** 将用于归档的玩家输入交给结算层，不携带候选正文。
      * @param input 本轮稳定标识和玩家输入
-     * @param proposed 模型提案的正文，直执行时为空
      */
-    record TurnDraft(TurnInput input, Narration proposed) {}
+    record TurnDraft(TurnInput input) {}
 
     /** 在给定权威实例上计算叙事结算，由调用者决定何时提交存档。
      * @param loaded 结算前的权威实例，可为尚未保存的开局游戏
@@ -153,11 +152,11 @@ public final class GameActionService {
                 requireNoPendingConfirmation(loaded, choices(runtime, loaded.rulesetState()));
                 validateActionlessNarration(runtime, loaded);
             }
-            if (accepted.isEmpty()) return new AppliedAction(loaded, List.of(), List.of());
+            if (accepted.isEmpty()) return new AppliedAction(loaded, List.of(), List.of(), TurnResult.from(loaded.worldState(), loaded.worldState(), false));
             long revision = loaded.revision() + 1;
             WorldState world = loaded.worldState().applyWorldUpdates(accepted).withRevision(revision);
             GameInstance<?> next = loaded.withProgress(world, loaded.rulesetState());
-            return new AppliedAction(next, List.of(), List.of());
+            return new AppliedAction(next, List.of(), List.of(), TurnResult.from(loaded.worldState(), next.worldState(), false));
         }
         if (loaded.rulesetId() == null) {
             throw GameRequestException.action(GameRequestException.Code.ENGINE_REQUIRED, "engine_required",
@@ -193,7 +192,7 @@ public final class GameActionService {
         }
         nextWorld = nextWorld.applyWorldUpdates(accepted).withRevision(nextRevision);
         GameInstance<?> next = loaded.withProgress(nextWorld, nextState);
-        return new AppliedAction(next, confirmed, newEvents);
+        return new AppliedAction(next, confirmed, newEvents, TurnResult.from(loaded.worldState(), nextWorld, !confirmed.isEmpty()));
     }
 
     /** 获取实例选中的引擎运行时。
@@ -307,8 +306,9 @@ public final class GameActionService {
      * @param instance 结算后的权威实例
      * @param events 引擎确认事件
      * @param worldEvents 本轮新增的世界确认事件
+     * @param turnResult 本轮服务端派生的结果依据
      */
-    public record AppliedAction(GameInstance<?> instance, List<ConfirmedEvent> events, List<WorldEvent> worldEvents) {
+    public record AppliedAction(GameInstance<?> instance, List<ConfirmedEvent> events, List<WorldEvent> worldEvents, TurnResult turnResult) {
         /** 复制确认事件集合，防止外部修改结算结果。 */
         public AppliedAction { events = List.copyOf(events); worldEvents = List.copyOf(worldEvents); }
     }

@@ -64,9 +64,9 @@ class NarrativeUpdatesTests {
         repository.save(initial);
         assertEquals(List.of("石桥镇"), initial.worldState().visitedLocations());
         var responses = new ArrayDeque<>(List.of(
-                response(Map.of("location", text("古堡"), "region", text("雾谷废墟"), "name", text("新世界"))),
-                response(Map.of("location", text("石桥镇"), "region", new InitializationValue.Flag(false), "time", text("黄昏"))),
-                response(Map.of("visitedLocations", text("古堡"), "mainQuest", text("寻找钥匙")))));
+                response(Map.of("location", text("古堡"), "region", text("雾谷废墟"), "name", text("新世界"))), response(Map.of()),
+                response(Map.of("location", text("石桥镇"), "region", new InitializationValue.Flag(false), "time", text("黄昏"))), response(Map.of()),
+                response(Map.of("visitedLocations", text("古堡"), "mainQuest", text("寻找钥匙"))), response(Map.of())));
         var service = service(repository, responses);
         var first = service.narrate("travel", 0, "去古堡", "zh-CN");
         assertEquals(1, first.instance().revision());
@@ -84,14 +84,14 @@ class NarrativeUpdatesTests {
         assertEquals(List.of("石桥镇", "古堡"), loaded.worldState().visitedLocations());
     }
 
-    /** 验证区域可在开场写入，只有错误类型或未知字段时跳过保存和版本推进。 */
+    /** 验证开场可设置区域，非法字段不改变世界事实，普通对话仍按回合归档。 */
     @Test
     void invalidFieldsAreIgnoredIndependentlyAndOpeningCanSetLocation() {
         var repository = repository();
         WorldState world = new WorldInitializationService(catalog).initialize("isekai_grey");
         GameInstance<?> initial = GameInstance.narrativeOnly("opening", world);
         var responses = new ArrayDeque<>(List.of(
-                response(Map.of("location", text("石桥镇"), "region", text("town"))),
+                response(Map.of("location", text("石桥镇"), "region", text("town"))), response(Map.of()),
                 response(Map.of("region", new InitializationValue.IntegerNumber(1), "weather", text("雨"), "season", text("冬"),
                         "unknown", text("无效")))));
         var service = service(repository, responses);
@@ -101,9 +101,9 @@ class NarrativeUpdatesTests {
         assertTrue(repository.load("opening").isEmpty());
         repository.save(opening.instance());
         var turn = service.narrate("opening", 1, "观察", "zh-CN");
-        assertEquals(opening.instance(), turn.instance());
+        assertEquals(opening.instance().withRevision(2), turn.instance());
         assertEquals("town", turn.instance().worldState().currentRegion());
-        assertEquals(opening.instance().worldState(), turn.instance().worldState());
+        assertEquals(opening.instance().worldState().withRevision(2), turn.instance().worldState());
     }
 
     /** 验证开场瞬时失败会在本次确认内重试，写档恢复时并发确认只提交一次。
@@ -117,7 +117,7 @@ class NarrativeUpdatesTests {
                 new DefaultNarrationService(prompt -> {
                     assertEquals(new CharacterProfile("凯尔", 19, "未指定", "商队向导"), prompt.snapshot().character());
                     if (openingCalls.incrementAndGet() == 1) throw new NarrativeProviderException("模型暂时不可用", true);
-                    return response(Map.of("location", text("石桥镇"), "region", text("town")));
+                    return response(prompt.confirmedOnly() ? Map.of() : Map.of("location", text("石桥镇"), "region", text("town")));
                 }), new GameActionService(repository, catalog, engines));
         GameInitializationFlow flow = new GameInitializationFlow(new GameInitializationSchemaService(catalog, engines),
                 new GameInstanceService(new WorldInitializationService(catalog), catalog, engines),
@@ -130,7 +130,7 @@ class NarrativeUpdatesTests {
 
         repository.failNextSave = true;
         assertThrows(GamePersistenceException.class, () -> flow.confirm(started.id(), checked.version()));
-        assertEquals(2, openingCalls.get());
+        assertEquals(3, openingCalls.get());
         assertEquals(0, repository.writes);
         GameInstance<?> prepared = repository.lastAttempt;
         assertEquals(1, prepared.revision());
@@ -144,7 +144,7 @@ class NarrativeUpdatesTests {
             assertSame(first, flow.confirm(started.id(), checked.version()));
             assertSame(prepared, first.instance());
             assertEquals("石桥镇", repository.load(prepared.gameId()).orElseThrow().worldState().location());
-            assertEquals(2, openingCalls.get());
+            assertEquals(3, openingCalls.get());
             assertEquals(1, repository.writes);
         }
     }
@@ -222,7 +222,7 @@ class NarrativeUpdatesTests {
         assertEquals(saved.character(), disk.load(saved.gameId()).orElseThrow().character());
         assertEquals("冒险开始。", result.opening().narration());
         assertEquals(6, proposals.get());
-        assertEquals(2, openingCalls.get());
+        assertEquals(3, openingCalls.get());
         assertEquals(1, repository.writes);
         assertEquals("isekai", registry.world(saved.gameId()).path("template_id").asText());
     }
@@ -340,7 +340,10 @@ class NarrativeUpdatesTests {
      * @return 可结算并持久化的叙事服务
      */
     private NarrativeApplicationService service(GameRepository repository, ArrayDeque<NarrativeResponse> responses) {
-        return new NarrativeApplicationService(repository, catalog, new DefaultNarrationService(prompt -> responses.removeFirst()),
+        return new NarrativeApplicationService(repository, catalog, new DefaultNarrationService(prompt -> {
+                    if (responses.isEmpty()) throw NarrativeProviderException.invalidOutput("模拟回复已用尽", null);
+                    return responses.removeFirst();
+                }),
                 new GameActionService(repository, catalog, engines));
     }
 
@@ -382,6 +385,13 @@ class NarrativeUpdatesTests {
         @Override public Optional<GameInstance<?>> load(String gameId) {
             return Optional.<GameInstance<?>>ofNullable(saved).filter(instance -> instance.gameId().equals(gameId));
         }
+
+        /** 以本轮最终状态模拟一次原子提交。
+         * @param before 提交前状态
+         * @param after 提交后状态
+         * @param entry 归档回执，本测试桩只核对状态写入次数
+         */
+        @Override public void saveTurn(GameInstance<?> before, GameInstance<?> after, TurnEntry entry) { save(after); }
 
         /** 记录本次保存尝试与成功写入次数。
          * @param instance 待保存的权威实例

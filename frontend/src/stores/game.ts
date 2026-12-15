@@ -274,7 +274,7 @@ export const useGameStore = defineStore('game', {
           subject: item.subject, target: item.target ?? '', amount: item.amount, description: item.outcome, details: item.details }))
         if (restored) { restored.display = display; restored.confirmedEvents = confirmedEvents }
         else this.turns.push({ id: pending.id, text: pending.playerInput, editable: !pending.choiceId, display, confirmedEvents })
-        if (result.receiptOnly) this.turnError = '行动已结算，GM 暂未生成后续描写。你可以继续行动。'
+        if (result.receiptOnly) this.turnError = '本轮结果已保存，GM 暂未生成后续描写。请按系统回执继续。'
         result.confirmedEvents.forEach(item => this.events.push(confirmedEvent(item)))
         return result
       } catch (cause) {

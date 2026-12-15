@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -73,9 +72,6 @@ public record ApInventory(@JsonValue List<ApItem> items) {
 
     /** 根据食品效果计算可用补给份数。 */
     public long foodCount() { return items.stream().filter(item -> item.effects().supplyUnits() > 0).mapToLong(ApItem::count).reduce(0, Math::addExact); }
-
-    /** 按稳定 ID 选择自动补给食物，缺粮时返回空值。 */
-    public ApItem nextFood() { return items.stream().filter(item -> item.effects().supplyUnits() > 0).min(Comparator.comparing(ApItem::id)).orElse(null); }
 
     /** 生成物品化的初始钱粮药背包。
      * @param copper 铜币枚数

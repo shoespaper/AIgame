@@ -161,6 +161,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             return canInteractWithNpc(state, offer.quest().questGiverNpcId())
                     ? ActionValidation.accept() : ActionValidation.reject("委托人未登记或当前不可互动");
         }
+        if (action instanceof AcceptQuest && state.systems().hungerLevel() == 3) return ActionValidation.reject("饥饿lv3，不能接取新任务；可以先交谈、购买或主动进食");
         if (action instanceof AcceptQuest accept) return quest(state, accept.questId(), ApQuest.Status.AVAILABLE) != null ? ActionValidation.accept() : ActionValidation.reject("Quest is not available");
         if (action instanceof ProgressQuest progress) {
             ApQuest current = quest(state, progress.questId(), ApQuest.Status.ACTIVE);
@@ -288,12 +289,12 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         if (action instanceof OfferQuest offer) {
             ApQuest quest = offer.quest();
             return result(state.withSystems(state.systems().withQuest(quest)),
-                    new ApEvent("quest_offered", 1, "委托「" + quest.title() + "」已发布。", "", quest.questId()));
+                    new ApEvent("quest_offered", 1, "委托「" + quest.title() + "」已发布。本次仅发布委托，没有发放预付款或报酬。", "", quest.questId()));
         }
         if (action instanceof AcceptQuest accept) {
             ApQuest quest = quest(state, accept.questId(), ApQuest.Status.AVAILABLE);
             return result(state.withSystems(state.systems().replaceQuest(quest.accept())),
-                    new ApEvent("quest_accepted", 1, "已接取委托「" + quest.title() + "」。", "player", quest.questId()));
+                    new ApEvent("quest_accepted", 1, "已接取委托「" + quest.title() + "」。本次仅确认接取，没有发放预付款或报酬。", "player", quest.questId()));
         }
         if (action instanceof ProgressQuest progress) return questTransition(state, progress.questId(), q -> q.progress(progress.objectiveIndex(), progress.amount()), "quest_progress");
         if (action instanceof CompleteQuest complete) {
@@ -351,8 +352,8 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     private RulesetResolution<ApState, ApEvent> useItem(ApState state, UseItem use) {
         ApItemUseRules.Result used = ApItemUseRules.use(state.player(), use.itemId());
         ApState next = state.withPlayer(used.player());
-        if (used.item().effects().supplyUnits() > 0) next = next.withSystems(next.systems().withHunger(false));
-        return result(next, new ApEvent("use_item", used.hp(), 0, used.description(), "player", used.item().id(), used.receipt()));
+        if (used.item().effects().supplyUnits() > 0) next = next.withSystems(next.systems().satisfyMeal());
+        return result(next, new ApEvent("use_item", used.hp(), 0, used.description(state.systems()), "player", used.item().id(), used.receipt()));
     }
 
     /** 结算 AP 的恢复、状态和任务倒计时。
@@ -468,7 +469,14 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     private List<StatusEffect> tickStatusEffects(List<StatusEffect> effects) { return effects.stream().filter(e -> e.duration() > 1).map(e -> new StatusEffect(e.name(), e.duration() - 1, e.penalty())).toList(); }
     /** 包装单个确认结果。@param state 新状态 @param event 确认事件 */
     private RulesetResolution<ApState, ApEvent> result(ApState state, ApEvent event) { return new RulesetResolution<>(state, List.of(event)); }
-    @Override public ApProjection project(ApState state) { return new ApProjection(state); }
+    /** 生成含饮食语义的只读投影，供提案和结果描写共用。
+     * @param state 当前已确认的AP状态
+     */
+    @Override public ApProjection project(ApState state) {
+        String effect = ApMealRules.effectDescription(state.systems().hungerLevel());
+        if (state.systems().hungerLevel() == 3) effect += "玩家要求接取新任务时，正文应明确说明本次未执行及原因，不能只描写准备场面。";
+        return new ApProjection(state, ApMealRules.instruction(), effect);
+    }
 
     private record Archetype(int strength, int dexterity, int intelligence, int constitution, int wisdom, int charisma, String weapon, String damage, String armor) {}
     public record ApInitializationRequest(String characterName, int age, String gender, String archetype, String difficulty) {}
@@ -742,5 +750,10 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             this(type, amount, 0, description, subject, target);
         }
     }
-    public record ApProjection(ApState state) {}
+    /** 为提案与结果描写提供同一权威状态及其饮食规则，不另存状态。
+     * @param state 当前AP权威快照
+     * @param mealRules 当前引擎的餐段、消费和等级规则说明
+     * @param hungerEffect 当前等级的已生效约束与正文边界
+     */
+    public record ApProjection(ApState state, String mealRules, String hungerEffect) {}
 }

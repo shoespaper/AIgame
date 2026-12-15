@@ -40,7 +40,7 @@ const availableChoices = computed(() => new Map((props.actionChoices ?? []).map(
  */
 function acceptQuest(quest: QuestView) {
   const choice = availableChoices.value.get(`accept_quest:${quest.id}`)
-  if (choice) emit('execute', choice)
+  if (choice && !choice.presentation?.unavailableReason) emit('execute', choice)
 }
 const rules = computed(() => parseRules(state.value, props.rulesetId))
 
@@ -122,7 +122,8 @@ function questStatusClass(statusKey: string): string {
               <div class="kv-row"><span class="kv-key">目标</span><span class="kv-val">{{ quest.goal }}</span></div>
               <div v-if="quest.handInInstructions" class="kv-row"><span class="kv-key">交付</span><span class="kv-val">{{ quest.handInInstructions }}</span></div>
               <button v-if="availableChoices.has(`accept_quest:${quest.id}`)" class="secondary-button" type="button"
-                :disabled="acting" @click="acceptQuest(quest)">接取</button>
+                :disabled="acting || !!availableChoices.get(`accept_quest:${quest.id}`)?.presentation?.unavailableReason" @click="acceptQuest(quest)">接取</button>
+              <p v-if="availableChoices.get(`accept_quest:${quest.id}`)?.presentation?.unavailableReason" class="side-empty">{{ availableChoices.get(`accept_quest:${quest.id}`)?.presentation?.unavailableReason }}</p>
               <p v-if="quest.statusKey === 'ACTIVE'" class="side-empty">完成后向{{ quest.giverName }}汇报。</p>
             </div>
           </details>

@@ -185,14 +185,14 @@ class NarrationOutputReliabilityTests {
         NarrativeProvider provider = prompt -> new NarrativeResponse("x".repeat(6001));
         var service = new DefaultNarrationService(provider);
 
-        assertThrows(NarrativeProviderException.class, () -> service.narrate(request(), List.of()));
+        assertThrows(NarrativeProviderException.class, () -> service.proposeOnce(request(), List.of(), null));
     }
 
     /** 验证服务端保留合法纯叙事响应。 */
     @Test
     void validResponseIsPreserved() {
         NarrativeProvider provider = prompt -> new NarrativeResponse("夜色降临。", null, List.of("继续前进"));
-        var response = new DefaultNarrationService(provider).narrate(request(), List.of());
+        var response = new DefaultNarrationService(provider).proposeOnce(request(), List.of(), null);
 
         assertEquals("夜色降临。", response.narration());
         assertEquals(null, response.action());
@@ -277,16 +277,17 @@ class NarrationOutputReliabilityTests {
             assertTrue(input.path("latestError").asText().contains("value"));
         }).andRespond(modelReply(mapper, finalReplyValid ? fixed : fixed.replace("你走到柜台前。", "你已完成登记。")));
 
-        DefaultNarrationService service = new DefaultNarrationService(
-                new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model"));
+        OpenAiCompatibleNarrativeProvider provider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model");
+        NarrativeRequest request = request();
+        NarrativePrompt prompt = new NarrativePrompt("协议纠错测试", request.playerInput(), request.snapshot(), request.locale(), request.history(), true);
         if (finalReplyValid) {
-            NarrativeResponse response = service.narrate(request(), List.of());
+            NarrativeResponse response = provider.respond(prompt);
             assertEquals("你走到柜台前。", response.narration());
             assertEquals(List.of("询问登记"), response.options());
             assertEquals(new InitializationValue.Text("柜台前"), response.updates().get("location"));
         } else {
             NarrativeProviderException failure = assertThrows(NarrativeProviderException.class,
-                    () -> service.narrate(request(), List.of()));
+                    () -> provider.respond(prompt));
             assertEquals("output_parse_failed", failure.reasonCode());
             assertTrue(failure.getMessage().contains("已纠错两次"));
         }

@@ -10,7 +10,7 @@ public final class ApBattle {
     public enum Result { ACTIVE, VICTORY, DEFEAT, ESCAPED }
 
     /** 区分已由规则核心确认的战斗行动。 */
-    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE, REST, INSPECT, CHARGE, RELEASE, RETREAT, WAIT }
+    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE, REST, INSPECT, CHARGE, RELEASE, RETREAT }
 
     /** 本场战斗的弱点发现与一次性暴击资格。 */
     public enum Weakness { UNSEEN, READY, SPENT }
@@ -117,6 +117,15 @@ public final class ApBattle {
          */
         Combatant withAp(int ap) {
             return update(hp, sp, power, mitigation, ap, guard, exposedRounds, defending, dodging, statuses, usedAbilities);
+        }
+
+        /** 调整状态恢复后的AP上限，保留当前AP，不凭空补满。
+         * @param limit 当前规则确认的正整数有效上限
+         */
+        Combatant withApLimit(int limit) {
+            return new Combatant(id, name, player, monsterType, hp, maxHp, sp, maxSp, power, mitigation, speed,
+                    limit, Math.min(currentAp, limit), guard, exposedRounds, defending, dodging, statuses,
+                    experienceReward, copperReward, lootItems, usedAbilities);
         }
 
         /** 保存战斗单位当前的战斗状态列表。

@@ -70,20 +70,14 @@ final class ApBattleRules {
             case ATTACK, DEFEND, DODGE, INSPECT -> BASIC_ATTACK_COST;
             case RETREAT -> 2;
             case HEAVY -> 3;
-            case ITEM, FOCUS, NARRATIVE -> 1;
-            case REST, WAIT -> 0;
+            case ITEM -> combatItemCost(state, actor, action.itemId());
+            case FOCUS, NARRATIVE -> 1;
+            case REST -> 0;
             case CHARGE -> Objects.requireNonNull(monsterTactics(content, actor)).chargeCost();
             case RELEASE -> Objects.requireNonNull(battle.tactics().pendingCharge()).releaseCost();
             case SPELL, SKILL -> Math.max(1, Objects.requireNonNull(ability).apCost());
         };
-        boolean hungry = actor.player() && state.systems().hungry();
-        if (kind == ApBattle.ActionKind.REST && hungry) {
-            throw new IllegalArgumentException("饥饿时无法恢复行动力");
-        }
-        if (kind == ApBattle.ActionKind.WAIT && (!hungry || actor.currentAp() != 0)) {
-            throw new IllegalArgumentException("只有饥饿且行动力耗尽时才能等待");
-        }
-        if (kind == ApBattle.ActionKind.REST && actor.currentAp() == actor.maxAp()) {
+        if (kind == ApBattle.ActionKind.REST && actor.maxAp() > 0 && actor.currentAp() == actor.maxAp()) {
             throw new IllegalArgumentException("行动点已满，无需战斗休息");
         }
         if (kind == ApBattle.ActionKind.RETREAT && (!actor.player() || !battle.retreatOpen())) {
@@ -107,9 +101,6 @@ final class ApBattleRules {
                 && !action.targetId().equals(actor.id())) {
             throw new IllegalArgumentException("该能力只能以自身为目标");
         }
-        if (kind == ApBattle.ActionKind.ITEM && !canUseCombatItem(state, actor, action.itemId())) {
-            throw new IllegalArgumentException("战斗中没有可用的指定道具");
-        }
         return new PreparedBattleAction(actor, target, ability, cost);
     }
 
@@ -123,15 +114,15 @@ final class ApBattleRules {
         };
     }
 
-    /** 检查角色是否有可用于本回合的道具。
+    /** 校验战斗道具并计算消耗。仅在饥饿使上限归零时允许花一回合免AP进食。
      * @param state 当前 AP 状态
      * @param actor 当前行动者
-     * @param name 背包道具名称或药水别名
+     * @param itemId 当前背包条目的稳定标识
      */
-    private static boolean canUseCombatItem(ApState state, ApBattle.Combatant actor, String itemId) {
-        if (!actor.player()) return false;
-        try { ApItemUseRules.requireUsable(state.player().withVitality(actor.hp(), actor.sp()), itemId); return true; }
-        catch (IllegalArgumentException failure) { return false; }
+    private static int combatItemCost(ApState state, ApBattle.Combatant actor, String itemId) {
+        if (!actor.player()) throw new IllegalArgumentException("只有玩家可使用背包道具");
+        ApItem item = ApItemUseRules.requireUsable(state.player().withVitality(actor.hp(), actor.sp()), itemId);
+        return actor.maxAp() == 0 && item.effects().supplyUnits() > 0 ? 0 : 1;
     }
 
     /** 以已学实例标识确定能力，并按实例绑定的模板读取本次计算所需的参数。
@@ -183,7 +174,11 @@ final class ApBattleRules {
         int power = state.strength() + weaponDamage(state);
         int mitigation = Math.floorDiv(state.constitution(), 3) + armorMitigation(state);
         int baseAp = state.getBaseBattleAp();
-        int maxAp = state.systems().hungry() ? Math.max(1, baseAp / 2) : baseAp;
+        int maxAp = switch (state.systems().hungerLevel()) {
+            case 3 -> 0;
+            case 2 -> Math.max(1, baseAp / 2);
+            default -> baseAp;
+        };
         return new ApBattle.Combatant("player", state.characterName(), true, "", state.hpCurrent(), state.hpMax(), state.spCurrent(), state.spMax(), power, mitigation, state.dexterity() + state.level(), maxAp, maxAp, 0, 0, false, false, List.of(), 0, 0, List.of(), Set.of());
     }
 
@@ -268,9 +263,6 @@ final class ApBattleRules {
                     actor.guard(), actor.exposedRounds(), true, false, actor.statuses(), actor.usedAbilities());
             values = replace(values, actor);
             detail = "下一次直接命中的基础防御减免翻倍。";
-        } else if (kind == ApBattle.ActionKind.WAIT) {
-            eventType = "battle_wait";
-            detail = "饥饿时等待不会恢复行动力。";
         } else if (kind == ApBattle.ActionKind.REST) {
             apRestored = Math.min(REST_RECOVERY, actor.maxAp() - actor.currentAp());
             actor = actor.withAp(actor.currentAp() + apRestored);
@@ -280,7 +272,8 @@ final class ApBattleRules {
                 tactics = tactics.withCharge(null);
                 detail = "行动点不足，取消蓄势。";
             }
-            detail += "休息恢复了 " + apRestored + " 点行动点。";
+            detail += actor.maxAp() == 0 ? "饥饿lv3，休息让过本回合，AP仍为0/0。"
+                    : "休息恢复了 " + apRestored + " 点行动点。";
         } else if (kind == ApBattle.ActionKind.INSPECT) {
             MonsterTactics known = monsterTactics(content, target);
             actor = actor.withAp(actor.currentAp() - cost);
@@ -325,13 +318,16 @@ final class ApBattleRules {
             effect = used.item().name();
             hpRestored = used.hp();
             spRestored = used.sp();
-            detail = used.description();
+            detail = used.description(state.systems());
             itemUse = used.receipt();
             List<ApBattle.CombatStatus> statuses = used.item().effects().clearStatuses() ? List.of() : actor.statuses();
             actor = actor.update(used.player().hpCurrent(), used.player().spCurrent(), actor.power(), actor.mitigation(),
                     actor.currentAp() - cost, actor.guard(), actor.exposedRounds(), actor.defending(), actor.dodging(), statuses, actor.usedAbilities());
             state = state.withPlayer(used.player());
-            if (used.item().effects().supplyUnits() > 0) state = state.withSystems(state.systems().withHunger(false));
+            if (used.item().effects().supplyUnits() > 0) {
+                state = state.withSystems(state.systems().satisfyMeal());
+                actor = actor.withApLimit(state.getBaseBattleAp());
+            }
             values = replace(values, actor);
         } else if (ability != null) {
             AbilityMechanic mechanic = ability.mechanic();
@@ -412,7 +408,6 @@ final class ApBattleRules {
             case CHARGE -> "蓄势";
             case RELEASE -> "扑击";
             case RETREAT -> "撤退";
-            case WAIT -> "等待";
             case SKILL, SPELL, ITEM -> effect;
             default -> action.action().name().toLowerCase(Locale.ROOT);
         };

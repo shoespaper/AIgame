@@ -5,13 +5,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.engine.ActionProtocol;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** 定义 GM 可提供的物品描述字段，拒绝未知字段和未实现效果。 */
 final class ApItemProtocol {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Set<String> FIELDS = Set.of("name", "type", "count", "effects", "damage", "weaponDamageBonus", "armorMitigationBonus");
-    private static final Set<String> EFFECTS = Set.of("hpRecovery", "spRecovery", "clearStatuses", "statusApplications", "battlePowerBonus", "battleGuardBonus", "durationDays", "supplyUnits", "requiresMissingHp");
+    private static final Map<String, String> EFFECT_TYPES = Map.of(
+            "hpRecovery", "整数", "spRecovery", "整数", "battlePowerBonus", "整数", "battleGuardBonus", "整数",
+            "durationDays", "整数", "supplyUnits", "整数", "clearStatuses", "布尔值true/false",
+            "requiresMissingHp", "布尔值true/false", "statusApplications", "状态对象列表");
 
     /** 阻止实例化协议工具。 */
     private ApItemProtocol() {}
@@ -25,11 +30,15 @@ final class ApItemProtocol {
         if (!node.path("name").isTextual() || !node.path("type").isTextual() || !node.path("count").isIntegralNumber()
                 || !node.path("count").canConvertToLong() || !node.path("effects").isObject()) throw new IllegalArgumentException(instruction());
         JsonNode effects = node.path("effects");
-        requireFields(effects, EFFECTS);
-        for (String name : Set.of("hpRecovery", "spRecovery", "battlePowerBonus", "battleGuardBonus", "durationDays", "supplyUnits")) {
-            if (effects.has(name) && (!effects.get(name).isIntegralNumber() || !effects.get(name).canConvertToInt())) throw new IllegalArgumentException("物品效果必须为整数：" + name);
+        requireFields(effects, EFFECT_TYPES.keySet());
+        for (Map.Entry<String, String> field : EFFECT_TYPES.entrySet()) {
+            String name = field.getKey();
+            if (!effects.has(name)) continue;
+            if (field.getValue().equals("整数") && (!effects.get(name).isIntegralNumber() || !effects.get(name).canConvertToInt()))
+                throw new IllegalArgumentException("effects." + name + " 必须为整数");
+            if (field.getValue().equals("布尔值true/false") && !effects.get(name).isBoolean())
+                throw new IllegalArgumentException("effects." + name + " 必须为布尔值 true/false，不能填写列表或对象");
         }
-        for (String name : Set.of("clearStatuses", "requiresMissingHp")) if (effects.has(name) && !effects.get(name).isBoolean()) throw new IllegalArgumentException("物品条件必须为布尔值");
         if (effects.has("statusApplications")) {
             if (!effects.get("statusApplications").isArray()) throw new IllegalArgumentException("状态效果必须为列表");
             for (JsonNode status : effects.get("statusApplications")) {
@@ -80,7 +89,7 @@ final class ApItemProtocol {
     /** 生成与解析字段共用的模型说明。 */
     static String instruction() {
         return "物品描述字段：name（最多" + ApItem.MAX_NAME_LENGTH + "字）、type（" + String.join("、", ApItem.TYPES.stream().sorted().toList())
-                + "）、count（1至" + ApItem.MAX_COUNT + "）、effects（必填对象，支持 " + String.join("、", EFFECTS.stream().sorted().toList())
-                + "，无效果为{}；supplyUnits 仅食品可填1）。可选 damage、weaponDamageBonus、armorMitigationBonus。不提供 id，服务端入包生成或合并。";
+                + "）、count（1至" + ApItem.MAX_COUNT + "）、effects（必填对象，支持 " + EFFECT_TYPES.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(field -> field.getKey() + "（" + field.getValue() + "）").collect(Collectors.joining("、"))
+                + "，无效果为{}；能充饥的食品必须type=food且supplyUnits=1，只有名称或空effects不算进食；其他物品不得填写补给效果）。可选 damage、weaponDamageBonus、armorMitigationBonus。不提供 id，服务端入包生成或合并。";
     }
 }

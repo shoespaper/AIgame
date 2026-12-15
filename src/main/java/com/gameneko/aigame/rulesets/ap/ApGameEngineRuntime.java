@@ -42,10 +42,9 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     private static final String BATTLE_REST = "battle_rest";
     private static final String INSPECT_ENEMY = "inspect_enemy";
     private static final String RETREAT = "retreat";
-    private static final String WAIT = "wait";
     private static final Set<String> BATTLE_ACTIONS = Set.of(
             "attack", "defend", "use_skill", "cast_spell", "use_item",
-            NARRATIVE_BATTLE_ACTION, BATTLE_REST, INSPECT_ENEMY, RETREAT, WAIT);
+            NARRATIVE_BATTLE_ACTION, BATTLE_REST, INSPECT_ENEMY, RETREAT);
     private static final int MAX_QUEST_OFFERS = 4;
     private static final String OFFER_AND_ACCEPT_QUEST = "offer_and_accept_quest";
     private static final String EXCHANGE = "exchange_with_npc";
@@ -189,8 +188,8 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         }
         return List.of(
                 new SupportedAction("rest", "战斗外就地休息，恢复少量生命和法力。", List.of()),
-                new SupportedAction("advance_time", "剧情进入下一时段时提交。每个时段开始时自动结算一份口粮，缺粮时立即饥饿。战斗中不可推进。", List.of()),
-                new SupportedAction("advance_day", "推进到次日上午，自动结算新开始的各时段口粮并触发一次日结。战斗中不可推进。", List.of()),
+                new SupportedAction("advance_time", "剧情进入下一时段时提交。战斗中不可推进。" + ApMealRules.instruction(), List.of()),
+                new SupportedAction("advance_day", "推进到次日上午，逐餐检查漏餐并触发一次日结，不自动扣食品。战斗中不可推进。", List.of()),
                 new SupportedAction("grant_experience", "获得经验值。", List.of(
                         new SupportedAction.Parameter("amount", "integer", "经验值数量", true))),
                 new SupportedAction("start_battle", "由玩家行动和场景决定是否发生遭遇。结合角色等级、能力和当前生命、法力、口粮、状态，选择符合已知环境的一只怪物。"
@@ -203,8 +202,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("attack", "普通攻击。", List.of(new SupportedAction.Parameter("targetId", "text", "战斗目标标识", true))),
                 new SupportedAction("use_skill", "使用已学技能，包括防御技。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
                 new SupportedAction("cast_spell", "施放已学法术。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
-                new SupportedAction(BATTLE_REST, "战斗中用整回合喘息，恢复最多 3 点行动点，敌方照常行动。饥饿时无法恢复行动点。", List.of()),
-                new SupportedAction(WAIT, "玩家饥饿且行动点为零时可等待，消耗本回合且不恢复行动点。", List.of()),
+                new SupportedAction(BATTLE_REST, "战斗中用整回合喘息，恢复最多 3 点行动点，敌方照常行动。lv2饥饿仍可恢复，但不超过有效上限。lv3仅让过回合，不恢复AP。", List.of()),
                 new SupportedAction(RETREAT, "玩家明确选择撤退时使用。开战时已确认退路畅通且有至少 2 AP 才能撤退。成功后结束本场且不发胜利奖励。", List.of()),
                 new SupportedAction(INSPECT_ENEMY, "玩家明确观察弱点、战斗习惯或预判敌方动作时使用。观察消耗 2 AP；必须根据确认事件描写实际发现及已蓄势的征兆。",
                         List.of(new SupportedAction.Parameter("targetId", "text", "本场存活敌方单位的标识", true))),
@@ -319,8 +317,12 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         if (state.battle() != null && state.battle().active()) return battleChoices(state);
         List<EngineActionChoice> choices = new ArrayList<>(state.systems().questLog().stream()
                 .filter(quest -> quest.status() == ApQuest.Status.AVAILABLE)
-                .map(quest -> new EngineActionChoice("accept_quest:" + quest.questId(), "接取「" + quest.title() + "」",
-                        new ActionIntent("accept_quest", quest.questId(), List.of())))
+                .map(quest -> {
+                    ActionValidation validation = runtime.validate(state, new ApRulesetRuntime.AcceptQuest(quest.questId()), content);
+                    return new EngineActionChoice("accept_quest:" + quest.questId(), "接取「" + quest.title() + "」",
+                            new ActionIntent("accept_quest", quest.questId(), List.of()), null,
+                            new EngineActionChoice.Presentation(false, validation.accepted() ? null : validation.reason()));
+                })
                 .toList());
         addItemChoices(state, choices);
         return List.copyOf(choices);
@@ -344,11 +346,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         }
         ActionIntent rest = new ActionIntent(BATTLE_REST, "", List.of());
         if (runtime.validate(state, toAction(rest, state, null), content).accepted()) {
-            choices.add(new EngineActionChoice(BATTLE_REST, "战斗休息", rest));
-        }
-        ActionIntent wait = new ActionIntent(WAIT, "", List.of());
-        if (runtime.validate(state, toAction(wait, state, null), content).accepted()) {
-            choices.add(new EngineActionChoice(WAIT, "等待", wait));
+            choices.add(new EngineActionChoice(BATTLE_REST, state.battle().currentActor().maxAp() == 0 ? "休息让过回合（不恢复AP）" : "战斗休息", rest));
         }
         ApBattle.Combatant player = state.battle().currentActor();
         if (player.player() && player.alive() && player.currentAp() > 0) addMoreBattleChoices(state, choices);
@@ -387,7 +385,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      */
     private void addItemChoices(ApRulesetRuntime.ApState state, List<EngineActionChoice> choices) {
         for (ApItem item : state.inventory()) {
-            if (!item.effects().usable()) continue;
+            if ("food".equals(item.type()) || !item.effects().usable()) continue;
             ActionIntent intent = new ActionIntent("use_item", "", List.of(new ActionIntent.Argument("itemId", new InitializationValue.Text(item.id()))));
             ActionValidation valid = runtime.validate(state, itemAction(state, item.id()), content);
             String label = "使用「" + item.name() + "」（恢复HP " + item.effects().hpRecovery() + "，SP " + item.effects().spRecovery() + "）";
@@ -581,26 +579,17 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     @Override
     public boolean usesTimePeriods() { return true; }
 
-    /** 结算当前时段的口粮和饥饿。
-     * @param state 开始时段前的 AP 状态
-     * @param world 已开始的世界时段
+    /** 按餐段检查刚结束的一餐，不自动消耗食品。
+     * @param state 时段开始前的AP状态
+     * @param world 已开始的新权威时段
      */
     @Override
     public EngineResolution<ApRulesetRuntime.ApState> onPeriodStarted(ApRulesetRuntime.ApState state, WorldState world) {
-        ApItem food = state.player().inventory().nextFood();
-        boolean supplied = food != null;
-        ApRulesetRuntime.ApState next = state.withSystems(state.systems().withHunger(!supplied));
-        if (supplied) next = next.withPlayer(next.player().withInventory(next.player().inventory().remove(food.id(), 1)));
-        String detail = supplied ? (state.systems().hungry() ? "消耗 1 份口粮，饥饿解除。" : "消耗 1 份口粮。")
-                : (state.systems().hungry() ? "没有口粮，饥饿持续。" : "没有口粮，当前时段进入饥饿。");
-        ConfirmedEvent event = new ConfirmedEvent(id(), supplied ? "period_ration" : "period_hunger",
-                "第 " + world.day() + " 天" + world.time() + "，" + (supplied ? "使用「" + food.name() + "」（ID：" + food.id() + "）。" : "") + detail, supplied ? 1 : 0,
-                "player", world.period().id());
-        return new EngineResolution<>(next, List.of(event));
+        return ApMealRules.onPeriodStarted(state, world);
     }
 
     /** 执行 AP 日结、更新 NPC，并按模板解释的新世界事件事实。
-     * @param state 已结算次日上午口粮的 AP 状态
+     * @param state 已检查跨餐漏餐的 AP 状态
      * @param worldDay 推进后的游戏天数
      * @param seed NPC 日结使用的确定性种子
      * @param events 本日新增的确认事件
@@ -699,10 +688,6 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case BATTLE_REST -> {
                 if (!fields.isEmpty() || !intent.target().isBlank()) throw new IllegalArgumentException("战斗休息无需参数或结算目标。");
                 yield new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.REST, "", "", "");
-            }
-            case WAIT -> {
-                if (!fields.isEmpty() || !intent.target().isBlank()) throw new IllegalArgumentException("等待无需参数或目标");
-                yield new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.WAIT, "", "", "");
             }
             case RETREAT -> {
                 if (!fields.isEmpty() || !intent.target().isBlank()) throw new IllegalArgumentException("撤退无需参数或目标。");

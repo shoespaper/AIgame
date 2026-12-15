@@ -13,7 +13,7 @@ import CreateGameFlow from '../components/CreateGameFlow.vue'
 import StatusSidebar from '../components/StatusSidebar.vue'
 import SceneBackgroundPanel from '../components/SceneBackgroundPanel.vue'
 import SceneArtwork from '../components/SceneArtwork.vue'
-import { isApBattleActive, isApHungry, parseApBattlePoints } from '../components/statusPresentation'
+import { isApBattleActive, parseApBattlePoints } from '../components/statusPresentation'
 import SavesView from './SavesView.vue'
 
 const route = useRoute(); const router = useRouter(); const store = useGameStore()
@@ -44,14 +44,11 @@ const pages = computed(() => paragraphs(store.narration?.narration ?? ''))
 const hasNext = computed(() => page.value + 1 < pages.value.length)
 const turnBusy = computed(() => store.acting || !!store.pendingTurn || store.rewinding)
 const battleActive = computed(() => store.game?.rulesetId === 'ap' && isApBattleActive(store.game.rulesetState))
-const apExhausted = computed(() => store.game?.rulesetId === 'ap' && parseApBattlePoints(store.game.rulesetState)?.current === 0)
-const hungryInBattle = computed(() => battleActive.value && isApHungry(store.game?.rulesetState ?? null))
-const battleHint = computed(() => {
-  if (hungryInBattle.value) return apExhausted.value
-    ? '饥饿时无法恢复行动力。AP 已耗尽，可选择等待。'
-    : '饥饿时无法通过战斗休息恢复行动力。'
-  return apExhausted.value ? 'AP 已耗尽，可选择战斗休息。' : ''
-})
+const battlePoints = computed(() => store.game?.rulesetId === 'ap' ? parseApBattlePoints(store.game.rulesetState) : null)
+const apExhausted = computed(() => battlePoints.value?.current === 0 && battlePoints.value.max > 0)
+const battleHint = computed(() => battlePoints.value?.max === 0
+  ? '饥饿使 AP 上限降为 0。可输入要吃的食品，进食占一回合。休息只让过回合。'
+  : apExhausted.value ? 'AP 已耗尽，可选择战斗休息。' : '')
 const otherChoices = computed(() => (store.game?.actionChoices ?? []).filter(choice => !choice.id.startsWith('accept_quest:')))
 const exchangeCard = ref<InstanceType<typeof ExchangeConfirmation> | null>(null)
 const pendingConfirmation = computed(() => store.pendingConfirmation?.confirmation)
@@ -389,7 +386,7 @@ watch(gameId, async (id, _, onCleanup) => {
               <button class="primary-button compact-control" type="submit" :disabled="turnBusy || apExhausted || !answer.trim()">发送</button>
             </template>
           </form>
-          <p v-if="apExhausted" class="battle-rest-hint" role="status">{{ battleHint }}</p>
+          <p v-if="battleHint" class="battle-rest-hint" role="status">{{ battleHint }}</p>
         </div>
       </div>
       <nav class="side-rail right-rail" aria-label="背景工具">

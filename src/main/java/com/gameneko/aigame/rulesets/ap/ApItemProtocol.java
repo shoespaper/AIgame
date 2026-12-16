@@ -90,6 +90,6 @@ final class ApItemProtocol {
     static String instruction() {
         return "物品描述字段：name（最多" + ApItem.MAX_NAME_LENGTH + "字）、type（" + String.join("、", ApItem.TYPES.stream().sorted().toList())
                 + "）、count（1至" + ApItem.MAX_COUNT + "）、effects（必填对象，支持 " + EFFECT_TYPES.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(field -> field.getKey() + "（" + field.getValue() + "）").collect(Collectors.joining("、"))
-                + "，无效果为{}；能充饥的食品必须type=food且supplyUnits=1，只有名称或空effects不算进食；其他物品不得填写补给效果）。可选 damage、weaponDamageBonus、armorMitigationBonus。不提供 id，服务端入包生成或合并。";
+                + "，无效果为{}；clearStatuses=true 清除角色状态列表，战斗中也清除战斗状态列表，不能限定只清除中毒；能充饥的食品必须type=food且supplyUnits=1，只有名称或空effects不算进食；其他物品不得填写补给效果）。可选 damage、weaponDamageBonus、armorMitigationBonus。不提供 id，服务端入包生成或合并。";
     }
 }

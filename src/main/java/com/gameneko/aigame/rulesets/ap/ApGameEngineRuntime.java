@@ -210,13 +210,14 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         + "战斗进行中每个玩家回合都须提交一次合法战斗动作，不能返回空 action。"
                         + "本动作消耗 1 AP 和本回合的行动机会，不施加伤害或状态。引擎自动轮转，确认后结合玩家原文描写行动与回应。"
                         + "涉及战术观察、攻击、技能、道具等规则效果时，使用相应的结构化动作。", List.of()),
-                new SupportedAction("register_npc", "登记需要持续互动的 NPC，不提供库存或初始金额。", List.of(
+                new SupportedAction("register_npc", "仅登记尚未登记且需要持续互动的 NPC，不提供库存或初始金额。已有商人沿用原 npcId，到货或新增商品不重复登记。", List.of(
                         new SupportedAction.Parameter("npcId", "text", "人物 ID", true),
                         new SupportedAction.Parameter("npcType", "text", builtIn ? "叙事人物类别，默认 other" : "世界人物素材类别", !builtIn),
                         new SupportedAction.Parameter("name", "text", "人物名称", true))),
                 new SupportedAction("talk_npc", "与已登记角色交谈。", List.of(new SupportedAction.Parameter("npcId", "text", "角色标识", true))),
-                new SupportedAction(EXCHANGE, "在 NPC 同意具体条件时，登记一份待玩家确认的交易或赠礼方案。"
-                        + "玩家付出精确物品ID，获得使用完整物品描述；每侧允许为空列表，NPC没有库存前置。单纯询价或协商只叙述。"
+                new SupportedAction(EXCHANGE, "玩家明确交易意愿且 NPC 同意具体条件时，直接提出待玩家确认的交易或赠礼方案。"
+                        + "到货、报价和是否出售由剧情决定。单纯到货、询价或协商只叙述，不交付。NPC没有库存前置，新商品可直接写入 receive，无需补货、拾取或预先登记。"
+                        + "give 使用玩家背包精确物品ID，receive 按约定写完整物品描述和实际效果。名称不能代替药效；不能兑现约定效果时先说明差异并重新协商，不擅自替换或省略。"
                         + "赠送只有 give，收礼只有 receive，易物两侧都填；交付不是玩家使用物品，不能用 use_item 代替赠送。实际收礼人未登记时先 register_npc，本轮只准备，下一轮正常对话承接原意图；协助者不替代实际收礼人。登记时玩家背包不变，提示玩家查看确认卡；收到成交事件后才描写交接。不得额外赠送玩家未授权的食品或物品。", NPC_EXCHANGE_PARAMETERS),
                 new SupportedAction("supply_event", "处理已发生的补给事件。", List.of(new SupportedAction.Parameter("eventId", "text",
                         builtIn ? "AP 事件类型：grant_rations" : "世界事件素材标识", true))),

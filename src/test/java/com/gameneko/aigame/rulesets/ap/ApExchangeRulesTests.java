@@ -10,6 +10,7 @@ import com.gameneko.aigame.engine.EngineResolution;
 import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApState;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.InventoryPayment;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.StatusEffect;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,6 +35,34 @@ class ApExchangeRulesTests {
         initial = engine.initialize(CharacterProfile.defaults(), engine.defaultInitializationAnswers());
         initial = initial.withPlayer(initial.player().withInventory(ApInventory.supplies(55, 3, 3))).withVitality(20, 7);
         initial = engine.resolve(initial, new ActionIntent("register_npc", "", List.of(text("npcId", "acen"), text("name", "阿岑"), text("npcType", "药师")))).nextState();
+    }
+
+    /** 已登记商人可直接交付此前不存在的新药，取消或确认均不触发药效。 */
+    @Test
+    void existingMerchantOffersNewMedicineWithoutStock() {
+        ApState before = initial.withStatusEffect(new StatusEffect("疲惫", 2, "行动不便"));
+        InventoryPayment coins = payment(item(before, "铜币"), 6);
+        ActionIntent purchase = new ActionIntent("exchange_with_npc", "", List.of(
+                text("npcId", "acen"), list("give", List.of(coins)),
+                list("receive", List.of(Map.of("name", "解毒剂", "type", "consumable",
+                        "count", 1, "effects", Map.of("clearStatuses", true))))));
+        ApState proposed = engine.resolve(before, purchase).nextState();
+        assertEquals(before.player(), proposed.player());
+        assertEquals(before.npcs(), proposed.npcs());
+        assertEquals("acen", proposed.systems().pendingExchange().exchange().npcId());
+        assertEquals(before, choose(proposed, false).nextState());
+
+        ApState confirmed = choose(proposed, true).nextState();
+        assertNull(confirmed.systems().pendingExchange());
+        assertEquals(before.npcs(), confirmed.npcs());
+        assertEquals(49, confirmed.player().inventory().copper());
+        assertEquals(before.statusEffects(), confirmed.statusEffects());
+        assertEquals(item(before, "基础药水"), item(confirmed, "基础药水"));
+        ApItem medicine = item(confirmed, "解毒剂");
+        assertEquals(1, medicine.count());
+        assertTrue(medicine.effects().clearStatuses());
+        assertThrows(IllegalArgumentException.class, () -> engine.resolve(confirmed,
+                engine.actionChoices(proposed).getFirst().intent()));
     }
 
     /** 满血时也能赠药，确认才扣除，不恢复玩家生命或改变状态。 */

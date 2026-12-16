@@ -61,8 +61,11 @@ export interface QuestView {
   giverName: string
   goal: string
   handInInstructions: string
-  daysRemaining: number
-  deadlineDays: number
+  deadline: string
+  advance: string
+  completion: string
+  accepted: boolean
+  experience: number
 }
 
 /** 规则状态面板视图模型。 */
@@ -238,7 +241,9 @@ function parseItems(value: JsonValue | undefined): ItemView[] {
       effectHint: [asNum(asMap(item?.effects)?.hpRecovery) ? `恢复HP ${asNum(asMap(item?.effects)?.hpRecovery)}` : '',
         asNum(asMap(item?.effects)?.spRecovery) ? `恢复SP ${asNum(asMap(item?.effects)?.spRecovery)}` : '',
         asNum(asMap(item?.effects)?.supplyUnits) ? '提供1份补给' : '',
-        asBool(asMap(item?.effects)?.clearStatuses) ? '清除状态' : ''].filter(Boolean).join(' · '),
+        asBool(asMap(item?.effects)?.clearStatuses) ? '清除状态' : '',
+        asNum(item?.weaponDamageBonus) ? `伤害 +${asNum(item?.weaponDamageBonus)}` : '',
+        asNum(item?.armorMitigationBonus) ? `减伤 +${asNum(item?.armorMitigationBonus)}` : ''].filter(Boolean).join(' · '),
     }
   }).filter((item) => item.name)
 }
@@ -291,6 +296,15 @@ export function parseNpcGroups(state: JsonMap | null): NpcGroup[] {
   return [...groups.values()].map((group) => ({ ...group, count: group.npcs.length }))
 }
 
+/** 按阶段展示合同约定的物品，保留同名异效的区别。
+ * @param value 某一阶段的奖励条目
+ */
+function rewardNames(value: JsonValue | undefined): string {
+  return parseItems(value).map(item =>
+    `${item.name} ×${item.count}${item.effectHint || item.damage ? '（' + (item.effectHint || item.damage) + '）' : ''}`
+  ).join('、')
+}
+
 /** 从规则状态解析任务列表。 */
 /** @param state 规则状态根对象 */
 export function parseQuests(state: JsonMap | null): QuestView[] {
@@ -304,17 +318,25 @@ export function parseQuests(state: JsonMap | null): QuestView[] {
   return asList(systems?.questLog).map((entry) => {
     const quest = asMap(entry)
     const statusKey = asStr(quest?.status, 'AVAILABLE')
+    const reward = asMap(quest?.reward)
+    const due = asMap(quest?.due)
+    const periods: Record<string, string> = { morning: '上午', afternoon: '下午', evening: '晚上' }
+    const days = asNum(quest?.deadlineDays)
+    const failure = asStr(quest?.failureReason)
     return {
       id: asStr(quest?.questId),
       title: asStr(quest?.title) || asStr(quest?.questId),
       statusKey,
-      statusLabel: label(QUEST_STATUS_LABELS, statusKey),
+      statusLabel: failure === 'deadline_expired' ? '已逾期' : failure === 'abandoned' ? '已放弃' : label(QUEST_STATUS_LABELS, statusKey),
       region: asStr(quest?.region),
       giverName: npcNames.get(asStr(quest?.questGiverNpcId)) || '未知',
       goal: asStr(quest?.goal),
       handInInstructions: asStr(quest?.handInInstructions),
-      daysRemaining: asNum(quest?.daysRemaining),
-      deadlineDays: asNum(quest?.deadlineDays),
+      deadline: due ? `第 ${asNum(due.day)} 天${periods[asStr(due.period)]}结束前` : days ? `自接取日起 ${days} 天（含当天）` : '无期限',
+      advance: rewardNames(reward?.advance),
+      completion: rewardNames(reward?.completion),
+      experience: asNum(reward?.experience),
+      accepted: !!quest?.accepted,
     }
   }).filter((quest) => quest.id)
 }

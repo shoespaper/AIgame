@@ -147,6 +147,7 @@ public final class NarrativeApplicationService {
         NarrativeRequest request = new NarrativeRequest(gameId, revision, input, locale, snapshot(instance), currentHistory(instance, history));
         List<SupportedAction> actions = supportedActions(instance);
         String correction = null;
+        String businessCorrection = null;
         Rejection lastRejection = null;
         for (int attempt = 1; attempt <= MAX_MODEL_ATTEMPTS; attempt++) {
             NarrativeResponse response = null;
@@ -160,19 +161,21 @@ public final class NarrativeApplicationService {
                 RetryReason reason = retryReason(failure);
                 onFailure.accept(new AttemptFailure(attempt, reason.message()));
                 if (!reason.retryable()) throw failure;
-                correction = reason.correction();
+                correction = businessCorrection == null ? reason.correction() : businessCorrection + "\n" + reason.correction();
                 failure.pauseBeforeRetry(attempt, MAX_MODEL_ATTEMPTS);
                 continue;
             } catch (GameRequestException failure) {
                 if (!actionRejected(failure) || failure.code() == GameRequestException.Code.ENGINE_REQUIRED) throw failure;
                 onFailure.accept(new AttemptFailure(attempt, "动作未通过引擎校验"));
                 lastRejection = rejected(response, failure.code().name(), failure.getMessage());
-                correction = actionCorrection(response) + "\n具体拒绝原因：" + failure.getMessage() + "。不得替代玩家指定物品；歧义时返回 needs_input。";
+                businessCorrection = actionCorrection(response) + "\n具体拒绝原因：" + failure.getMessage();
+                correction = businessCorrection;
                 continue;
             } catch (WorldActionRejected failure) {
                 onFailure.accept(new AttemptFailure(attempt, "世界变更未通过校验"));
                 lastRejection = new Rejection("world_updates", "", "WORLD_ACTION_REJECTED", failure.getMessage());
-                correction = WORLD_UPDATE_CORRECTION;
+                businessCorrection = WORLD_UPDATE_CORRECTION;
+                correction = businessCorrection;
                 continue;
             }
             NarratedTurn result = finishRetriedTurn(applied, request, lastRejection, attempt, onFailure, onCommit);
@@ -455,6 +458,7 @@ public final class NarrativeApplicationService {
         NarrativeRequest request = new NarrativeRequest(instance.gameId(), instance.revision(), "", locale, opening);
         List<SupportedAction> actions = supportedActions(instance);
         String correction = null;
+        String businessCorrection = null;
         Rejection lastRejection = null;
         for (int attempt = 1; attempt <= MAX_MODEL_ATTEMPTS; attempt++) {
             progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, false,
@@ -469,19 +473,21 @@ public final class NarrativeApplicationService {
                 RetryReason reason = retryReason(failure);
                 if (!reason.retryable()) throw failure;
                 progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, true, reason.message()));
-                correction = reason.correction();
+                correction = businessCorrection == null ? reason.correction() : businessCorrection + "\n" + reason.correction();
                 failure.pauseBeforeRetry(attempt, MAX_MODEL_ATTEMPTS);
                 continue;
             } catch (GameRequestException failure) {
                 if (!actionRejected(failure) || failure.code() == GameRequestException.Code.ENGINE_REQUIRED) throw failure;
                 progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, true, "开场动作未通过引擎校验"));
                 lastRejection = rejected(response, failure.code().name(), failure.getMessage());
-                correction = actionCorrection(response) + "\n具体拒绝原因：" + failure.getMessage() + "。不得替代玩家指定物品；歧义时返回 needs_input。";
+                businessCorrection = actionCorrection(response) + "\n具体拒绝原因：" + failure.getMessage();
+                correction = businessCorrection;
                 continue;
             } catch (WorldActionRejected failure) {
                 progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, true, "开场世界变更未通过校验"));
                 lastRejection = new Rejection("world_updates", "", "WORLD_ACTION_REJECTED", failure.getMessage());
-                correction = WORLD_UPDATE_CORRECTION;
+                businessCorrection = WORLD_UPDATE_CORRECTION;
+                correction = businessCorrection;
                 continue;
             }
             return finishOpening(applied, initialEvents, locale, lastRejection, attempt, progress);

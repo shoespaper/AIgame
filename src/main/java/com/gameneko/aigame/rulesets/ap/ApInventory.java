@@ -68,7 +68,7 @@ public record ApInventory(@JsonValue List<ApItem> items) {
     }
 
     /** 根据当前物品计算铜币总枚数。 */
-    public long copper() { return items.stream().filter(item -> "currency".equals(item.type())).mapToLong(ApItem::count).reduce(0, Math::addExact); }
+    public long copper() { return items.stream().filter(item -> "currency".equals(item.type()) && "铜币".equals(item.name())).mapToLong(ApItem::count).reduce(0, Math::addExact); }
 
     /** 根据食品效果计算可用补给份数。 */
     public long foodCount() { return items.stream().filter(item -> item.effects().supplyUnits() > 0).mapToLong(ApItem::count).reduce(0, Math::addExact); }

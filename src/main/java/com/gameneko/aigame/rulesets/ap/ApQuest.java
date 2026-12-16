@@ -1,12 +1,13 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import com.gameneko.aigame.engine.WorldState.Period;
+import java.util.ArrayList;
 import java.util.List;
 
 /** 保存 AP 委托的发布内容、验收人、生命周期与奖励。 */
 public record ApQuest(String questId, String title, String region,
                       String questGiverNpcId, String goal, String handInInstructions, Status status,
-                      List<Objective> objectives, Reward reward, long generatedDay,
-                      long deadlineDays, long daysRemaining, String failureReason) {
+                      List<Objective> objectives, Reward reward, Moment published, long deadlineDays, Moment accepted, Moment due, String failureReason) {
     public enum Status { AVAILABLE, ACTIVE, COMPLETED, FAILED }
 
     /** 检查委托标识、验收人、目标和期限，并复制目标列表。 */
@@ -20,54 +21,74 @@ public record ApQuest(String questId, String title, String region,
         status = status == null ? Status.AVAILABLE : status;
         objectives = objectives == null ? List.of() : List.copyOf(objectives);
         reward = reward == null ? Reward.none() : reward;
-        if (deadlineDays < 0 || daysRemaining < 0) throw new IllegalArgumentException("Quest deadline must not be negative");
+        if (published == null || due != null && due.before(published)) throw new IllegalArgumentException("委托起止时间无效");
+        if (deadlineDays < 0) throw new IllegalArgumentException("Quest deadline must not be negative");
         failureReason = failureReason == null ? "" : failureReason;
     }
 
-    /** 接取可用委托并启动其期限。 */
-    public ApQuest accept() {
+    /** 接取可用委托并启动其期限。
+     * @param now 接取时的权威时段
+     */
+    public ApQuest accept(Moment now) {
         if (status != Status.AVAILABLE) throw new IllegalArgumentException("Quest is not available");
-        return copy(Status.ACTIVE, objectives, deadlineDays, "");
+        if (expired(now)) throw new IllegalArgumentException("委托已逾期");
+        Moment end = deadlineDays == 0 ? due : new Moment(Math.addExact(now.day(), deadlineDays - 1), Period.EVENING);
+        return new ApQuest(questId, title, region, questGiverNpcId, goal, handInInstructions, Status.ACTIVE,
+                objectives, reward, published, deadlineDays, now, end, "");
     }
 
+    /** 推进指定目标。@param objectiveIndex 目标下标 @param amount 正整数进度 */
     public ApQuest progress(int objectiveIndex, int amount) {
         if (status != Status.ACTIVE) throw new IllegalArgumentException("Quest is not active");
         if (objectiveIndex < 0 || objectiveIndex >= objectives.size()) throw new IllegalArgumentException("Unknown quest objective");
         if (amount <= 0) throw new IllegalArgumentException("Objective progress must be positive");
-        var next = new java.util.ArrayList<>(objectives);
+        List<Objective> next = new ArrayList<>(objectives);
         next.set(objectiveIndex, next.get(objectiveIndex).advance(amount));
-        return copy(status, next, daysRemaining, failureReason);
+        return copy(status, next, failureReason);
     }
 
-    public ApQuest tickDay() {
-        if (status != Status.ACTIVE || deadlineDays == 0) return this;
-        long remaining = Math.max(0, daysRemaining - 1);
-        return copy(remaining == 0 ? Status.FAILED : status, objectives, remaining,
-                remaining == 0 ? "deadline_expired" : failureReason);
+    /** 判断未终止的任务是否超过最后可交付时段。
+     * @param now 当前时段
+     */
+    public boolean expired(Moment now) {
+        return (status == Status.ACTIVE || status == Status.AVAILABLE) && due != null && due.before(now);
     }
 
+    /** 保存游戏日与时段。@param day 游戏日 @param period 世界时段 */
+    public record Moment(long day, Period period) {
+        /** 校验时间。 */
+        public Moment {
+            if (day < 1 || period == null) throw new IllegalArgumentException("无效的委托时段");
+        }
+        /** 比较游戏时间。@param other 另一个时段 */
+        boolean before(Moment other) {
+            return day < other.day || day == other.day && period.compareTo(other.period) < 0;
+        }
+    }
+
+    /** 所有已登记目标完成后才能验收。 */
     public ApQuest complete() {
         if (status != Status.ACTIVE) throw new IllegalArgumentException("Quest is not active");
         if (objectives.stream().anyMatch(objective -> !objective.complete())) {
             throw new IllegalArgumentException("Quest objectives are incomplete");
         }
-        return copy(Status.COMPLETED, objectives, daysRemaining, "");
+        return copy(Status.COMPLETED, objectives, "");
     }
 
+    /** 终止委托。@param reason 放弃、逾期或剧情失败的原因 */
     public ApQuest fail(String reason) {
         if (status != Status.ACTIVE && status != Status.AVAILABLE) throw new IllegalArgumentException("Quest cannot be failed");
-        return copy(Status.FAILED, objectives, daysRemaining, reason);
+        return copy(Status.FAILED, objectives, reason);
     }
 
     /** 在保留委托发布内容的情况下更新生命周期数据。
      * @param nextStatus 更新后的任务状态
      * @param nextObjectives 更新后的规则目标列表
-     * @param remaining 剩余游戏天数
      * @param reason 失败原因，未失败时为空字符串
      */
-    private ApQuest copy(Status nextStatus, List<Objective> nextObjectives, long remaining, String reason) {
+    private ApQuest copy(Status nextStatus, List<Objective> nextObjectives, String reason) {
         return new ApQuest(questId, title, region, questGiverNpcId, goal, handInInstructions, nextStatus, nextObjectives,
-                reward, generatedDay, deadlineDays, remaining, reason);
+                reward, published, deadlineDays, accepted, due, reason);
     }
 
     public record Objective(String id, String description, int progress, int required) {
@@ -82,12 +103,25 @@ public record ApQuest(String questId, String title, String region,
         public Objective advance(int amount) { return new Objective(id, description, Math.addExact(progress, amount), required); }
     }
 
-    public record Reward(long experience, long copper, long rations, long potions) {
+    /** 固定两次发放的实际物品，经验只在完成时发放。
+     * @param experience 完成经验
+     * @param advance 接取奖励
+     * @param completion 验收奖励
+     */
+    public record Reward(long experience, List<ApItem> advance, List<ApItem> completion) {
+        /** 冻结已按同质规则合并的清单。 */
         public Reward {
-            if (experience < 0 || copper < 0 || rations < 0 || potions < 0) {
-                throw new IllegalArgumentException("Quest rewards must not be negative");
-            }
+            if (experience < 0) throw new IllegalArgumentException("经验奖励不能为负");
+            advance = List.copyOf(advance);
+            completion = List.copyOf(completion);
         }
-        public static Reward none() { return new Reward(0, 0, 0, 0); }
+        /** 将内置或模板资源转换为统一物品。
+         * @param experience 经验 @param copper 铜币 @param food 干粮 @param potions 基础药水
+         */
+        public static Reward fixed(long experience, long copper, long food, long potions) {
+            return new Reward(experience, List.of(), ApInventory.supplies(copper, food, potions).items());
+        }
+        /** 返回空奖励。 */
+        public static Reward none() { return new Reward(0, List.of(), List.of()); }
     }
 }

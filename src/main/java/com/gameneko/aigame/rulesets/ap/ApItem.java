@@ -30,9 +30,9 @@ public record ApItem(String id, String name, String type, long count, ApItemEffe
         effects = effects == null ? ApItemEffect.none() : effects;
         damage = damage == null ? "" : damage;
         if (damage.length() > 100) throw new IllegalArgumentException("物品伤害说明过长");
-        if ("currency".equals(type) && (!"铜币".equals(name) || !effects.equals(ApItemEffect.none()) || !damage.isBlank()
+        if ("currency".equals(type) && (!effects.equals(ApItemEffect.none()) || !damage.isBlank()
                 || weaponDamageBonus != 0 || armorMitigationBonus != 0)) {
-            throw new IllegalArgumentException("当前币制仅支持无特殊效果的铜币");
+            throw new IllegalArgumentException("货币不能附带特殊效果或装备属性");
         }
         if (effects.supplyUnits() > 0 && !"food".equals(type)) throw new IllegalArgumentException("补给效果仅适用于食物");
     }

@@ -68,7 +68,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             new SupportedAction.Parameter("questGoal", "text", "面向玩家的任务目标", true),
             new SupportedAction.Parameter("handInInstructions", "text", "可选的汇报或展示线索要求，不得要求转移玩家资产", false),
             new SupportedAction.Parameter("questRegion", "text", "任务区域", false),
-            new SupportedAction.Parameter("deadlineDays", "integer", "期限天数，无模板时省略", false));
+            new SupportedAction.Parameter("deadline", "object", ApQuestTerms.DEADLINE, false));
     private static final List<SupportedAction.Parameter> QUEST_COMPLETION_PARAMETERS = List.of(
             new SupportedAction.Parameter("questId", "text", "进行中委托的实例标识", true),
             new SupportedAction.Parameter("npcId", "text", "本轮实际验收的委托人 NPC 标识，须与委托绑定一致", true));
@@ -106,12 +106,16 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         this.builtIn = !materials.isObject() && rules.isObject();
         this.runtime = new ApRulesetRuntime(rules, builtIn);
         this.content = content;
-        this.questParameters = builtIn ? QUEST_OFFER_PARAMETERS.stream().map(parameter -> switch (parameter.name()) {
+        List<SupportedAction.Parameter> parameters = builtIn ? QUEST_OFFER_PARAMETERS.stream().map(parameter -> switch (parameter.name()) {
             case "questTemplateId" -> new SupportedAction.Parameter("rewardType", "text", "奖励类型：grant_experience 或 grant_quest_rewards，默认前者", false);
             case "questTitle" -> new SupportedAction.Parameter("questTitle", "text", "任务标题", true);
-            case "deadlineDays" -> new SupportedAction.Parameter("deadlineDays", "integer", "期限天数，省略表示不限", false);
             default -> parameter;
         }).toList() : QUEST_OFFER_PARAMETERS;
+        if (builtIn) {
+            parameters = new ArrayList<>(parameters);
+            parameters.add(new SupportedAction.Parameter("terms", "object", ApQuestTerms.INSTRUCTION, false));
+        }
+        this.questParameters = List.copyOf(parameters);
         this.batchQuestParameters = batchOfferParameters(questParameters);
         this.questFields = questParameters.stream().map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
         this.batchQuestFields = batchQuestParameters.stream().map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
@@ -242,7 +246,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("complete_quest", "仅当玩家在当前对话中向绑定的委托人汇报，且委托人根据已确认的经历和证据接受时提交。"
                         + "普通交谈、依据不足或玩家单方面宣称完成时，只描写对话。结算确认前勿宣布完成或发奖。",
                         QUEST_COMPLETION_PARAMETERS),
-                new SupportedAction("fail_quest", "任务已明确失败时提交。委托人暂不接受汇报时保持任务进行中。", List.of(
+                new SupportedAction("fail_quest", "任务已明确失败时提交，主动放弃用reason=abandoned，保留预付。委托人暂不接受汇报时保持任务进行中。", List.of(
                         new SupportedAction.Parameter("questId", "text", "任务标识", true),
                         new SupportedAction.Parameter("reason", "text", "失败原因", false))),
                 new SupportedAction("acquire_item", "拾取或发现一件物品。NPC 交付的物品使用 exchange_with_npc。", List.of(
@@ -252,7 +256,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("offer_quest", "展示一项新的可接委托前先提交登记。"
                         + QUEST_SELECTION_GUIDANCE
                         + "委托人未登记时先登记 NPC，后续回合再发布。仅支持汇报或展示凭据，不得要求交出玩家资产。"
-                        + (builtIn ? "提供标题和目标，可选奖励类型。" : "templateMaterials 为 null 时省略 questTemplateId 和 deadlineDays，提供标题和目标。")
+                        + (builtIn ? "约定具体物品或币种时必须用terms固定两阶段清单。约定时限另传deadline，未约定时限只省略deadline。只按确认条款发奖，不用交易补付。无具体物品可选奖励类型。" : "templateMaterials 为 null 时省略 questTemplateId，提供标题和目标。")
                         + "玩家本轮已明确接取唯一的未登记委托时，改用 offer_and_accept_quest。接取按钮由引擎生成。", questParameters),
                 new SupportedAction(OFFER_AND_ACCEPT_QUEST, "本轮玩家明确同意接取，且能从当前场景和历史中唯一确定一项已由委托人提出、"
                         + "当前快照尚未登记的委托时，使用此动作一次完成发布和接取。委托人须已登记且可互动。"
@@ -272,6 +276,9 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     @Override
     public void validateActionSource(ActionIntent intent, ActionSource source) {
         String type = intent.type().toLowerCase(Locale.ROOT);
+        if (builtIn && Set.of("offer_quest", "offer_quests").contains(type) && source != ActionSource.NARRATIVE_PROPOSAL) {
+            throw new IllegalArgumentException("委托发布须由 GM 的叙事提案发起");
+        }
         if ((EXCHANGE.equals(type) || "complete_quest".equals(type) || OFFER_AND_ACCEPT_QUEST.equals(type))
                 && source != ActionSource.NARRATIVE_PROPOSAL) {
             throw new IllegalArgumentException("此动作须由 GM 的叙事提案发起");
@@ -463,6 +470,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                     "advance_time".equals(type) ? TimeAdvance.NEXT_PERIOD : TimeAdvance.NEXT_DAY);
         }
         ApRulesetRuntime.ApAction action = toAction(intent, state, worldState);
+        if (action instanceof ApRulesetRuntime.CompleteQuest complete && worldState != null
+                && state.questLog().stream().anyMatch(q -> q.questId().equals(complete.questId()) && q.expired(moment(worldState)))) {
+            throw new IllegalArgumentException("委托已逾期");
+        }
         if (action instanceof ExchangeWithNpc exchange) return proposeExchange(state, exchange);
         RulesetResolution<ApRulesetRuntime.ApState, ApRulesetRuntime.ApEvent> result =
                 runtime.resolve(state, action, 0, content);
@@ -557,7 +568,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         for (ActionIntent.Argument argument : intent.arguments()) {
             String name = argument.name();
             if (!batchQuestFields.contains(name) || !fields.add(name)) {
-                throw new IllegalArgumentException("批量委托参数无效：" + name);
+                throw new IllegalArgumentException("批量委托参数无效或重复：" + name + "。仅外层参数名加序号。" + ApQuestTerms.DEADLINE);
             }
             int last = name.length() - 1;
             groups.get(name.charAt(last) - '1').add(new ActionIntent.Argument(name.substring(0, last), argument.value()));
@@ -568,8 +579,12 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             List<ActionIntent.Argument> group = groups.get(index);
             if (group.isEmpty() && index >= 2
                     && groups.subList(index + 1, MAX_QUEST_OFFERS).stream().allMatch(List::isEmpty)) break;
-            EngineResolution<ApRulesetRuntime.ApState> offered = resolve(next,
-                    new ActionIntent("offer_quest", "", group), worldState);
+            EngineResolution<ApRulesetRuntime.ApState> offered;
+            try {
+                offered = resolve(next, new ActionIntent("offer_quest", "", group), worldState);
+            } catch (IllegalArgumentException failure) {
+                throw new IllegalArgumentException("第" + (index + 1) + "项委托：" + failure.getMessage(), failure);
+            }
             next = offered.nextState();
             events.addAll(offered.events());
         }
@@ -580,13 +595,23 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     @Override
     public boolean usesTimePeriods() { return true; }
 
-    /** 按餐段检查刚结束的一餐，不自动消耗食品。
+    /** 按世界时段检查漏餐及委托过期，保留各自的确认事件。
      * @param state 时段开始前的AP状态
      * @param world 已开始的新权威时段
      */
     @Override
     public EngineResolution<ApRulesetRuntime.ApState> onPeriodStarted(ApRulesetRuntime.ApState state, WorldState world) {
-        return ApMealRules.onPeriodStarted(state, world);
+        EngineResolution<ApRulesetRuntime.ApState> meals = ApMealRules.onPeriodStarted(state, world);
+        ApRulesetRuntime.ApState next = meals.nextState();
+        List<ConfirmedEvent> events = new ArrayList<>(meals.events());
+        ApQuest.Moment now = moment(world);
+        for (ApQuest quest : next.questLog()) {
+            if (!quest.expired(now)) continue;
+            ApQuest failed = quest.fail("deadline_expired");
+            next = next.withSystems(next.systems().replaceQuest(failed));
+            events.add(confirmed(ApQuestTerms.event(failed, next, next)));
+        }
+        return new EngineResolution<>(next, events);
     }
 
     /** 执行 AP 日结、更新 NPC，并按模板解释的新世界事件事实。
@@ -717,17 +742,26 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 if (!itemId.matches("[A-Za-z0-9_-]{1,100}")) throw new IllegalArgumentException("itemId 格式无效");
                 yield itemAction(state, itemId);
             }
-            case "accept_quest" -> new ApRulesetRuntime.AcceptQuest(textArg(intent, "questId", intent.target()));
+            case "accept_quest" -> {
+                if (!Set.of("questId").containsAll(fields)) throw new IllegalArgumentException("接取只允许指定任务");
+                yield new ApRulesetRuntime.AcceptQuest(textArg(intent, "questId", intent.target()), moment(worldState));
+            }
             case "complete_quest" -> {
                 if (!QUEST_COMPLETION_FIELDS.containsAll(fields)) throw new IllegalArgumentException("委托验收包含不支持的参数");
                 yield new ApRulesetRuntime.CompleteQuest(textArg(intent, "questId", intent.target()), textArg(intent, "npcId", ""));
             }
-            case "fail_quest" -> new ApRulesetRuntime.FailQuest(textArg(intent, "questId", intent.target()), textArg(intent, "reason", ""));
+            case "fail_quest" -> {
+                if (!Set.of("questId", "reason").containsAll(fields)) throw new IllegalArgumentException("失败参数无效");
+                yield new ApRulesetRuntime.FailQuest(textArg(intent, "questId", intent.target()), textArg(intent, "reason", ""));
+            }
             case "acquire_item" -> new ApRulesetRuntime.AcquireItem(textArg(intent, "itemName", "item"),
                     textArg(intent, "itemCategory", "material"), textArg(intent, "itemTier", "common"), longArg(intent, "proposalSeed", longArg(intent, "seed", 0)));
             case "offer_quest" -> {
-                if (!questFields.containsAll(fields)) throw new IllegalArgumentException("委托包含不支持的发布参数");
-                yield offerQuest(intent, day, region);
+                if (!questFields.containsAll(fields)) {
+                    fields.removeAll(questFields);
+                    throw new IllegalArgumentException("委托不支持顶层参数 " + String.join("、", fields) + "。" + ApQuestTerms.DEADLINE);
+                }
+                yield offerQuest(intent, moment(worldState), region);
             }
             default -> throw new IllegalArgumentException("Unsupported AP intent: " + intent.type());
         };
@@ -798,12 +832,20 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         return new ApRulesetRuntime.SupplyEvent(id, "补给发放", rule.path("parameters").path("rations").intValue());
     }
 
+    /** 将当前世界时段传给委托，独立规则调用默认第一天上午。
+     * @param world 可为空的世界快照
+     */
+    private static ApQuest.Moment moment(WorldState world) {
+        return new ApQuest.Moment(world == null ? 1 : world.day(),
+                world == null || world.period() == null ? WorldState.Period.MORNING : world.period());
+    }
+
     /** 创建任务实例，奖励由登记规则或无模板局的通用规则决定。
      * @param intent 提供任务实例标识和可选叙事信息的动作
-     * @param day 当前游戏天数
+     * @param now 当前游戏时段
      * @param region 当前区域标识，用于补齐任务区域
      */
-    private ApRulesetRuntime.OfferQuest offerQuest(ActionIntent intent, long day, String region) {
+    private ApRulesetRuntime.OfferQuest offerQuest(ActionIntent intent, ApQuest.Moment now, String region) {
         String id = textArg(intent, "questId", intent.target());
         if (id.isBlank()) throw new IllegalArgumentException("任务标识无效。");
         String templateId = textArg(intent, "questTemplateId", "");
@@ -812,18 +854,18 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 : material("quest_templates", templateId.isBlank() ? id : templateId);
         JsonNode rewardParameters = builtIn ? builtInRule(textArg(intent, "rewardType", "grant_experience"), "quest").path("parameters")
                 : generic ? MissingNode.getInstance() : ApTemplateContent.ruleFor(quest, rules).path("parameters");
-        ApQuest.Reward reward = new ApQuest.Reward(rewardParameters.path("experience").longValue(),
+        ApQuest.Reward reward = ApQuest.Reward.fixed(rewardParameters.path("experience").longValue(),
                 rewardParameters.path("copper").longValue(), rewardParameters.path("rations").longValue(),
                 rewardParameters.path("potions").longValue());
         String title = textArg(intent, "questTitle", quest.path("name").asText());
         if (generic && title.isBlank()) throw new IllegalArgumentException("委托需要任务标题。");
-        long proposedDeadline = longArg(intent, "deadlineDays", 0);
-        long deadline = generic && !builtIn ? 0 : proposedDeadline;
+        ApQuestTerms terms = ApQuestTerms.read(intent, reward);
+        if (terms.days() > Long.MAX_VALUE - now.day()) throw new IllegalArgumentException("期限过长");
         return new ApRulesetRuntime.OfferQuest(new ApQuest(id, title,
                 textArg(intent, "questRegion", region), textArg(intent, "questGiverNpcId", ""),
                 textArg(intent, "questGoal", ""), textArg(intent, "handInInstructions", ""),
                 ApQuest.Status.AVAILABLE, List.of(),
-                reward, day, deadline, deadline, ""));
+                terms.reward(), now, terms.days(), null, terms.due(), ""));
     }
 
     /** 学习世界素材对应的能力并保存其模板标识。

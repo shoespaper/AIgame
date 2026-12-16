@@ -162,7 +162,11 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                     ? ActionValidation.accept() : ActionValidation.reject("委托人未登记或当前不可互动");
         }
         if (action instanceof AcceptQuest && state.systems().hungerLevel() == 3) return ActionValidation.reject("饥饿lv3，不能接取新任务；可以先交谈、购买或主动进食");
-        if (action instanceof AcceptQuest accept) return quest(state, accept.questId(), ApQuest.Status.AVAILABLE) != null ? ActionValidation.accept() : ActionValidation.reject("Quest is not available");
+        if (action instanceof AcceptQuest accept) {
+            ApQuest q = quest(state, accept.questId(), ApQuest.Status.AVAILABLE);
+            if (q == null) return ActionValidation.reject("Quest is not available");
+            return canInteractWithNpc(state, q.questGiverNpcId()) ? ActionValidation.accept() : ActionValidation.reject("委托人当前不可互动");
+        }
         if (action instanceof ProgressQuest progress) {
             ApQuest current = quest(state, progress.questId(), ApQuest.Status.ACTIVE);
             return current != null && progress.amount() > 0 && progress.objectiveIndex() >= 0
@@ -288,26 +292,30 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         if (action instanceof AdvanceDay) return advanceDay(state, hpRecoveryBonus);
         if (action instanceof OfferQuest offer) {
             ApQuest quest = offer.quest();
-            return result(state.withSystems(state.systems().withQuest(quest)),
-                    new ApEvent("quest_offered", 1, "委托「" + quest.title() + "」已发布。本次仅发布委托，没有发放预付款或报酬。", "", quest.questId()));
+            ApState next = state.withSystems(state.systems().withQuest(quest));
+            return result(next, ApQuestTerms.event(quest, state, next));
         }
         if (action instanceof AcceptQuest accept) {
-            ApQuest quest = quest(state, accept.questId(), ApQuest.Status.AVAILABLE);
-            return result(state.withSystems(state.systems().replaceQuest(quest.accept())),
-                    new ApEvent("quest_accepted", 1, "已接取委托「" + quest.title() + "」。本次仅确认接取，没有发放预付款或报酬。", "player", quest.questId()));
+            ApQuest q = quest(state, accept.questId(), ApQuest.Status.AVAILABLE);
+            ApQuest active = q.accept(accept.now() == null ? q.published() : accept.now());
+            ApState next = state.withSystems(state.systems().replaceQuest(active))
+                    .withPlayer(state.player().withInventory(addAll(state.player().inventory(), q.reward().advance())));
+            return result(next, ApQuestTerms.event(active, state, next));
         }
         if (action instanceof ProgressQuest progress) return questTransition(state, progress.questId(), q -> q.progress(progress.objectiveIndex(), progress.amount()), "quest_progress");
         if (action instanceof CompleteQuest complete) {
             ApQuest q = quest(state, complete.questId(), ApQuest.Status.ACTIVE);
-            ApState next = state.withSystems(state.systems().replaceQuest(q.complete()));
-            next = next.withPlayer(next.player().withInventory(addAll(next.player().inventory(), ApInventory.supplies(q.reward().copper(), q.reward().rations(), q.reward().potions()).items())));
+            ApQuest completed = q.complete();
+            ApState next = state.withSystems(state.systems().replaceQuest(completed))
+                    .withPlayer(state.player().withInventory(addAll(state.player().inventory(), q.reward().completion())));
             if (q.reward().experience() > 0) next = applyExperience(next, q.reward().experience());
-            return result(next, new ApEvent("quest_completed", q.reward().experience(),
-                    "完成「" + q.title() + "」，获得 " + q.reward().experience() + " 点经验、" + q.reward().copper()
-                            + " 枚铜币、" + q.reward().rations() + " 份口粮和 " + q.reward().potions() + " 瓶药水。",
-                    complete.npcId(), q.questId()));
+            return result(next, ApQuestTerms.event(completed, state, next));
         }
-        if (action instanceof FailQuest fail) return questTransition(state, fail.questId(), q -> q.fail(fail.reason()), "quest_failed");
+        if (action instanceof FailQuest fail) {
+            ApQuest failed = quest(state, fail.questId(), ApQuest.Status.ACTIVE).fail(fail.reason());
+            ApState next = state.withSystems(state.systems().replaceQuest(failed));
+            return result(next, ApQuestTerms.event(failed, state, next));
+        }
         if (action instanceof RegisterNpc register) return result(state.withSystems(state.systems().withNpc(createNpc(register, content))),
                 new ApEvent("npc_registered", 1, register.name() + "已登场。本次只登记人物，尚未交付或使用任何物品。若玩家提出赠送或交换，仍需后续提出方案并由玩家确认；正文应交代这一步尚未完成。", register.npcId(), ""));
         if (action instanceof InteractNpc interact) {
@@ -356,7 +364,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         return result(next, new ApEvent("use_item", used.hp(), 0, used.description(state.systems()), "player", used.item().id(), used.receipt()));
     }
 
-    /** 结算 AP 的恢复、状态和任务倒计时。
+    /** 结算 AP 的恢复和状态。
      * @param state 本轮开始时的 AP 角色状态
      * @param bonus 难度提供的额外生命恢复点数
      */
@@ -365,8 +373,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         int spRecovery = state.spMax() / 2;
         ApState next = state.withVitality(Math.min(state.hpMax(), state.hpCurrent() + hpRecovery), Math.min(state.spMax(), state.spCurrent() + spRecovery))
                 .withStatusEffects(tickStatusEffects(state.statusEffects()));
-        List<ApQuest> quests = next.systems().questLog().stream().map(ApQuest::tickDay).toList();
-        next = next.withSystems(next.systems().withQuests(quests));
         return result(next, new ApEvent("advance_day", 1));
     }
 
@@ -621,7 +627,12 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     public record EquipItem(String itemName, String slot) implements ApAction { public String type() { return "equip_item"; } }
     public record UseItem(String itemId) implements ApAction { public String type() { return "use_item"; } }
     public record OfferQuest(ApQuest quest) implements ApAction { public String type() { return "offer_quest"; } }
-    public record AcceptQuest(String questId) implements ApAction { public String type() { return "accept_quest"; } }
+    /** 接取已登记委托。@param questId 任务标识 @param now 当前时段，预览校验时可空 */
+    public record AcceptQuest(String questId, ApQuest.Moment now) implements ApAction {
+        /** 仅提供标识时使用发布时段。@param questId 任务标识 */
+        public AcceptQuest(String questId) { this(questId, null); }
+        public String type() { return "accept_quest"; }
+    }
     public record ProgressQuest(String questId, int objectiveIndex, int amount) implements ApAction { public String type() { return "progress_quest"; } }
     /** 根据已验收的剧情请求完成一张委托。
      * @param questId 委托实例标识

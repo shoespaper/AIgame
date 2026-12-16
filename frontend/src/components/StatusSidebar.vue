@@ -63,13 +63,6 @@ function pct(current: number, max: number): number {
   return Math.max(0, Math.min(100, Math.round((current / max) * 100)))
 }
 
-/** 任务的时间文案：有期限显示剩余天数，否则为无期限。 */
-/** @param quest 任务视图 */
-function questTime(quest: QuestView): string {
-  if (quest.deadlineDays <= 0) return '无期限'
-  return `剩余 ${quest.daysRemaining} 天`
-}
-
 /** NPC 能力描述：汇总可训练/可战斗/可交易/发任务。 */
 /** @param npc NPC 视图 */
 function npcCapabilities(npc: NpcView): string {
@@ -118,11 +111,16 @@ function questStatusClass(statusKey: string): string {
               <span class="tag" :class="questStatusClass(quest.statusKey)">{{ quest.statusLabel }}</span>
             </summary>
             <div class="sub-body">
-              <div class="kv-row"><span class="kv-key">时间</span><span class="kv-val">{{ questTime(quest) }}</span></div>
+              <div class="kv-row"><span class="kv-key">时间</span><span class="kv-val">{{ quest.deadline }}</span></div>
+              <div v-if="quest.advance" class="kv-row"><span class="kv-key">{{ quest.accepted ? '已预付' : quest.statusKey === 'FAILED' ? '未付' : '接取即得' }}</span><span class="kv-val">{{ quest.advance }}</span></div>
+              <div class="kv-row"><span class="kv-key">{{ quest.statusKey === 'COMPLETED' ? '验收已发' : quest.statusKey === 'FAILED' ? '已取消' : '验收另得' }}</span>
+                <span class="kv-val">{{ [quest.completion, quest.experience ? '经验 +' + quest.experience : ''].filter(Boolean).join('、') || '无' }}</span>
+              </div>
+              <small v-if="quest.advance && ['AVAILABLE', 'ACTIVE'].includes(quest.statusKey)">放弃或逾期保留预付，不发验收奖励。</small>
               <div class="kv-row"><span class="kv-key">目标</span><span class="kv-val">{{ quest.goal }}</span></div>
               <div v-if="quest.handInInstructions" class="kv-row"><span class="kv-key">交付</span><span class="kv-val">{{ quest.handInInstructions }}</span></div>
               <button v-if="availableChoices.has(`accept_quest:${quest.id}`)" class="secondary-button" type="button"
-                :disabled="acting || !!availableChoices.get(`accept_quest:${quest.id}`)?.presentation?.unavailableReason" @click="acceptQuest(quest)">接取</button>
+                :disabled="acting || !!availableChoices.get(`accept_quest:${quest.id}`)?.presentation?.unavailableReason" @click="acceptQuest(quest)">{{ quest.advance ? '接取并领取预付' : '接取' }}</button>
               <p v-if="availableChoices.get(`accept_quest:${quest.id}`)?.presentation?.unavailableReason" class="side-empty">{{ availableChoices.get(`accept_quest:${quest.id}`)?.presentation?.unavailableReason }}</p>
               <p v-if="quest.statusKey === 'ACTIVE'" class="side-empty">完成后向{{ quest.giverName }}汇报。</p>
             </div>

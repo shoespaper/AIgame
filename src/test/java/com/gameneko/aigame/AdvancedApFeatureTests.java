@@ -52,7 +52,7 @@ class AdvancedApFeatureTests {
         ApRulesetRuntime.ApState state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), content);
         state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("guide", "向导", "merchant", "forest", 1), 0, content).nextState();
         ApQuest quest = new ApQuest("q1", "Clear", "forest", "guide", "清理道路", "", ApQuest.Status.AVAILABLE,
-                List.of(new ApQuest.Objective("wolves", "", 0, 2)), new ApQuest.Reward(50, 7, 1, 0), 1, 5, 0, "");
+                List.of(new ApQuest.Objective("wolves", "", 0, 2)), ApQuest.Reward.fixed(50, 7, 1, 0), new ApQuest.Moment(1, WorldState.Period.MORNING), 5, null, null, "");
         state = runtime.resolve(state, new ApRulesetRuntime.OfferQuest(quest), 0, ApTemplateFixture.confirmed(catalog)).nextState();
         state = runtime.resolve(state, new ApRulesetRuntime.AcceptQuest("q1"), 0, ApTemplateFixture.confirmed(catalog)).nextState();
         ApRulesetRuntime.ApState beforeObjectives = state;

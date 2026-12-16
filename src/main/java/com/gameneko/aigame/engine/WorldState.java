@@ -76,6 +76,9 @@ public record WorldState(
         /** 返回用于存档和接口的稳定标识。 */
         @JsonValue
         public String id() { return id; }
+
+        /** 返回与世界时间一致的时段名称。 */
+        public String label() { return label; }
     }
 
     /** 创建采用自由文本时间的世界。

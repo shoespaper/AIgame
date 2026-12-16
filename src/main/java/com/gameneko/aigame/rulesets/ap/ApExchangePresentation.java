@@ -94,7 +94,7 @@ final class ApExchangePresentation {
      * @param before 整笔提交前状态
      * @param after 整笔提交后状态
      */
-    private static AssetChange change(ApItem item, long count, ApState before, ApState after) {
+    static AssetChange change(ApItem item, long count, ApState before, ApState after) {
         return new AssetChange(item.id(), item.name(), item.type(), effects(item), count,
                 quantity(before, item.id()), quantity(after, item.id()));
     }

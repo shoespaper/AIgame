@@ -1,5 +1,6 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import com.gameneko.aigame.engine.WorldState;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -84,7 +85,7 @@ class ApCombatStatusTests {
         assertEquals("npc_tick", runtime.resolve(marked, new TickNpcs(1L, 2L)).events().getFirst().type());
 
         ApQuest quest = new ApQuest("road", "查路", "林道", "guide", "确认道路通行", "", ApQuest.Status.AVAILABLE,
-                List.of(new ApQuest.Objective("road", "查路", 0, 1)), new ApQuest.Reward(5, 0, 0, 0), 1, 0, 0, "");
+                List.of(new ApQuest.Objective("road", "查路", 0, 1)), ApQuest.Reward.fixed(5, 0, 0, 0), new ApQuest.Moment(1, WorldState.Period.MORNING), 0, null, null, "");
         ApState offered = runtime.resolve(withNpc, new OfferQuest(quest)).nextState();
         ApState accepted = runtime.resolve(offered, new AcceptQuest("road")).nextState();
         assertEquals("quest_progress", runtime.resolve(accepted, new ProgressQuest("road", 0, 1)).events().getFirst().type());

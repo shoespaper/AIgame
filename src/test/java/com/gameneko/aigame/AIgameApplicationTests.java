@@ -2,6 +2,7 @@ package com.gameneko.aigame;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.gameneko.aigame.api.NarrationStreamController;
 import com.gameneko.aigame.application.NarrativeApplicationService;
 import com.gameneko.aigame.application.GameInitializationFlow;
@@ -383,7 +384,7 @@ class AIgameApplicationTests {
                         "questGiverNpcId", "guide", "questGoal", "查明商队的下落"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rulesetState.systems.questLog[0].reward.experience").value(10))
-                .andExpect(jsonPath("$.rulesetState.systems.questLog[0].reward.copper").value(5));
+                .andExpect(jsonPath("$.rulesetState.systems.questLog[0].reward.completion[0].count").value(5));
         performAction(gameId, 4, "accept_quest", Map.of("questId", "caravan_job")).andExpect(status().isOk());
         assertRejected(gameId, 5, "complete_quest", Map.of("questId", "caravan_job", "npcId", "guide"), "GM 的叙事提案");
         NarrativeResponse declined = new NarrativeResponse("向导请你再问问幸存者。", null, List.of("去找幸存者"));
@@ -993,9 +994,17 @@ class AIgameApplicationTests {
         String quests = "/game/rulesetState/systems/questLog/";
         assertEquals("失踪的商队", readyBoard.at(quests + "1/title").asText());
         assertEquals("带口信到谷仓", injuredBoard.at(quests + "1/title").asText());
-        assertEquals(readyBoard.at(quests + "0"), injuredBoard.at(quests + "0"));
-        assertEquals(5, readyBoard.at(quests + "1/reward/copper").asInt());
-        assertEquals(0, injuredBoard.at(quests + "1/reward/copper").asInt());
+        // 两局各自生成物品实例，只排除随机 ID，保留其余条款的完整对照。
+        JsonNode readyQuest = readyBoard.at(quests + "0").deepCopy();
+        JsonNode injuredQuest = injuredBoard.at(quests + "0").deepCopy();
+        for (JsonNode quest : List.of(readyQuest, injuredQuest)) {
+            ObjectNode reward = (ObjectNode) quest.at("/reward/completion/0");
+            assertFalse(reward.path("id").asText().isBlank());
+            reward.remove("id");
+        }
+        assertEquals(readyQuest, injuredQuest);
+        assertEquals(5, readyBoard.at(quests + "1/reward/completion/0/count").asInt());
+        assertTrue(injuredBoard.at(quests + "1/reward/completion").isEmpty());
         assertTrue(injuredBoard.at("/game/actionChoices").valueStream()
                 .anyMatch(choice -> "accept_quest:new_job".equals(choice.path("id").asText())));
 
@@ -1396,6 +1405,27 @@ class AIgameApplicationTests {
                 && prompt.userInput().equals("我接北墙巡夜。") && prompt.snapshot().equals(prompts.getAllValues().getFirst().snapshot())));
         assertTrue(prompts.getAllValues().get(1).systemInstruction().contains("上一次回复不符合协议"));
         assertTrue(prompts.getAllValues().get(2).systemInstruction().contains("引擎动作被拒绝"));
+    }
+
+    /** 验证模型传输和解析失败后仍提供最近一次引擎的具体纠错信息。 */
+    @Test
+    void preservesQuestCorrectionAcrossTransientFailures() throws Exception {
+        String gameId = "retry-deadline-" + UUID.randomUUID();
+        openApInTown(gameId);
+        NarrativeResponse rejected = new NarrativeResponse("公告。", new ActionIntent("offer_quest", "", List.of(
+                new ActionIntent.Argument("dueDay", new InitializationValue.IntegerNumber(2)))), List.of("询问期限"));
+        when(narrativeProvider.respond(any())).thenReturn(rejected)
+                .thenThrow(new NarrativeProviderException("连接中断", true))
+                .thenThrow(NarrativeProviderException.invalidOutput("无效格式", null))
+                .thenReturn(new NarrativeResponse("记录员请你稍候。", null, List.of("等候")));
+        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "看看公告。");
+        assertEquals("complete", events.getLast().path("type").asText());
+        ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
+        verify(narrativeProvider, times(5)).respond(prompts.capture());
+        for (NarrativePrompt prompt : prompts.getAllValues().subList(1, 4)) {
+            assertTrue(prompt.systemInstruction().contains("委托不支持顶层参数 dueDay"));
+            assertTrue(prompt.systemInstruction().contains("deadline"));
+        }
     }
 
     /** 验证十次失败后不写入状态，重新连接也不会再次调用模型。 */

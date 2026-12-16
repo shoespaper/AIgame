@@ -159,7 +159,7 @@ class ApMealRulesTests {
         ApState state = initial("adventure");
         state = engine.resolve(state, new ActionIntent("register_npc", "", List.of(text("npcId", "shao"), text("name", "邵四娘")))).nextState();
         ApQuest quest = new ApQuest("letter", "送信到镇东", "镇东", "shao", "送信后汇报", "", ApQuest.Status.AVAILABLE,
-                List.of(), ApQuest.Reward.none(), 1, 0, 0, "");
+                List.of(), ApQuest.Reward.none(), new ApQuest.Moment(1, WorldState.Period.MORNING), 0, null, null, "");
         ApState hungry = state.withSystems(state.systems().withQuest(quest).withMealState(3, "1:daylight", false));
         ActionIntent accept = new ActionIntent("accept_quest", "letter", List.of());
         ActionIntent battle = new ActionIntent("start_battle", "", List.of(text("monsterId", "charging_attack")));

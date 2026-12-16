@@ -116,7 +116,7 @@ class ApActionTests {
                 "旅人", 16, "未定", "swordsman", "adventure"), world);
         initial = runtime.resolve(initial, new ApRulesetRuntime.RegisterNpc("guide", "向导", "merchant", "forest", 1), 0, world).nextState();
         ApQuest quest = new ApQuest("quest-1", "商队委托", "forest", "guide", "调查商队", "", ApQuest.Status.AVAILABLE, List.of(),
-                new ApQuest.Reward(100, 5, 2, 1), 1, 0, 0, "");
+                ApQuest.Reward.fixed(100, 5, 2, 1), new ApQuest.Moment(1, WorldState.Period.MORNING), 0, null, null, "");
         ApRulesetRuntime.ApState offered = runtime.resolve(initial, new ApRulesetRuntime.OfferQuest(quest), 0, world).nextState();
         ApRulesetRuntime.ApState active = runtime.resolve(offered, new ApRulesetRuntime.AcceptQuest(quest.questId()), 0, world).nextState();
         ApRulesetRuntime.CompleteQuest complete = new ApRulesetRuntime.CompleteQuest(quest.questId(), "guide");

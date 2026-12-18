@@ -27,6 +27,7 @@ import com.gameneko.aigame.engine.WorldState;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,7 +42,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     private static final String NARRATIVE_BATTLE_ACTION = "narrative_battle_action";
     private static final String BATTLE_REST = "battle_rest";
     private static final String INSPECT_ENEMY = "inspect_enemy";
-    private static final String RETREAT = "retreat";
+    static final String RETREAT = "retreat";
     private static final Set<String> BATTLE_ACTIONS = Set.of(
             "attack", "defend", "use_skill", "cast_spell", "use_item",
             NARRATIVE_BATTLE_ACTION, BATTLE_REST, INSPECT_ENEMY, RETREAT);
@@ -198,20 +199,22 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         new SupportedAction.Parameter("amount", "integer", "经验值数量", true))),
                 new SupportedAction("start_battle", "由玩家行动和场景决定是否发生遭遇。结合角色等级、能力和当前生命、法力、口粮、状态，选择符合已知环境的一只怪物。"
                         + "危险可提前发现时，给出足迹、地形等具体线索；情境允许时可给受伤角色绕路或暂缓的机会。"
-                        + "保留已确认的敌人和危险；玩家主动挑战时按已确认事实选择素材。"
+                        + "有明确畅通退路时务必提交 retreatOpen=true，否则为 false。保留已确认的敌人和危险；玩家主动挑战时按已确认事实选择素材。"
                         + (builtIn ? "AP 按内置怪物规则和本局开局难度生成敌人。" : "AP 按素材模板和本局开局难度生成敌人。")
                         + "场景中有其他怪物时，当前战斗结束后再决定是否开下一场。",
-                        builtIn ? List.of(new SupportedAction.Parameter("monsterId", "text", "AP 敌人类型：" + String.join("、", content.monsters().keySet().stream().sorted().toList()), true),
-                                START_BATTLE_PARAMETERS.get(1)) : START_BATTLE_PARAMETERS),
+                        builtIn ? START_BATTLE_PARAMETERS.stream().map(field -> "monsterId".equals(field.name())
+                                ? new SupportedAction.Parameter(field.name(), "text", "AP 敌人类型："
+                                + String.join("、", content.monsters().keySet().stream().sorted().toList()), true)
+                                : field).toList() : START_BATTLE_PARAMETERS),
                 new SupportedAction("attack", "普通攻击。", List.of(new SupportedAction.Parameter("targetId", "text", "战斗目标标识", true))),
                 new SupportedAction("use_skill", "使用已学技能，包括防御技。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
                 new SupportedAction("cast_spell", "施放已学法术。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
-                new SupportedAction(BATTLE_REST, "战斗中用整回合喘息，恢复最多 3 点行动点，敌方照常行动。lv2饥饿仍可恢复，但不超过有效上限。lv3仅让过回合，不恢复AP。", List.of()),
-                new SupportedAction(RETREAT, "玩家明确选择撤退时使用。开战时已确认退路畅通且有至少 2 AP 才能撤退。成功后结束本场且不发胜利奖励。", List.of()),
+                new SupportedAction(BATTLE_REST, "仅玩家明确选择休息或让过时使用，禁止代替咨询或撤退。战斗中用整回合喘息，恢复最多 3 点行动点，敌方照常行动。lv2饥饿仍可恢复，但不超过有效上限。lv3仅让过回合，不恢复AP。", List.of()),
+                new SupportedAction(RETREAT, "玩家明确立即撤退（含同时询问能否走）且退路已确认、当前至少 " + ApBattleRules.RETREAT_COST + " AP 时使用。仅咨询、行动点不足或退路未确认时用 disposition=needs_input，action=null、updates={}，无scene，回答限制并询问下一步，不占回合。禁止替玩家休息、进食、观望或推进回合。战斗行动含撤退不更新地点、区域、到访记录，成功撤出不代表抵达目的地。", List.of()),
                 new SupportedAction(INSPECT_ENEMY, "玩家明确观察弱点、战斗习惯或预判敌方动作时使用。观察消耗 2 AP；必须根据确认事件描写实际发现及已蓄势的征兆。",
                         List.of(new SupportedAction.Parameter("targetId", "text", "本场存活敌方单位的标识", true))),
                 new SupportedAction(NARRATIVE_BATTLE_ACTION, "玩家在战斗中选择喊话、虚张声势或随口观望等通用叙事行动时使用本动作。"
-                        + "战斗进行中每个玩家回合都须提交一次合法战斗动作，不能返回空 action。"
+                        + "实际行动须提交一次合法战斗动作。仅咨询或无法执行时先用 needs_input，不占回合。"
                         + "本动作消耗 1 AP 和本回合的行动机会，不施加伤害或状态。引擎自动轮转，确认后结合玩家原文描写行动与回应。"
                         + "涉及战术观察、攻击、技能、道具等规则效果时，使用相应的结构化动作。", List.of()),
                 new SupportedAction("register_npc", "仅登记尚未登记且需要持续互动的 NPC，不提供库存或初始金额。已有商人沿用原 npcId，到货或新增商品不重复登记。", List.of(
@@ -234,9 +237,8 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("defend", "消耗 2 AP，下一次直接命中的基础防御减免翻倍。", List.of()),
                 new SupportedAction("learn_ability", "学习一个能力。" + (builtIn ? "可学效果：" + String.join("、", skillRules) : ""), List.of(
                         new SupportedAction.Parameter("abilityId", "text", "能力标识", true))),
-                new SupportedAction("equip_item", "装备一件物品到指定槽位。", List.of(
-                        new SupportedAction.Parameter("itemName", "text", "物品名称", true),
-                        new SupportedAction.Parameter("slot", "text", "装备槽位", false))),
+                new SupportedAction("equip_item", "装备当前背包的武器或护甲。按属性区分同名条目，不能唯一确定时用 needs_input 询问。", List.of(
+                        new SupportedAction.Parameter("itemId", "text", "背包条目 ID，自动确定槽位", true))),
                 new SupportedAction("use_item", "使用当前玩家背包中指定ID的一份物品。仅当玩家明确名称或属性可唯一确定当前条目时使用；模糊指代统一先由GM提问澄清，禁止用交易事实、来源或旧正文推断，返回 needs_input，不扣药、不等待。", List.of(
                         new SupportedAction.Parameter("itemId", "text", "engineProjection.state.player.inventory 中物品的稳定id，禁止使用名称或旧资源引用", true))),
                 new SupportedAction("accept_quest", "仅接取当前快照 engineProjection.state.systems.questLog 中状态为 AVAILABLE 的任务。"
@@ -249,9 +251,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("fail_quest", "任务已明确失败时提交，主动放弃用reason=abandoned，保留预付。委托人暂不接受汇报时保持任务进行中。", List.of(
                         new SupportedAction.Parameter("questId", "text", "任务标识", true),
                         new SupportedAction.Parameter("reason", "text", "失败原因", false))),
-                new SupportedAction("acquire_item", "拾取或发现一件物品。NPC 交付的物品使用 exchange_with_npc。", List.of(
+                new SupportedAction("acquire_item", "野外找到并实际拾取物品时使用。仅查看不入包。NPC 交付的物品使用 exchange_with_npc。不得用拾取补发任务或战利品。", builtIn ? List.of(
+                        new SupportedAction.Parameter("items", "list", "一次可拾取多种、多份，提交非空物品列表。" + ApItemProtocol.instruction(), true)) : List.of(
                         new SupportedAction.Parameter("itemName", "text", "物品名称", true),
-                        new SupportedAction.Parameter("itemCategory", "text", builtIn ? "AP 道具效果：restore_hp 或 cure_poison" : "世界道具素材标识", true),
+                        new SupportedAction.Parameter("itemCategory", "text", "世界道具素材标识", true),
                         new SupportedAction.Parameter("itemTier", "text", "物品品质", true))),
                 new SupportedAction("offer_quest", "展示一项新的可接委托前先提交登记。"
                         + QUEST_SELECTION_GUIDANCE
@@ -276,8 +279,8 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     @Override
     public void validateActionSource(ActionIntent intent, ActionSource source) {
         String type = intent.type().toLowerCase(Locale.ROOT);
-        if (builtIn && Set.of("offer_quest", "offer_quests").contains(type) && source != ActionSource.NARRATIVE_PROPOSAL) {
-            throw new IllegalArgumentException("委托发布须由 GM 的叙事提案发起");
+        if (builtIn && Set.of("offer_quest", "offer_quests", "acquire_item").contains(type) && source != ActionSource.NARRATIVE_PROPOSAL) {
+            throw new IllegalArgumentException("委托发布和自由拾取须由 GM 的叙事提案发起");
         }
         if ((EXCHANGE.equals(type) || "complete_quest".equals(type) || OFFER_AND_ACCEPT_QUEST.equals(type))
                 && source != ActionSource.NARRATIVE_PROPOSAL) {
@@ -289,6 +292,21 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         if ("start_battle".equals(type) && source != ActionSource.NARRATIVE_PROPOSAL
                 && intent.arguments().stream().anyMatch(argument -> "retreatOpen".equals(argument.name()))) {
             throw new IllegalArgumentException("退路须由 GM 在开战时确认");
+        }
+    }
+
+    /** 阻止已开战的行动同时改变旅行地点，撤退只结束战斗。
+     * @param state 行动前的 AP 状态
+     * @param world 原世界快照
+     * @param updates 本轮候选世界字段
+     */
+    @Override
+    public void validateWorldUpdates(ApRulesetRuntime.ApState state, WorldState world, Map<String, InitializationValue> updates) {
+        if (state.battle() == null || !state.battle().active()) return;
+        WorldState candidate = world.applyWorldUpdates(updates);
+        if (!Objects.equals(world.location(), candidate.location()) || !Objects.equals(world.currentRegion(), candidate.currentRegion())
+                || !world.visitedLocations().equals(candidate.visitedLocations())) {
+            throw new IllegalArgumentException("本次只提交战斗行动，不能修改地点、区域或到访记录，移动留到脱战后");
         }
     }
 
@@ -311,6 +329,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      */
     @Override
     public List<EngineActionChoice> actionChoices(ApRulesetRuntime.ApState state) {
+        if (state.hpCurrent() <= 0) return List.of();
         ApPendingExchange pending = state.systems().pendingExchange();
         if (pending != null) {
             String cancelId = CANCEL_EXCHANGE + ":" + pending.id();
@@ -332,6 +351,12 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                             new EngineActionChoice.Presentation(false, validation.accepted() ? null : validation.reason()));
                 })
                 .toList());
+        for (ApItem item : state.inventory()) {
+            if (state.equipment().contains(item.id())
+                    || !("weapon".equals(item.type()) || "armor".equals(item.type()))) continue;
+            ActionIntent equip = new ActionIntent("equip_item", "", List.of(new ActionIntent.Argument("itemId", new InitializationValue.Text(item.id()))));
+            choices.add(new EngineActionChoice("equip_item:" + item.id(), "装备「" + item.name() + "」", equip));
+        }
         addItemChoices(state, choices);
         return List.copyOf(choices);
     }
@@ -357,7 +382,13 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             choices.add(new EngineActionChoice(BATTLE_REST, state.battle().currentActor().maxAp() == 0 ? "休息让过回合（不恢复AP）" : "战斗休息", rest));
         }
         ApBattle.Combatant player = state.battle().currentActor();
-        if (player.player() && player.alive() && player.currentAp() > 0) addMoreBattleChoices(state, choices);
+        if (player.player() && player.alive()) {
+            if (player.currentAp() > 0) addMoreBattleChoices(state, choices);
+            ActionIntent retreat = new ActionIntent(RETREAT, "", List.of());
+            ActionValidation valid = runtime.validate(state, toAction(retreat, state, null), content);
+            choices.add(new EngineActionChoice(RETREAT, "撤退", retreat, null,
+                    new EngineActionChoice.Presentation(true, valid.accepted() ? null : valid.reason())));
+        }
         return List.copyOf(choices);
     }
 
@@ -381,10 +412,6 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                     (spell ? "施放" : "使用") + ability.name(), intent);
         }
         addItemChoices(state, choices);
-        ActionIntent retreat = new ActionIntent(RETREAT, "", List.of());
-        ActionValidation valid = runtime.validate(state, toAction(retreat, state, null), content);
-        choices.add(new EngineActionChoice(RETREAT, "撤退", retreat, null,
-                new EngineActionChoice.Presentation(true, valid.accepted() ? null : valid.reason())));
     }
 
     /** 按具体背包条目提供战斗内外共用的使用入口。
@@ -422,7 +449,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     @Override
     public void validateActionlessNarration(ApRulesetRuntime.ApState state) {
         if (state.battle() != null && state.battle().active()) {
-            throw new IllegalArgumentException("战斗中每回合必须提交一个战斗动作。");
+            throw new IllegalArgumentException("只有明确行动才提交战斗动作。咨询或不能执行时必须用 disposition=needs_input 澄清，不占回合。");
         }
     }
 
@@ -735,7 +762,10 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case "create_skill" -> createdSkill(intent);
             case "defend" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.DEFEND, "", "", "");
             case "learn_ability" -> learnAbility(textArg(intent, "abilityId", intent.target()));
-            case "equip_item" -> new ApRulesetRuntime.EquipItem(textArg(intent, "itemName", intent.target()), textArg(intent, "slot", "weapon"));
+            case "equip_item" -> {
+                if (!fields.equals(Set.of("itemId")) || !intent.target().isBlank()) throw new IllegalArgumentException("装备只接受 itemId");
+                yield new ApRulesetRuntime.EquipItem(textArg(intent, "itemId", ""));
+            }
             case "use_item" -> {
                 if (!fields.equals(Set.of("itemId")) || !intent.target().isBlank()) throw new IllegalArgumentException("use_item 仅接受必填文本 itemId，不能按名称或旧资源引用使用");
                 String itemId = textArg(intent, "itemId", "");
@@ -754,8 +784,18 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 if (!Set.of("questId", "reason").containsAll(fields)) throw new IllegalArgumentException("失败参数无效");
                 yield new ApRulesetRuntime.FailQuest(textArg(intent, "questId", intent.target()), textArg(intent, "reason", ""));
             }
-            case "acquire_item" -> new ApRulesetRuntime.AcquireItem(textArg(intent, "itemName", "item"),
-                    textArg(intent, "itemCategory", "material"), textArg(intent, "itemTier", "common"), longArg(intent, "proposalSeed", longArg(intent, "seed", 0)));
+            case "acquire_item" -> {
+                if (!intent.target().isBlank()) throw new IllegalArgumentException("拾取不接受额外目标");
+                if (builtIn) {
+                    if (!fields.equals(Set.of("items"))) throw new IllegalArgumentException("拾取仅接受 items 列表");
+                    yield new ApRulesetRuntime.AcquireItem(readItems(listArg(intent, "items")));
+                }
+                if (!fields.equals(Set.of("itemName", "itemCategory", "itemTier"))) throw new IllegalArgumentException("模板拾取需要名称、素材和品质");
+                ApContent.ItemTemplate template = content.itemTemplates().get(textArg(intent, "itemCategory", "") + ":" + textArg(intent, "itemTier", ""));
+                if (template == null) throw new IllegalArgumentException("未知物品模板");
+                ApItemEffect effect = new ApItemEffect(template.hpRecovery(), template.spRecovery(), template.clearsStatuses(), List.of(), 0, 0, 0);
+                yield new ApRulesetRuntime.AcquireItem(List.of(new ApItem(null, textArg(intent, "itemName", ""), "consumable", 1, effect, "", 0, 0)));
+            }
             case "offer_quest" -> {
                 if (!questFields.containsAll(fields)) {
                     fields.removeAll(questFields);

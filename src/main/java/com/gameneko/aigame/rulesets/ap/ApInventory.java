@@ -46,6 +46,13 @@ public record ApInventory(@JsonValue List<ApItem> items) {
         return new ApInventory(next);
     }
 
+    /** 原子合并整批物品，失败时原背包不变。@param additions 本次新增条目 */
+    public ApInventory addAll(List<ApItem> additions) {
+        ApInventory next = this;
+        for (ApItem item : additions) next = next.add(item);
+        return next;
+    }
+
     /** 按 ID 获取当前持有条目，不按名称回退。
      * @param itemId 当前物品稳定 ID
      */

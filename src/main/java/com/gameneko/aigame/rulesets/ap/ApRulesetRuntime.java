@@ -20,7 +20,6 @@ import java.util.Objects;
 import java.util.SplittableRandom;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.IntSupplier;
-import java.util.random.RandomGenerator;
 
 /** 执行 AP 规则，使用不可变状态和类型化事件记录结算结果。 */
 public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.ApState, ApRulesetRuntime.ApAction,
@@ -112,13 +111,14 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         Talent talent = content == null ? null : content.talents().entrySet().stream().findFirst()
                 .map(entry -> new Talent(entry.getKey(), entry.getValue().name(), entry.getValue().description(), false)).orElse(null);
         int armorBonus = switch (archetype) { case "swordsman" -> 1; case "mage", "ranger", "alchemist" -> 0; default -> 1; };
+        ApItem weapon = new ApItem(preset.weapon(), "weapon", preset.damage(), 1);
+        ApItem armor = new ApItem(null, preset.armor(), "armor", 1, ApItemEffect.none(), "", 0, armorBonus);
         ApInventory starting = ApInventory.supplies(diff.startingCopper(), diff.startingRations(), diff.startingPotions())
-                .add(new ApItem(preset.weapon(), "weapon", preset.damage(), 1))
-                .add(new ApItem(null, preset.armor(), "armor", 1, ApItemEffect.none(), "", 0, armorBonus));
+                .add(weapon).add(armor);
         return new ApState(new ApPlayer(request.characterName(), request.age(), request.gender(), archetype, difficulty,
                 1, 0, 100, preset.strength(), preset.dexterity(), preset.constitution(), preset.intelligence(),
                 preset.wisdom(), preset.charisma(), hp, hp, sp, sp,
-                starting, new Equipment(preset.weapon(), preset.armor()), talent,
+                starting, new Equipment(weapon.id(), armor.id()), talent,
                 List.of(), List.of(), List.of()), ApSystems.empty());
     }
 
@@ -142,8 +142,9 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             return ActionValidation.accept();
         }
         if (action instanceof EquipItem equip) {
-            return state.inventory().stream().anyMatch(item -> item.name().equals(equip.itemName()) && item.type().equals(equip.slot()))
-                    ? ActionValidation.accept() : ActionValidation.reject("ApItem is not available for that equipment slot");
+            return state.inventory().stream().anyMatch(item -> item.id().equals(equip.itemId())
+                    && ("weapon".equals(item.type()) || "armor".equals(item.type())))
+                    ? ActionValidation.accept() : ActionValidation.reject("请指定当前背包中的武器或护甲条目 ID");
         }
         if (action instanceof UseItem use) {
             try { ApItemUseRules.requireUsable(state.player(), use.itemId()); return ActionValidation.accept(); }
@@ -204,9 +205,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         if (action instanceof RecordNpcLifeEvent lifeEvent) return npc(state, lifeEvent.npcId()) != null && lifeEvent.description() != null && !lifeEvent.description().isBlank() ? ActionValidation.accept() : ActionValidation.reject("NPC life event is invalid");
         if (action instanceof SetNpcStatus update) return npc(state, update.npcId()) != null && update.status() != null ? ActionValidation.accept() : ActionValidation.reject("NPC status update is invalid");
         if (action instanceof TickNpcs) return ActionValidation.accept();
-        if (action instanceof AcquireItem acquire) return content != null && acquire.name() != null && !acquire.name().isBlank()
-                && content.itemTemplates().containsKey(acquire.category() + ":" + acquire.tier())
-                ? ActionValidation.accept() : ActionValidation.reject("Unknown item template");
+        if (action instanceof AcquireItem) return ActionValidation.accept();
         if (action instanceof StartBattle start) {
             if (state.battle() != null && state.battle().active()) {
                 return ActionValidation.reject("当前无法发起战斗");
@@ -265,7 +264,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         ActionValidation validation = validate(state, action, content);
         if (!validation.accepted()) throw new IllegalArgumentException(validation.reason());
         if (action instanceof SupplyEvent supply) {
-            return result(state.withPlayer(state.player().withInventory(addAll(state.player().inventory(), ApInventory.supplies(0, supply.rations(), 0).items()))),
+            return result(state.withPlayer(state.player().withInventory(state.player().inventory().addAll(ApInventory.supplies(0, supply.rations(), 0).items()))),
                     new ApEvent("supply_event", supply.rations(), supply.name() + "带来 " + supply.rations() + " 份口粮。",
                             supply.id(), "player"));
         }
@@ -275,12 +274,17 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             ApState next = "spell".equals(definition.kind()) ? state.withSpellsAdd(ability) : state.withSkillsAdd(ability);
             return result(next, new ApEvent("learn_ability", 1, "学会了「" + ability.name() + "」。", "player", ability.id()));
         }
-        if (action instanceof EquipItem equip) return result(state.withEquipment("weapon".equals(equip.slot())
-                ? state.equipment().withWeapon(equip.itemName()) : state.equipment().withArmor(equip.itemName())),
-                new ApEvent("equip_item", 1));
+        if (action instanceof EquipItem equip) {
+            ApItem item = state.player().inventory().require(equip.itemId());
+            Equipment slots = state.equipment();
+            Equipment next = "weapon".equals(item.type()) ? new Equipment(item.id(), slots.armorId())
+                    : new Equipment(slots.weaponId(), item.id());
+            return result(state.withEquipment(next), new ApEvent("equip_item", 1,
+                    "已装备「" + item.name() + "」（ID：" + item.id() + "）。", "player", item.id()));
+        }
         if (action instanceof UseItem use) return useItem(state, use);
         if (action instanceof GrantExperience grant) {
-            ApState next = applyExperience(state, grant.amount());
+            ApState next = state.withPlayer(state.player().gainExperience(grant.amount()));
             return result(next, new ApEvent("experience", grant.amount(), next.level() - state.level()));
         }
         if (action instanceof Rest) {
@@ -299,7 +303,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             ApQuest q = quest(state, accept.questId(), ApQuest.Status.AVAILABLE);
             ApQuest active = q.accept(accept.now() == null ? q.published() : accept.now());
             ApState next = state.withSystems(state.systems().replaceQuest(active))
-                    .withPlayer(state.player().withInventory(addAll(state.player().inventory(), q.reward().advance())));
+                    .withPlayer(state.player().withInventory(state.player().inventory().addAll(q.reward().advance())));
             return result(next, ApQuestTerms.event(active, state, next));
         }
         if (action instanceof ProgressQuest progress) return questTransition(state, progress.questId(), q -> q.progress(progress.objectiveIndex(), progress.amount()), "quest_progress");
@@ -307,8 +311,8 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             ApQuest q = quest(state, complete.questId(), ApQuest.Status.ACTIVE);
             ApQuest completed = q.complete();
             ApState next = state.withSystems(state.systems().replaceQuest(completed))
-                    .withPlayer(state.player().withInventory(addAll(state.player().inventory(), q.reward().completion())));
-            if (q.reward().experience() > 0) next = applyExperience(next, q.reward().experience());
+                    .withPlayer(state.player().withInventory(state.player().inventory().addAll(q.reward().completion())));
+            if (q.reward().experience() > 0) next = next.withPlayer(next.player().gainExperience(q.reward().experience()));
             return result(next, ApQuestTerms.event(completed, state, next));
         }
         if (action instanceof FailQuest fail) {
@@ -343,11 +347,15 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             return result(state.withSystems(state.systems().withNpcs(next)), new ApEvent("npc_tick", next.size()));
         }
         if (action instanceof AcquireItem acquire) {
-            ApItem item = createItem(content, acquire.name(), acquire.category(), acquire.tier(), new SplittableRandom(acquire.seed()));
-            ApInventory next = state.player().inventory().add(item);
-            ApItem received = next.items().stream().filter(candidate -> candidate.sameKind(item)).findFirst().orElseThrow();
-            return result(state.withPlayer(state.player().withInventory(next)), new ApEvent("item_acquired", 1,
-                    "获得「" + received.name() + "」（ID：" + received.id() + "）×1。", "player", received.id()));
+            ApInventory additions = ApInventory.empty().addAll(acquire.items());
+            ApInventory next = state.player().inventory().addAll(additions.items());
+            List<ApEvent> events = new ArrayList<>();
+            for (ApItem item : additions.items()) {
+                ApItem received = next.items().stream().filter(candidate -> candidate.sameKind(item)).findFirst().orElseThrow();
+                events.add(new ApEvent("item_acquired", item.count(), "拾取「" + item.name() + "」×" + item.count()
+                        + "，入包后共" + received.count() + "（ID：" + received.id() + "）。", "player", received.id()));
+            }
+            return new RulesetResolution<>(state.withPlayer(state.player().withInventory(next)), events);
         }
         if (action instanceof StartBattle start) return battleRules.startBattle(state, start, content);
         throw new IllegalArgumentException("Unsupported AP action");
@@ -380,57 +388,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         ApQuest current = state.systems().questLog().stream().filter(q -> q.questId().equals(id)).findFirst().orElseThrow();
         return result(state.withSystems(state.systems().replaceQuest(transition.apply(current))), new ApEvent(event, 1));
     }
-
-
-
-    public ApItem createItem(ApContent content, String name, String category, String tier,
-                           RandomGenerator random) {
-        if (content == null || random == null) throw new IllegalArgumentException("World and random source are required");
-        ApContent.ItemTemplate template = content.itemTemplates().get(category + ":" + tier);
-        if (template == null) throw new IllegalArgumentException("Unknown item template");
-        ApItemEffect effect = new ApItemEffect(template.hpRecovery(), template.spRecovery(),
-                template.clearsStatuses(), List.of(), 0, 0, 0);
-        String type = switch (category) {
-            case "weapon", "armor", "accessory" -> category;
-            default -> "consumable";
-        };
-        return new ApItem(null, name, type, 1, effect, category.equals("weapon") ? "+" + template.weaponDamageBonus() : "", template.weaponDamageBonus(), template.armorMitigationBonus());
-    }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    /** 记录直接攻击的伤害和用于叙事的减免说明。 */
-
-
-
 
 
 
@@ -468,10 +425,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         ApNpc current = npc(state, npcId);
         return current != null && current.status() == ApNpc.Status.ACTIVE;
     }
-    /** 发放经验并由玩家对象维护等级。@param state 当前状态 @param amount 经验数量 */
-    private ApState applyExperience(ApState state, long amount) { return amount == 0 ? state : state.withPlayer(state.player().gainExperience(amount)); }
-    /** 使用统一入包规则加入多种物品。@param inventory 原背包 @param items 待增加物品 */
-    private static ApInventory addAll(ApInventory inventory, List<ApItem> items) { ApInventory next = inventory; for (ApItem item : items) next = next.add(item); return next; }
     private List<StatusEffect> tickStatusEffects(List<StatusEffect> effects) { return effects.stream().filter(e -> e.duration() > 1).map(e -> new StatusEffect(e.name(), e.duration() - 1, e.penalty())).toList(); }
     /** 包装单个确认结果。@param state 新状态 @param event 确认事件 */
     private RulesetResolution<ApState, ApEvent> result(ApState state, ApEvent event) { return new RulesetResolution<>(state, List.of(event)); }
@@ -481,7 +434,26 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     @Override public ApProjection project(ApState state) {
         String effect = ApMealRules.effectDescription(state.systems().hungerLevel());
         if (state.systems().hungerLevel() == 3) effect += "玩家要求接取新任务时，正文应明确说明本次未执行及原因，不能只描写准备场面。";
-        return new ApProjection(state, ApMealRules.instruction(), effect);
+        ApBattle.Snapshot battle = state.battle();
+        String guidance = "";
+        if (battle != null && battle.active() && battle.currentActor().player()) {
+            String reason = ApBattleRules.retreatBlock(state);
+            guidance = "仍在战斗，不能写已脱战或已到达目的地。"
+                    + (battle.retreatOpen() ? "退路始终畅通，不能又写敌人封住去路。" : "不能擅自打开退路。")
+                    + "只有确认的蓄势事件或待释放状态才表示敌方蓄势，伤势轻重按当前生命比例描写。"
+                    + (reason.isEmpty() ? "当前可撤退。" : reason + "提案时若玩家想撤退，用 needs_input 解释原因并询问下一步，禁止代为休息或进食。");
+            if (battle.currentActor().currentAp() == 0) {
+                guidance += "当前 AP 为零。正文结尾必须明确眼下不能攻击、防御、喝药或撤退，禁止暗示可以马上动手或跑走。"
+                        + (battle.currentActor().maxAp() > 0
+                        ? "上限不等于当前值，必须先主动战斗休息恢复行动点，期间仍会遭到敌方行动。"
+                        : "只能按上述食品情况说明进食或让过的条件和风险，别添加其他可执行的动作。");
+            }
+        } else if (battle != null && battle.result() == ApBattle.Result.DEFEAT) {
+            guidance = "本场已战败，明确交代战斗结束，不能继续行动、用药、撤退或擅自复活。";
+        } else if (battle != null) {
+            guidance = "仅本轮有 battle_retreated 且结果 ESCAPED 时可写本次撤出，不等于已抵达目的地。战败不能写成撤退。";
+        }
+        return new ApProjection(state, ApMealRules.instruction(), effect, guidance);
     }
 
     private record Archetype(int strength, int dexterity, int intelligence, int constitution, int wisdom, int charisma, String weapon, String damage, String armor) {}
@@ -494,6 +466,20 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     public record ApState(ApPlayer player, ApSystems systems) implements GameState {
         /** 校验组合对象，拒绝缺失状态。 */
         public ApState { if (player == null || systems == null) throw new IllegalArgumentException("AP 状态缺少玩家或系统"); }
+        /** 撤退被拒或耗尽行动点后漏报澄清时，禁止纠错代替玩家消耗回合。
+         * @param actionType 被拒动作类型，空提案传空字符串
+         */
+        @Override
+        public boolean requiresClarificationAfterRejection(String actionType) {
+            return battle() != null && battle().active() && (ApGameEngineRuntime.RETREAT.equals(actionType)
+                    || (actionType.isEmpty() && battle().currentActor().currentAp() == 0));
+        }
+
+        /** 零 AP 时使用权威行动和进食提示，战败后不建议继续行动。 */
+        @Override
+        public boolean allowsNarrativeOptions() {
+            return hpCurrent() > 0 && (battle() == null || !battle().active() || battle().currentActor().currentAp() > 0);
+        }
         /** 读取玩家的 characterName。 */
         public String characterName() { return player.characterName(); }
         /** 读取玩家的 age。 */
@@ -579,7 +565,11 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         public long attribute(String name) { return switch (name) { case "STR" -> strength(); case "DEX" -> dexterity(); case "CON" -> constitution(); case "INT" -> intelligence(); case "WIS" -> wisdom(); case "CHA" -> charisma(); case "level" -> level(); default -> 0; }; }
     }
 
-    public record Equipment(String weapon, String armor) { public Equipment withWeapon(String value) { return new Equipment(value, armor); } public Equipment withArmor(String value) { return new Equipment(weapon, value); } }
+    /** 已穿戴的背包条目。@param weaponId 武器 ID，空串表示未装备 @param armorId 护甲 ID，空串表示未装备 */
+    public record Equipment(String weaponId, String armorId) {
+        /** 判断条目是否正在穿戴。@param id 背包条目标识 */
+        public boolean contains(String id) { return id.equals(weaponId) || id.equals(armorId); }
+    }
     public record Talent(String type, String name, String description, boolean awakened) {}
     public record StatusEffect(String name, int duration, String penalty) { public StatusEffect { if (duration <= 0) throw new IllegalArgumentException("Status duration must be positive"); } }
     /** 保存角色已经学会的能力，以及结算时要查找的规则。
@@ -624,7 +614,10 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         public LearnAbility(String abilityId) { this(abilityId, null, null); }
         /** 返回学习能力动作的类型标识。 */
         public String type() { return "learn_ability"; } }
-    public record EquipItem(String itemName, String slot) implements ApAction { public String type() { return "equip_item"; } }
+    /** 根据物品类型选择槽位。@param itemId 当前持有的装备 ID */
+    public record EquipItem(String itemId) implements ApAction {
+        /** 返回装备动作标识。 */
+        public String type() { return "equip_item"; } }
     public record UseItem(String itemId) implements ApAction { public String type() { return "use_item"; } }
     public record OfferQuest(ApQuest quest) implements ApAction { public String type() { return "offer_quest"; } }
     /** 接取已登记委托。@param questId 任务标识 @param now 当前时段，预览校验时可空 */
@@ -675,7 +668,16 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     public record TickNpcs(long seed, long day) implements ApAction { public TickNpcs(long seed) { this(seed, 0); } public String type() { return "tick_npcs"; } }
     public record RecordNpcLifeEvent(String npcId, String description, long day) implements ApAction { public String type() { return "record_npc_life_event"; } }
     public record SetNpcStatus(String npcId, ApNpc.Status status) implements ApAction { public String type() { return "set_npc_status"; } }
-    public record AcquireItem(String name, String category, String tier, long seed) implements ApAction { public String type() { return "acquire_item"; } }
+    /** 结算一次发现的物品。@param items 已校验的非空拾取清单 */
+    public record AcquireItem(List<ApItem> items) implements ApAction {
+        /** 复制清单，禁止没有实际物品的拾取。 */
+        public AcquireItem {
+            items = List.copyOf(items);
+            if (items.isEmpty()) throw new IllegalArgumentException("拾取清单不能为空");
+        }
+        /** 返回拾取动作标识。 */
+        public String type() { return "acquire_item"; }
+    }
     /** 按 GM 指定的素材发起普通遭遇。
      * @param encounterName 遭遇展示名称
      * @param monsterId 已登记的怪物素材标识
@@ -765,6 +767,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param state 当前AP权威快照
      * @param mealRules 当前引擎的餐段、消费和等级规则说明
      * @param hungerEffect 当前等级的已生效约束与正文边界
+     * @param battleGuidance 战斗行动与描写约束
      */
-    public record ApProjection(ApState state, String mealRules, String hungerEffect) {}
+    public record ApProjection(ApState state, String mealRules, String hungerEffect, String battleGuidance) {}
 }

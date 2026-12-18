@@ -149,12 +149,18 @@ public final class NarrativeApplicationService {
         String correction = null;
         String businessCorrection = null;
         Rejection lastRejection = null;
+        boolean clarificationOnly = false;
         for (int attempt = 1; attempt <= MAX_MODEL_ATTEMPTS; attempt++) {
             NarrativeResponse response = null;
             GameActionService.AppliedAction applied;
             try {
                 response = narrationService.proposeOnce(request, actions, correction);
                 if (response.needsInput()) return Optional.of(clarification(instance, input, response));
+                if (clarificationOnly) {
+                    onFailure.accept(new AttemptFailure(attempt, "需要玩家决定下一步，拒绝替代动作"));
+                    correction = businessCorrection;
+                    continue;
+                }
                 applied = gameActionService.applyNarrativeTurn(gameId, revision, response.action(), response.updates(),
                         new TurnDraft(new TurnInput(turnId, input, true)));
             } catch (NarrativeProviderException failure) {
@@ -168,7 +174,12 @@ public final class NarrativeApplicationService {
                 if (!actionRejected(failure) || failure.code() == GameRequestException.Code.ENGINE_REQUIRED) throw failure;
                 onFailure.accept(new AttemptFailure(attempt, "动作未通过引擎校验"));
                 lastRejection = rejected(response, failure.code().name(), failure.getMessage());
-                businessCorrection = actionCorrection(response) + "\n具体拒绝原因：" + failure.getMessage();
+                String actionType = response == null || response.action() == null ? "" : response.action().type();
+                clarificationOnly = instance.rulesetState() != null
+                        && instance.rulesetState().requiresClarificationAfterRejection(actionType);
+                businessCorrection = (clarificationOnly
+                        ? "本次未行动。只允许 disposition=needs_input、action=null、updates={}、不含 scene。解释限制并询问下一步，不能替玩家行动。"
+                        : actionCorrection(response)) + "\n具体拒绝原因：" + failure.getMessage();
                 correction = businessCorrection;
                 continue;
             } catch (WorldActionRejected failure) {
@@ -373,7 +384,7 @@ public final class NarrativeApplicationService {
      */
     private static String actionCorrection(NarrativeResponse response) {
         return response != null && response.action() == null
-                ? "当前引擎要求本轮提交一个有效动作。按权威快照和玩家意图选择可用动作，不能返回空 action。"
+                ? "明确执行时提交对应的有效动作。仅咨询或无法执行时用 disposition=needs_input、action=null、updates={}，无 scene，不能替玩家行动。"
                 : "上一份回复的引擎动作被拒绝。核对可用动作、参数约束和权威快照中已登记的目标标识；如无法执行，请描写可行的下一步。";
     }
 
@@ -607,7 +618,8 @@ public final class NarrativeApplicationService {
          * @param receiptOnly 是否只有已结算回执
          */
         public NarratedTurn {
-            options = List.copyOf(options);
+            options = instance.rulesetState() != null && !instance.rulesetState().allowsNarrativeOptions()
+                    ? List.of() : List.copyOf(options);
             confirmedEvents = List.copyOf(confirmedEvents);
             actionChoices = List.copyOf(actionChoices);
         }

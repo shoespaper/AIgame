@@ -182,6 +182,9 @@ function questStatusClass(statusKey: string): string {
                 <div v-for="item in inventory" :key="item.id" class="sub-item">
                   <strong>{{ item.name }} · {{ item.typeLabel }}{{ item.damage ? ' · ' + item.damage : '' }}</strong>
                   <span>×{{ item.count }}{{ item.effectHint ? ' · ' + item.effectHint : '' }}</span>
+                  <small v-if="item.equipped">已装备</small>
+                  <button v-else-if="availableChoices.has('equip_item:' + item.id)" type="button" class="secondary-button"
+                    :disabled="acting" @click="emit('execute', availableChoices.get('equip_item:' + item.id)!)">立即装备</button>
                   <button v-if="availableChoices.has('use_item:' + item.id)" type="button" class="secondary-button"
                     :disabled="acting || !!availableChoices.get('use_item:' + item.id)?.presentation?.unavailableReason"
                     @click="emit('execute', availableChoices.get('use_item:' + item.id)!)">立即使用一份</button>

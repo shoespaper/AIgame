@@ -11,7 +11,7 @@ type JsonMap = { [key: string]: JsonValue }
 export interface StatEntry { key: string; label: string; value: number }
 
 /** 背包物品视图。 */
-export interface ItemView { id: string; name: string; typeLabel: string; damage: string; count: number; effectHint: string }
+export interface ItemView { equipped?: boolean; id: string; name: string; typeLabel: string; damage: string; count: number; effectHint: string }
 
 /** 技能/法术能力视图。 */
 export interface AbilityView { name: string; kindLabel: string; effectHint: string }
@@ -173,7 +173,11 @@ export function parseCharacter(state: JsonMap | null): CharacterView | null {
 /** 从规则状态解析背包物品列表。 */
 /** @param state 规则状态根对象 */
 export function parseInventory(state: JsonMap | null): ItemView[] {
-  return parseItems(asMap(state?.player)?.inventory)
+  const player = asMap(state?.player)
+  const slots = asMap(player?.equipment)
+  return parseItems(player?.inventory).map(item => ({
+    ...item, equipped: item.id === slots?.weaponId || item.id === slots?.armorId,
+  }))
 }
 
 /** 读取 AP 当前是否仍在战斗中。
@@ -181,6 +185,12 @@ export function parseInventory(state: JsonMap | null): ItemView[] {
  */
 export function isApBattleActive(state: JsonMap | null): boolean {
   return asMap(asMap(state?.systems)?.battle)?.active === true
+}
+
+/** 判断玩家是否已战败且生命耗尽。@param state 当前规则状态 */
+export function isApDefeated(state: JsonMap | null): boolean {
+  const battle = asMap(asMap(state?.systems)?.battle)
+  return battle?.result === 'DEFEAT' && battle.active === false && asMap(state?.player)?.hpCurrent === 0
 }
 
 /** 从战斗中的玩家单位读取当前和最大 AP。

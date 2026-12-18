@@ -61,6 +61,13 @@ public interface GameEngineRuntime<S extends GameState, P> {
      */
     default void validateActionSource(ActionIntent intent, ActionSource source) {}
 
+    /** 校验本次行动同时提出的世界变化，默认不增加约束。
+     * @param state 结算前规则状态
+     * @param world 原世界快照
+     * @param updates 通过通用字段筛选的更新
+     */
+    default void validateWorldUpdates(S state, WorldState world, Map<String, InitializationValue> updates) {}
+
     /** 检查当前引擎状态是否允许纯叙事回合。
      * @param state 当前权威引擎状态
      */

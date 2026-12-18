@@ -27,6 +27,7 @@ import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.StartBattle;
 
 /** 协调本场战斗的资格、AP、效果、轮转和奖励，不保存状态。 */
 final class ApBattleRules {
+    static final int RETREAT_COST = 2;
     private static final int BASIC_ATTACK_COST = 2;
     private static final int REST_RECOVERY = 3;
     private static final String POISON = ApRulesetRuntime.POISON;
@@ -43,14 +44,29 @@ final class ApBattleRules {
     RulesetResolution<ApState, ApEvent> resolve(ApState state, BattleAction action, ApContent content) {
         return continueBattle(battleAction(state, action, prepareBattleAction(state, action, true, content), content), true, content);
     }
-    /** 按确认奖励发放经验。@param state 当前状态 @param amount 经验数量 */
-    private ApState applyExperience(ApState state, long amount) { return amount == 0 ? state : state.withPlayer(state.player().gainExperience(amount)); }
-    /** 用统一背包增加多种物品。@param inventory 原背包 @param items 增加列表 */
-    private static ApInventory addAll(ApInventory inventory, List<ApItem> items) { ApInventory next = inventory; for (ApItem item : items) next = next.add(item); return next; }
     /** 计算整数比例。@param value 基础值 @param percent 百分比 */
     private int scale(int value, int percent) { return Math.floorDiv(Math.multiplyExact(value, percent), 100); }
     /** 包装单个确认事件。@param state 新状态 @param event 确认事件 */
     private RulesetResolution<ApState, ApEvent> result(ApState state, ApEvent event) { return new RulesetResolution<>(state, List.of(event)); }
+    /** 计算本次撤退的阻碍，供选项、模型与实际结算共用。@param state 玩家行动时的权威战斗状态 */
+    static String retreatBlock(ApState state) {
+        ApBattle.Combatant actor = state.battle().currentActor();
+        String route = state.battle().retreatOpen() ? "" : "退路尚未确认畅通。";
+        if (actor.currentAp() >= RETREAT_COST) return route;
+        String ap = "行动点不足，撤退需要 " + RETREAT_COST + " AP。";
+        if (actor.maxAp() > 0) return route + ap + "可选择战斗休息，敌方照常行动。";
+        for (ApItem item : state.inventory()) {
+            if (item.effects().supplyUnits() <= 0) continue;
+            try {
+                combatItemCost(state, actor, item.id());
+                return route + ap + "饥饿lv3，休息只让过回合。可输入吃「" + item.name() + "」，占一回合，恢复上限后仍需休息。";
+            } catch (IllegalArgumentException unavailable) {
+                // 使用与实际进食一致的校验，跳过当前不能使用的条目。
+            }
+        }
+        return route + ap + "饥饿lv3，背包无可用食品。让过回合不恢复 AP，敌方照常行动，可能战败。可查看历史记录。";
+    }
+
     /** 准备战斗动作，一次性检查行动者、目标和模板资源消耗。
      * @param state 当前 AP 状态
      * @param action 待执行的类型化战斗动作
@@ -68,7 +84,7 @@ final class ApBattleRules {
                 ? combatAbility(state, actor, action) : null;
         int cost = switch (kind) {
             case ATTACK, DEFEND, DODGE, INSPECT -> BASIC_ATTACK_COST;
-            case RETREAT -> 2;
+            case RETREAT -> RETREAT_COST;
             case HEAVY -> 3;
             case ITEM -> combatItemCost(state, actor, action.itemId());
             case FOCUS, NARRATIVE -> 1;
@@ -80,8 +96,10 @@ final class ApBattleRules {
         if (kind == ApBattle.ActionKind.REST && actor.maxAp() > 0 && actor.currentAp() == actor.maxAp()) {
             throw new IllegalArgumentException("行动点已满，无需战斗休息");
         }
-        if (kind == ApBattle.ActionKind.RETREAT && (!actor.player() || !battle.retreatOpen())) {
-            throw new IllegalArgumentException("退路尚未确认畅通");
+        if (kind == ApBattle.ActionKind.RETREAT) {
+            if (!actor.player()) throw new IllegalArgumentException("仅玩家可撤退");
+            String reason = retreatBlock(state);
+            if (!reason.isEmpty()) throw new IllegalArgumentException(reason);
         }
         if (actor.currentAp() < cost) throw new IllegalArgumentException("行动点不足");
         if (ability != null && actor.sp() < ability.spCost()) throw new IllegalArgumentException("法力不足");
@@ -164,7 +182,8 @@ final class ApBattleRules {
         ApBattle.Snapshot battle = new ApBattle.Snapshot(1, 0, order, combatants, List.of(), true,
                 ApBattle.Result.ACTIVE, start.encounterName(), ApBattle.Tactics.initial(), start.retreatOpen());
         return continueBattle(result(state.withSystems(state.systems().withBattle(battle)),
-                new ApEvent("battle_started", 1, "遭遇了「" + monster.name() + "」。", "player", monster.id())), false, content);
+                new ApEvent("battle_started", 1, "遭遇了「" + monster.name() + "」。"
+                        + (start.retreatOpen() ? "已确认退路畅通。" : "尚未确认可用退路。"), "player", monster.id())), false, content);
     }
 
     /** 从唯一玩家状态建立本场战斗投影。
@@ -589,7 +608,8 @@ final class ApBattleRules {
         if (battle.result() == ApBattle.Result.VICTORY) {
             long xp = battle.combatants().stream().filter(c -> !c.player()).mapToLong(ApBattle.Combatant::experienceReward).sum();
             long copper = battle.combatants().stream().filter(c -> !c.player()).mapToLong(ApBattle.Combatant::copperReward).sum();
-            ApState next = applyExperience(state.withPlayer(state.player().withInventory(addAll(state.player().inventory(), ApInventory.supplies(copper, 0, 0).items()))), xp);
+            ApPlayer rewarded = state.player().withInventory(state.player().inventory().addAll(ApInventory.supplies(copper, 0, 0).items()));
+            ApState next = state.withPlayer(xp > 0 ? rewarded.gainExperience(xp) : rewarded);
             List<ApEvent> events = new ArrayList<>();
             for (ApItem loot : battle.combatants().stream().filter(c -> !c.player()).flatMap(c -> c.lootItems().stream()).toList()) {
                 next = next.withPlayer(next.player().withInventory(next.player().inventory().add(new ApItem(null, loot.name(), loot.type(), loot.count(), loot.effects(), loot.damage(), loot.weaponDamageBonus(), loot.armorMitigationBonus()))));
@@ -708,12 +728,12 @@ final class ApBattleRules {
     /** 读取当前装备武器的伤害加成。
      * @param state 当前 AP 权威状态
      */
-    private int weaponDamage(ApState state) { return state.inventory().stream().filter(i -> i.name().equals(state.equipment().weapon())).mapToInt(i -> i.weaponDamageBonus() > 0 ? i.weaponDamageBonus() : parseDamage(i.damage(), 3)).findFirst().orElse(3); }
+    private int weaponDamage(ApState state) { return state.inventory().stream().filter(i -> i.id().equals(state.equipment().weaponId()) && "weapon".equals(i.type())).mapToInt(i -> i.weaponDamageBonus() > 0 ? i.weaponDamageBonus() : parseDamage(i.damage(), 3)).findFirst().orElse(3); }
 
     /** 读取当前护甲的减伤加成。
      * @param state 当前 AP 权威状态
      */
-    private int armorMitigation(ApState state) { return state.inventory().stream().filter(i -> i.name().equals(state.equipment().armor())).mapToInt(i -> i.armorMitigationBonus()).findFirst().orElse(state.archetype().equals("swordsman") || "custom".equals(state.archetype()) ? 1 : 0); }
+    private int armorMitigation(ApState state) { return state.inventory().stream().filter(i -> i.id().equals(state.equipment().armorId()) && "armor".equals(i.type())).mapToInt(i -> i.armorMitigationBonus()).findFirst().orElse(state.archetype().equals("swordsman") || "custom".equals(state.archetype()) ? 1 : 0); }
 
     /** 读取装备伤害加成，无法解析时采用基础值。
      * @param raw 物品伤害文本

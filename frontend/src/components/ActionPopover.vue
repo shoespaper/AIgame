@@ -82,7 +82,7 @@ onUnmounted(() => {
       </div>
       <p v-else-if="!hint && !unavailable.length">当前没有可执行的行动。</p>
       <p v-if="hint">{{ hint }}</p>
-      <p v-for="choice in unavailable" :key="choice.id">
+      <p v-for="choice in unavailable.filter(row => row.presentation?.unavailableReason !== hint)" :key="choice.id">
         {{ choice.label }} · {{ choice.presentation?.unavailableReason }}
       </p>
     </section>

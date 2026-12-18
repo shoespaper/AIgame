@@ -13,7 +13,7 @@ import CreateGameFlow from '../components/CreateGameFlow.vue'
 import StatusSidebar from '../components/StatusSidebar.vue'
 import SceneBackgroundPanel from '../components/SceneBackgroundPanel.vue'
 import SceneArtwork from '../components/SceneArtwork.vue'
-import { isApBattleActive, parseApBattlePoints } from '../components/statusPresentation'
+import { isApBattleActive, isApDefeated, parseApBattlePoints } from '../components/statusPresentation'
 import SavesView from './SavesView.vue'
 
 const route = useRoute(); const router = useRouter(); const store = useGameStore()
@@ -45,11 +45,12 @@ const hasNext = computed(() => page.value + 1 < pages.value.length)
 const turnBusy = computed(() => store.acting || !!store.pendingTurn || store.rewinding)
 const battleActive = computed(() => store.game?.rulesetId === 'ap' && isApBattleActive(store.game.rulesetState))
 const battlePoints = computed(() => store.game?.rulesetId === 'ap' ? parseApBattlePoints(store.game.rulesetState) : null)
-const apExhausted = computed(() => battlePoints.value?.current === 0 && battlePoints.value.max > 0)
-const battleHint = computed(() => battlePoints.value?.max === 0
-  ? '饥饿使 AP 上限降为 0。可输入要吃的食品，进食占一回合。休息只让过回合。'
-  : apExhausted.value ? 'AP 已耗尽，可选择战斗休息。' : '')
-const otherChoices = computed(() => (store.game?.actionChoices ?? []).filter(choice => !choice.id.startsWith('accept_quest:')))
+const defeated = computed(() => store.game?.rulesetId === 'ap' && isApDefeated(store.game.rulesetState))
+const battleHint = computed(() => defeated.value ? '本场战败，未获得胜利奖励。可查看历史记录。'
+  : battlePoints.value?.current === 0
+  ? store.game?.actionChoices.find(choice => choice.id === 'retreat')?.presentation?.unavailableReason ?? ''
+  : '')
+const otherChoices = computed(() => (store.game?.actionChoices ?? []).filter(choice => !choice.id.startsWith('accept_quest:') && !choice.id.startsWith('equip_item:')))
 const exchangeCard = ref<InstanceType<typeof ExchangeConfirmation> | null>(null)
 const pendingConfirmation = computed(() => store.pendingConfirmation?.confirmation)
 const settledExchange = computed(() => pendingConfirmation.value ? null : exchangeReceipt(store.narration?.confirmedEvents))
@@ -217,7 +218,7 @@ async function execute(choice: EngineActionChoice) {
 async function send() {
   const text = answer.value
   const id = gameId.value
-  if (!text.trim() || turnBusy.value || pendingConfirmation.value || apExhausted.value) return
+  if (!text.trim() || turnBusy.value || defeated.value || pendingConfirmation.value) return
   answer.value = ''
   try {
     if (await store.speak(text)) return
@@ -366,14 +367,14 @@ watch(gameId, async (id, _, onCleanup) => {
           </div>
         </section>
         <div class="novel-controls">
-          <div v-if="!pendingConfirmation && !apExhausted && store.narration?.options.length" class="novel-options">
+          <div v-if="!defeated && !pendingConfirmation && store.narration?.options.length" class="novel-options">
             <span>候选行动</span>
             <button v-for="(option, index) in store.narration.options" :key="index" class="secondary-button compact-control" type="button"
               :disabled="hasNext || turnBusy" :title="hasNext ? '读完本轮后可填写' : '填入输入框'" @click="choose(option)">{{ option }}</button>
           </div>
           <form class="novel-input" @submit.prevent="send">
             <div class="novel-input-tools">
-              <ActionPopover v-if="!pendingConfirmation && store.game.rulesetId" :choices="otherChoices"
+              <ActionPopover v-if="!defeated && !pendingConfirmation && store.game.rulesetId" :choices="otherChoices"
                 :acting="turnBusy" :hint="battleHint" @execute="execute" />
               <button ref="historyToggle" class="quiet-button history-button compact-control" type="button"
                 :aria-expanded="showHistory" aria-controls="game-history"
@@ -382,8 +383,8 @@ watch(gameId, async (id, _, onCleanup) => {
             <template v-if="!pendingConfirmation">
               <input ref="answerField" v-model="answer" class="compact-control"
                 aria-label="告诉 GM 你要做什么" placeholder="告诉 GM 你要做什么"
-                :disabled="turnBusy || apExhausted" />
-              <button class="primary-button compact-control" type="submit" :disabled="turnBusy || apExhausted || !answer.trim()">发送</button>
+                :disabled="turnBusy || defeated" />
+              <button class="primary-button compact-control" type="submit" :disabled="turnBusy || defeated || !answer.trim()">发送</button>
             </template>
           </form>
           <p v-if="battleHint" class="battle-rest-hint" role="status">{{ battleHint }}</p>

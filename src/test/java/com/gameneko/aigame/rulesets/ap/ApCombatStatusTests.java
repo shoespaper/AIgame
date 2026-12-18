@@ -173,7 +173,8 @@ class ApCombatStatusTests {
         when(chance.getAsInt()).thenReturn(10, 3);
         ApRulesetRuntime runtime = new ApRulesetRuntime(rules, chance);
         ApState equipped = runtime.resolve(player(runtime, "adventure"),
-                new AcquireItem("解毒剂", "antidote", "common", 0), 0, content).nextState();
+                new AcquireItem(List.of(new ApItem(null, "解毒剂", "consumable", 1,
+                        new ApItemEffect(0, 0, true, List.of(), 0, 0, 0), "", 0, 0))), 0, content).nextState();
         ApState active = runtime.resolve(equipped, new StartBattle("芦苇滩", "marsh_viper", false), 0, content).nextState();
         BattleAction defend = new BattleAction(ActionKind.DEFEND, "", "", "");
         ApState firstHit = runtime.resolve(active, defend, 0, content).nextState();

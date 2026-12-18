@@ -32,7 +32,7 @@ final class ApExchangeRules {
         for (InventoryPayment payment : exchange.give()) {
             if (!givenIds.add(payment.itemId())) throw new IllegalArgumentException("同侧不能重复交付同一物品 ID");
             ApItem item = next.require(payment.itemId());
-            if ((item.name().equals(state.equipment().weapon()) || item.name().equals(state.equipment().armor()))
+            if (state.equipment().contains(item.id())
                     && payment.count() == item.count()) throw new IllegalArgumentException("不能交出正在装备的最后一件物品");
             next = next.remove(payment.itemId(), payment.count());
         }

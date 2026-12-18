@@ -28,7 +28,7 @@ class ApInitializationTests {
         assertEquals(15, state.player().inventory().copper());
         assertEquals(3, state.player().inventory().foodCount());
         assertEquals(2, state.player().inventory().items().stream().filter(item -> item.effects().requiresMissingHp()).mapToLong(ApItem::count).sum());
-        assertEquals("短剑", state.equipment().weapon());
+        assertEquals("短剑", state.player().inventory().require(state.equipment().weaponId()).name());
         assertNotNull(state.uniqueTalent());
         assertFalse(state.uniqueTalent().awakened());
     }

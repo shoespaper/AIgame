@@ -15,6 +15,7 @@ public final class ApItemUseRules {
      */
     public static ApItem requireUsable(ApPlayer player, String itemId) {
         ApItem item = player.inventory().require(itemId);
+        if (player.equipment().contains(itemId) && item.count() == 1) throw new IllegalArgumentException("不能消耗正在装备的最后一件物品");
         if (!item.effects().usable()) throw new IllegalArgumentException("指定物品没有已实现的主动效果");
         if (item.effects().requiresMissingHp() && player.hpCurrent() >= player.hpMax()) throw new IllegalArgumentException("生命已满，不能使用该物品");
         return item;

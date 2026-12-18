@@ -1593,7 +1593,7 @@ class AIgameApplicationTests {
                 .andExpect(jsonPath("$.rulesetState.systems.battle.combatants[1].hp").value(8))
                 .andExpect(jsonPath("$.rulesetState.systems.battle.combatants[1].currentAp").value(3))
                 .andExpect(jsonPath("$.confirmedEvents[2].type").value("battle_rest"))
-                .andExpect(jsonPath("$.actionChoices.length()").value(1))
+                .andExpect(jsonPath("$.actionChoices.length()").value(2))
                 .andExpect(jsonPath("$.actionChoices[0].id").value("battle_rest"));
         assertRejected(gameId, 5, "defend", Map.of(), "行动点不足");
         assertRejected(gameId, 5, "narrative_battle_action", Map.of(), "行动点不足");
@@ -1669,7 +1669,7 @@ class AIgameApplicationTests {
         assertEquals(5, healed.at("/confirmedEvents/0/amount").asInt());
         assertEquals(33, healed.at("/game/rulesetState/player/hpCurrent").asInt());
         assertEquals(5, healed.at("/game/rulesetState/player/inventory").size());
-        assertEquals("行动点不足", choiceWithLabel(healed.at("/game/actionChoices"), "撤退")
+        assertEquals("行动点不足，撤退需要 2 AP。可选择战斗休息，敌方照常行动。", choiceWithLabel(healed.at("/game/actionChoices"), "撤退")
                 .at("/presentation/unavailableReason").asText());
         assertRejected(gameId, 7, "retreat", Map.of(), "行动点不足");
 
@@ -1678,7 +1678,7 @@ class AIgameApplicationTests {
         assertEquals(1, potion.at("/confirmedEvents/0/amount").asInt());
         assertEquals(1, potion.at("/game/rulesetState/player/inventory/2/count").asInt());
         assertEquals("battle_rest", potion.at("/game/actionChoices/0/id").asText());
-        assertEquals(1, potion.at("/game/actionChoices").size());
+        assertEquals(2, potion.at("/game/actionChoices").size());
         verify(narrativeProvider, times(5)).respond(any());
     }
 
@@ -1710,6 +1710,24 @@ class AIgameApplicationTests {
         assertFalse(victory.at("/game/actionChoices").valueStream().anyMatch(c -> c.path("id").asText().startsWith("attack:")));
     }
 
+    /** 撤退受阻后的纠错不能擅自让过回合，只有澄清可以结束本次咨询。 */
+    @Test
+    void blockedRetreatRetryCannotSpendTurn() throws Exception {
+        String gameId = "retreat-clarify-" + UUID.randomUUID();
+        openApInTown(gameId);
+        performAction(gameId, 0, "start_battle", Map.of("monsterId", "greyback_wolf")).andExpect(status().isOk());
+        performAction(gameId, 1, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk());
+        when(narrativeProvider.respond(any())).thenReturn(
+                new NarrativeResponse("尝试离开", new ActionIntent("retreat", "", List.of()), List.of("继续")),
+                new NarrativeResponse("先休息", new ActionIntent("battle_rest", "", List.of()), List.of("继续")),
+                new NarrativeResponse("退路未确认，下一步怎么做？", null, List.of("观察"), Map.of(), null, "needs_input"));
+        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(),
+                Map.of("expectedRevision", 2, "playerInput", "现在能撤退吗？"));
+        assertEquals(List.of("started", "attempt_failed", "attempt_failed", "complete"), eventTypes(events));
+        assertTrue(events.getLast().at("/result/needsInput").asBoolean());
+        assertEquals(2, gameRepository.load(gameId).orElseThrow().revision());
+    }
+
     /** 验证撤退只使用开战确认的退路，且已保存的撤退不会重做或触发扑击。 */
     @Test
     void mockedRetreatRejectsBlockedAndEscapesBeforePounce() throws Exception {
@@ -1726,7 +1744,7 @@ class AIgameApplicationTests {
         JsonNode blocked = stream(mockMvc, blockedGame, UUID.randomUUID(),
                 Map.of("expectedRevision", 1, "choiceId", "retreat")).getLast();
         assertEquals("ENGINE_ACTION_REJECTED", blocked.path("code").asText());
-        assertEquals("退路尚未确认畅通", blocked.path("message").asText());
+        assertEquals("退路尚未确认畅通。", blocked.path("message").asText());
         mockMvc.perform(get("/api/games/{gameId}", blockedGame)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value(1))
                 .andExpect(jsonPath("$.rulesetState.systems.battle.log.length()").value(0));

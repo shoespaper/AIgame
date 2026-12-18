@@ -165,7 +165,7 @@ public final class GameActionService {
         WorldDefinition definition = contentCatalog.world(loaded.worldId());
         GameEngineRuntime<?, ?> runtime = runtimeFor(loaded, definition);
         if (source != ActionSource.PLAYER_CHOICE) requireNoPendingConfirmation(loaded, choices(runtime, loaded.rulesetState()));
-        EngineResolution<?> resolution = resolveRuntime(runtime, loaded, intent, source);
+        EngineResolution<?> resolution = resolveRuntime(runtime, loaded, intent, source, accepted);
         long nextRevision = loaded.revision() + 1;
         WorldState world = loaded.worldState();
         WorldState nextWorld = world;
@@ -267,12 +267,14 @@ public final class GameActionService {
      * @param instance 当前权威游戏实例
      * @param intent 交由选中引擎解释的结构化动作
      * @param source 服务端确认的动作来源
+     * @param updates 本轮已筛选世界更新
      */
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static EngineResolution<?> resolveRuntime(GameEngineRuntime runtime, GameInstance<?> instance,
-                                                       ActionIntent intent, ActionSource source) {
+                                                       ActionIntent intent, ActionSource source, Map<String, InitializationValue> updates) {
         try {
             runtime.validateActionSource(intent, source);
+            if (!updates.isEmpty()) runtime.validateWorldUpdates(instance.rulesetState(), instance.worldState(), updates);
             return runtime.resolve(instance.rulesetState(), intent, instance.worldState());
         } catch (IllegalArgumentException exception) {
             throw GameRequestException.action(GameRequestException.Code.ENGINE_ACTION_REJECTED, exception.getMessage(),

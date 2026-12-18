@@ -207,9 +207,15 @@ class ApExchangeRulesTests {
         ApItem potion = item(initial, "基础药水");
         ApItem food = item(initial, "干粮");
         assertThrows(IllegalArgumentException.class, () -> offer(initial, List.of(new InventoryPayment("missing-item", 1)), List.of()));
-        ApItem equipped = new ApItem(initial.equipment().weapon(), "weapon", "", 1);
+        ApItem equipped = new ApItem(initial.equipment().weaponId(), "短剑", "weapon", 1, ApItemEffect.none(), "", 0, 0);
         ApState armed = initial.withPlayer(initial.player().withInventory(initial.player().inventory().add(equipped)));
         assertThrows(IllegalArgumentException.class, () -> offer(armed, List.of(payment(equipped, 1)), List.of()));
+        ApItem spare = new ApItem("短剑", "weapon", "+5", 1);
+        ApState two = armed.withPlayer(armed.player().withInventory(armed.player().inventory().add(spare)));
+        ApState sold = choose(offer(two, List.of(payment(spare, 1)), List.of()), true).nextState();
+        assertEquals(equipped.id(), sold.equipment().weaponId());
+        assertEquals(equipped, sold.player().inventory().require(equipped.id()));
+        assertThrows(IllegalArgumentException.class, () -> sold.player().inventory().require(spare.id()));
         assertThrows(IllegalArgumentException.class, () -> offer(initial, List.of(payment(potion, 1), payment(food, 4)), List.of(ointment(1))));
         ApItem maximum = ointment(ApItem.MAX_COUNT);
         ApState state = initial.withPlayer(initial.player().withInventory(initial.player().inventory().add(maximum)));

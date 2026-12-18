@@ -96,13 +96,13 @@ class ApActionTests {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
                 "旅人", 16, "未定", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
-        var equipped = runtime.resolve(initial, new ApRulesetRuntime.EquipItem("短剑", "weapon"), 0,
+        var equipped = runtime.resolve(initial, new ApRulesetRuntime.EquipItem(initial.equipment().weaponId()), 0,
                 ApTemplateFixture.confirmed(catalog)).nextState();
         var damaged = equipped.withVitality(10, equipped.spCurrent());
         var healed = runtime.resolve(damaged, new ApRulesetRuntime.UseItem(damaged.inventory().stream().filter(item -> item.effects().requiresMissingHp()).findFirst().orElseThrow().id()), 0,
                 ApTemplateFixture.confirmed(catalog)).nextState();
 
-        assertEquals("短剑", equipped.equipment().weapon());
+        assertEquals("短剑", equipped.player().inventory().require(equipped.equipment().weaponId()).name());
         assertEquals(20, healed.hpCurrent());
         assertEquals(1, healed.player().inventory().items().stream().filter(item -> item.effects().requiresMissingHp()).mapToLong(ApItem::count).sum());
     }

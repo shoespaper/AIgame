@@ -5,6 +5,7 @@ import { ApiError, sceneAssetUrl } from '../api/client'
 import type { EngineActionChoice, HistoryTurn, SceneAsset, ScenePeriod } from '../api/types'
 import { useGameStore } from '../stores/game'
 import { useDisplaySettings } from '../stores/displaySettings'
+import { useNarrationPlayback } from '../components/useNarrationPlayback'
 import ActionPopover from '../components/ActionPopover.vue'
 import ExchangeConfirmation from '../components/ExchangeConfirmation.vue'
 import { exchangeReceipt } from '../components/exchangePresentation'
@@ -43,6 +44,14 @@ const readingPane = ref<HTMLElement | null>(null)
 const pages = computed(() => paragraphs(store.narration?.narration ?? ''))
 const hasNext = computed(() => page.value + 1 < pages.value.length)
 const turnBusy = computed(() => store.acting || !!store.pendingTurn || store.rewinding)
+const { visible, playing, finish } = useNarrationPlayback(
+  () => ({ text: pages.value[page.value] ?? '', receiptOnly: !!store.narration?.receiptOnly }),
+  () => turnBusy.value || showHistory.value || store.game?.gameId !== gameId.value,
+  followText,
+)
+const canAdvance = computed(() => !turnBusy.value && (playing.value || hasNext.value))
+const prompt = computed(() => store.acting ? '正在回应…' : store.pendingTurn ? '正在等待本轮确认。'
+  : !pages.value[page.value] ? '告诉 GM 你想做什么。' : '')
 const battleActive = computed(() => store.game?.rulesetId === 'ap' && isApBattleActive(store.game.rulesetState))
 const battlePoints = computed(() => store.game?.rulesetId === 'ap' ? parseApBattlePoints(store.game.rulesetState) : null)
 const defeated = computed(() => store.game?.rulesetId === 'ap' && isApDefeated(store.game.rulesetState))
@@ -77,16 +86,25 @@ function paragraphs(text: string): string[] {
   })
 }
 
-/** 阅读下一段，选中文字时保留当前段落。 */
+/** 先显示完整段落，再次点击才翻段。选中文字时保留当前阅读位置。 */
 function advance() {
-  if (!hasNext.value || turnBusy.value || window.getSelection()?.toString()) return
+  if (!canAdvance.value || window.getSelection()?.toString()) return
+  if (playing.value) return finish()
   page.value++
-  if (readingPane.value) readingPane.value.scrollTop = 0
 }
 watch(() => store.narration, () => {
   page.value = 0
-  if (readingPane.value) readingPane.value.scrollTop = 0
 })
+/** 渲染前仍在底部时才跟随新文字，手动上滑时保留阅读位置。 */
+async function followText() {
+  const pane = readingPane.value
+  if (!pane || pane.scrollHeight - pane.scrollTop - pane.clientHeight > 2) return
+  await nextTick()
+  pane.scrollTop = pane.scrollHeight
+}
+watch([() => store.narration, page], () => {
+  if (readingPane.value) readingPane.value.scrollTop = 0
+}, { flush: 'post' })
 
 /** 在窄屏上收起两侧面板，在宽屏上恢复并排布局。 */
 function resetSidebars() {
@@ -293,7 +311,7 @@ watch(gameId, async (id, _, onCleanup) => {
         <section class="novel-stage" aria-label="当前场景">
           <SceneArtwork v-if="background" class="stage-image" :src="sceneAssetUrl(gameId, background.id)"
             :period="backgroundPeriod" :sky-mask="background.skyMask" alt="" />
-          <article class="novel-narration" :class="{ 'can-advance': hasNext && !turnBusy }" :inert="showHistory"
+          <article class="novel-narration" :class="{ 'can-advance': canAdvance }" :inert="showHistory"
             :style="{ '--gm-alpha': 1 - display.gmTransparency / 100 }" @click="advance">
             <div class="narration-heading">
               <div>
@@ -302,11 +320,17 @@ watch(gameId, async (id, _, onCleanup) => {
               </div>
               <span v-if="!turnBusy && pages.length > 1">第 {{ page + 1 }} / {{ pages.length }} 段</span>
             </div>
-            <div ref="readingPane" class="narration-text" :style="{ fontSize: display.narrationFontSize + 'px' }"
-              aria-live="polite" tabindex="0">
-              {{ store.acting ? '正在回应…' : store.pendingTurn ? '正在等待本轮确认。' : pages[page] || '告诉 GM 你想做什么。' }}
+            <div class="narration-body" :style="{ fontSize: display.narrationFontSize + 'px' }">
+              <!-- 以完整正文预留高度，并让读屏一次播报整段。 -->
+              <div class="narration-measure" aria-live="polite" aria-atomic="true">{{ prompt || pages[page] }}</div>
+              <div ref="readingPane" class="narration-text" tabindex="0"
+                @keydown.enter.prevent="advance" @keydown.space.prevent="advance">
+                <span aria-hidden="true">{{ prompt || visible }}</span>
+              </div>
             </div>
-            <button v-if="hasNext && !turnBusy" class="quiet-button advance-button" type="button" @click.stop="advance">点击继续 ▾</button>
+            <button v-if="canAdvance" class="quiet-button advance-button" type="button" @click.stop="advance">
+              {{ playing ? '显示本段全文' : '点击继续 ▾' }}
+            </button>
           </article>
           <section v-show="showHistory" id="game-history" class="history-layer"
             aria-labelledby="history-title" @keydown.esc.stop="closeHistory">
@@ -484,12 +508,14 @@ watch(gameId, async (id, _, onCleanup) => {
 }
 .novel-stage > .stage-image { position: absolute; z-index: -2; inset: 0; }
 .novel-stage::after { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(0deg, #101521bc, transparent 65%); pointer-events: none; }
-.novel-narration { position: relative; width: 100%; min-width: 0; min-height: 142px; padding: 13px 16px; background: rgb(18 23 37 / var(--gm-alpha, .95)); border: 1px solid #767689; border-left: 3px solid var(--accent); border-radius: 9px; }
-.novel-narration.can-advance { padding-bottom: calc(13px + var(--compact-control-height)); cursor: pointer; }
+.novel-narration { position: relative; width: 100%; min-width: 0; min-height: 142px; padding: 13px 16px calc(13px + var(--compact-control-height)); background: rgb(18 23 37 / var(--gm-alpha, .95)); border: 1px solid #767689; border-left: 3px solid var(--accent); border-radius: 9px; }
+.novel-narration.can-advance { cursor: pointer; }
 .novel-narration[inert] { visibility: hidden; }
 .narration-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--accent-strong); }
 .narration-heading span { color: #cdd1dd; font-size: 12px; }
-.narration-text { margin: 8px 0; max-height: clamp(110px, 30dvh, 230px); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.narration-body { position: relative; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.narration-measure { max-height: clamp(110px, 30dvh, 230px); overflow: hidden; opacity: 0; pointer-events: none; user-select: none; }
+.narration-text { position: absolute; inset: 0; overflow: auto; }
 .advance-button { position: absolute; inset-inline-end: 16px; inset-block-end: 13px; color: var(--accent-strong); white-space: nowrap; }
 .novel-controls { display: grid; gap: 8px; padding: 10px 14px; border: 1px solid #363b4c; border-radius: 11px; background: #171b27; }
 .novel-input, .novel-input-tools, .novel-options, .history-layer header { display: flex; align-items: center; gap: 9px; }

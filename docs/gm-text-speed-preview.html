@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GM 文字速度 · 交互草图</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #0c1219; color: #eef1f7; font: 16px/1.75 system-ui, sans-serif }
+  main { width: min(760px, 93%); margin: 8vh auto }
+  header, footer { display: flex; gap: 12px; align-items: center; justify-content: space-between }
+  output, strong { color: #e9c579 }
+  section { display: grid; gap: 8px; padding: 18px; background: #17232d; border-radius: 10px }
+  input { width: 100%; accent-color: #e9c579 }
+  article { margin: 18px 0; border: 1px solid #656e82; border-left: 3px solid #e9c579;
+    border-radius: 10px; padding: 20px; background: #151a2a; cursor: pointer; font-size: 17px }
+  p { min-height: 9em; margin: 12px 0 }
+  button { cursor: pointer; color: #eed39a; background: #131d25; border: 1px solid #536069;
+    border-radius: 6px; padding: 7px 12px }
+  button:hover { border-color: #e9c579 }
+  article footer { justify-content: end; min-height: 36px }
+  small, footer { color: #b4bfcc; font-size: 13px }
+</style>
+<main>
+  <section>
+    <header><label for="speed">GM 文字速度</label><output for="speed" id="value"></output></header>
+    <input type="range" id="speed" min="5" max="65" step="5" value="30">
+    <footer>最右端即时显示<button id="reset">恢复默认</button></footer>
+  </section>
+  <article>
+    <header><strong>GM</strong><small id="position"></small></header>
+    <p></p>
+    <footer><button id="next">显示本段全文</button></footer>
+  </article>
+  <footer>交互草图 · 使用示例文字，设置仅在此页生效。<button id="replay">重新播放</button></footer>
+</main>
+<script>
+  const story = [
+    '你在河堤上停住脚步。天边还剩最后一线余晖，一艘小船正从芦苇荡深处慢慢划出来。水声渐近，船头那盏灯却突然灭了。',
+    '“别出声。”有人在你身后低声说。你回过头，看见一双沾着河泥的靴子。来人把一枚铜哨放进你手里，朝码头指了指。',
+  ]
+  const speed = document.querySelector('#speed')
+  const next = document.querySelector('#next')
+  const normal = matchMedia('(prefers-reduced-motion: reduce)').matches ? 65 : 30
+  let page = 0, count = 0, timer
+
+  /** 按当前速度继续播放或立即补齐本段。 */
+  function render() {
+    clearTimeout(timer)
+    const rate = Number(speed.value)
+    const text = story[page]
+    document.querySelector('#value').value = rate === 65 ? '即时显示' : rate + ' 字/秒'
+    if (rate === 65) count = text.length
+    document.querySelector('#position').textContent = '第 ' + (page + 1) + ' / ' + story.length + ' 段'
+    document.querySelector('p').textContent = text.slice(0, count)
+    next.hidden = count === text.length && page === story.length - 1
+    next.textContent = count < text.length ? '显示本段全文' : '点击继续 ▾'
+    if (count < text.length) timer = setTimeout(() => { count++; render() }, 1000 / rate)
+  }
+  document.querySelector('article').onclick = () => {
+    if (getSelection().toString()) return
+    if (count < story[page].length) count = story[page].length
+    else if (page + 1 < story.length) { page++; count = 0 }
+    render()
+  }
+  speed.oninput = render
+  document.querySelector('#replay').onclick = () => { page = count = 0; render() }
+  document.querySelector('#reset').onclick = () => { speed.value = normal; render() }
+  speed.value = normal
+  render()
+</script>
+</html>

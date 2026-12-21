@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { downloadLogs } from '../api/client'
-import { narrationFont, narrationTransparency, useDisplaySettings } from '../stores/displaySettings'
+import { narrationFont, narrationSpeed, narrationTransparency, useDisplaySettings } from '../stores/displaySettings'
 
 const route = useRoute()
 const router = useRouter()
 const display = useDisplaySettings()
+const speedLabel = computed(() => display.textSpeed === narrationSpeed.max ? '即时显示' : `${display.textSpeed} 字/秒`)
 const settingsOpen = ref(false)
 const displayOpen = ref(false)
 const exporting = ref(false)
@@ -124,6 +125,12 @@ onBeforeUnmount(() => {
             <input id="narration-font-size" v-model.number="display.narrationFontSize" type="range"
               :min="narrationFont.min" :max="narrationFont.max" step="1" />
             <div class="font-size-row">
+              <label for="gm-text-speed">GM 文字速度</label>
+              <output for="gm-text-speed">{{ speedLabel }}</output>
+            </div>
+            <input id="gm-text-speed" v-model.number="display.textSpeed" type="range" :aria-valuetext="speedLabel"
+              :min="narrationSpeed.min" :max="narrationSpeed.max" :step="narrationSpeed.step" />
+            <div class="font-size-row">
               <label for="gm-transparency">GM 输出框透明度</label>
               <output for="gm-transparency">{{ display.gmTransparency }}%</output>
             </div>
@@ -141,6 +148,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .top-nav { position: relative; z-index: 5; }
 .top-nav nav { white-space: nowrap; }
+.nav-settings-options { max-height: calc(100dvh - 72px); overflow-y: auto; }
 .display-settings { width: 200px; margin: 4px 5px 0; padding: 10px 4px 4px; border-top: 1px solid var(--line); }
 .display-settings h2 { margin: 0 0 9px; color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600; }
 .font-size-row { display: flex; justify-content: space-between; gap: 10px; }

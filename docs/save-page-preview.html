@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>游戏存档 · AIgame 原型</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      --canvas: #0c1318;
+      --surface: #131e25;
+      --line: #2b3c43;
+      --text: #e9ebe4;
+      --muted: #a9b6b3;
+      --gold: #efd795;
+      --danger: #f1a698;
+      --teal: #89ccbd;
+      background: var(--canvas);
+      color: var(--text);
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; min-width: 320px; }
+    h1, h2, p, dl, dd { margin: 0; }
+    button { font: inherit; cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+
+    .topbar { border-bottom: 1px solid var(--line); background: #10191f; }
+    .topbar-inner, main { width: min(960px, calc(100% - 56px)); margin: 0 auto; }
+    .topbar-inner { display: flex; min-height: 66px; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 11px; font-size: 20px; font-weight: 750; letter-spacing: -.04em; }
+    .brand-mark { color: var(--gold); font-size: 20px; }
+    .preview-label { color: var(--muted); font-size: 12px; }
+    main { padding: 58px 0 48px; }
+    h1 { font-size: clamp(32px, 6vw, 46px); line-height: 1.18; letter-spacing: -.04em; }
+    .lede { margin-top: 12px; color: var(--muted); line-height: 1.6; font-size: 15px; }
+    .list-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 33px 0 12px; }
+    .list-heading h2 { font-size: 15px; font-weight: 650; }
+    .list-heading span { color: var(--muted); font-size: 12px; }
+    .save-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .save {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 24px;
+      padding: 18px 20px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    .save:hover, .save:focus-within { border-color: #53615b; }
+    .save.unavailable { color: var(--muted); border-color: var(--line); filter: grayscale(1); }
+    .unavailable .load { color: var(--muted); background: transparent; border-color: var(--line); cursor: not-allowed; }
+    .save-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+    .save-name h3 { margin: 0; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+    .engine { padding: 2px 7px; border: 1px solid #36534f; border-radius: 4px; color: var(--teal); font-size: 11px; }
+    .save-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .save-meta > :not(:last-child)::after { content: '·'; margin: 0 9px; color: #82928e; }
+    .save-id { margin-top: 5px; color: var(--muted); font: 11px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; }
+    .actions { display: flex; align-items: center; gap: 8px; }
+    .button { min-height: 42px; padding: 7px 15px; border: 1px solid transparent; border-radius: 7px; font-size: 13px; font-weight: 650; }
+    .load { border-color: #796943; background: #29271f; color: var(--gold); }
+    .load:hover:not(:disabled) { background: #3a3222; border-color: #b6a171; }
+    .delete { color: var(--danger); background: transparent; }
+    .delete:hover { border-color: #6c4741; background: #2b2020; }
+    .secondary { border-color: #465860; background: #1b2930; color: var(--text); }
+    .secondary:hover { background: #273940; }
+    .confirm { background: #e99c8c; color: #281512; }
+    .confirm:hover { background: #ffbbad; }
+    .status { margin-top: 14px; color: var(--teal); font-size: 13px; line-height: 1.5; }
+    .status:empty { margin: 0; }
+    .empty { border: 1px dashed #43545b; border-radius: 10px; padding: 34px 18px; text-align: center; }
+    .empty strong { font-size: 16px; }
+    .empty p { margin-top: 8px; font-size: 13px; color: var(--muted); }
+    dialog {
+      width: min(430px, calc(100% - 32px));
+      padding: 24px;
+      border: 1px solid #544649;
+      border-radius: 12px;
+      background: #172229;
+      color: var(--text);
+      box-shadow: 0 24px 64px #0008;
+    }
+    dialog::backdrop { background: #05090ccc; }
+    dialog h2 { font-size: 22px; }
+    dialog p { margin-top: 10px; color: var(--muted); font-size: 14px; line-height: 1.65; }
+    dialog .actions { justify-content: flex-end; margin-top: 24px; }
+    .target { margin-top: 18px; padding: 12px; border-radius: 7px; background: #10191f; overflow-wrap: anywhere; }
+    .target strong { font-size: 14px; }
+    .loaded-details { display: grid; gap: 12px; margin: 24px 0; color: var(--muted); font-size: 14px; }
+    .loaded-details div { display: grid; grid-template-columns: 5em minmax(0, 1fr); }
+    .loaded-details dd { color: var(--text); overflow-wrap: anywhere; }
+
+    @media (max-width: 550px) {
+      .topbar-inner, main { width: calc(100% - 32px); }
+      .topbar-inner { min-height: 57px; }
+      main { padding-top: 36px; }
+      .save { grid-template-columns: 1fr; gap: 12px; padding: 14px; }
+      .save > .actions { justify-content: flex-end; padding-top: 8px; border-top: 1px solid var(--line); }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">✦</span> AIgame</span>
+      <span class="preview-label">交互原型 · 示例数据</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="archive" aria-labelledby="archive-title">
+      <h1 id="archive-title" tabindex="-1">游戏存档</h1>
+      <p class="lede">继续上次的冒险，或删除不再需要的存档。</p>
+
+      <div class="list-heading">
+        <h2 id="list-title" tabindex="-1">全部存档 <span id="count"></span></h2>
+        <span id="order">最近保存优先</span>
+      </div>
+      <ul id="save-list" class="save-list" aria-labelledby="list-title"></ul>
+      <div id="empty" class="empty" hidden>
+        <strong>还没有游戏存档</strong>
+        <p>保存一次冒险后，可在这里继续游玩。</p>
+      </div>
+      <p id="status" class="status" role="status"></p>
+    </section>
+
+    <section id="loaded" aria-labelledby="loaded-title" hidden>
+      <h1 id="loaded-title" tabindex="-1">存档已加载</h1>
+      <p class="lede">正式接入后，此处会进入游戏游玩页。</p>
+      <dl class="loaded-details">
+        <div><dt>世界</dt><dd id="loaded-world"></dd></div>
+        <div><dt>进度</dt><dd id="loaded-progress"></dd></div>
+        <div><dt>存档 ID</dt><dd id="loaded-id"></dd></div>
+      </dl>
+      <button id="back" class="button secondary" type="button">返回存档列表</button>
+    </section>
+  </main>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description delete-target">
+    <form method="dialog">
+      <h2 id="delete-title">删除这份存档？</h2>
+      <p id="delete-description">此操作会永久删除这份存档及其游戏进度，无法恢复。</p>
+      <div id="delete-target" class="target">
+        <strong id="target-world"></strong>
+        <div id="target-id" class="save-id"></div>
+      </div>
+      <div class="actions">
+        <button class="button secondary" value="cancel" autofocus>取消</button>
+        <button class="button confirm" value="delete">确认删除</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="save-template">
+    <li class="save">
+      <div>
+        <div class="save-name"><h3></h3><span class="engine"></span></div>
+        <div class="save-meta"><span class="day"></span><span class="revision"></span><span class="updated"></span></div>
+        <div class="save-id"></div>
+      </div>
+      <div class="actions">
+        <button class="button load" type="button">加载</button>
+        <button class="button delete" type="button">删除</button>
+      </div>
+    </li>
+  </template>
+
+  <script>
+    const saves = [
+      { gameId: 'game-8f21c4d0', worldName: '余烬大陆', loadable: true, engineId: 'AP', day: 12, revision: 38, updatedAt: '2026-11-25T21:40:00+08:00' },
+      { gameId: 'game-a6d0b271', worldName: '雾港纪事', loadable: true, engineId: null, day: 4, revision: 11, updatedAt: '2026-11-24T19:18:00+08:00' },
+      { gameId: 'game-d03e7b4c', worldName: '余烬大陆', loadable: false, updatedAt: '2026-11-23T16:05:00+08:00' },
+      { gameId: 'game-f96a20e3', worldName: '群星边境', loadable: true, engineId: null, day: 1, revision: 1, updatedAt: '' },
+    ];
+
+    const archive = document.querySelector('#archive');
+    const archiveTitle = document.querySelector('#archive-title');
+    const loaded = document.querySelector('#loaded');
+    const list = document.querySelector('#save-list');
+    const status = document.querySelector('#status');
+    const dialog = document.querySelector('#delete-dialog');
+    const template = document.querySelector('#save-template');
+    const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', hour12: false });
+    let deletionTarget = null;
+    let loadTrigger = null;
+
+    /** 用当前示例数据渲染存档列表，并同步空状态。 */
+    function renderSaves() {
+      list.replaceChildren();
+      document.querySelector('#count').textContent = `· ${saves.length} 份`;
+      document.querySelector('#empty').hidden = saves.length > 0;
+      document.querySelector('#order').hidden = saves.length === 0;
+      list.hidden = saves.length === 0;
+
+      for (const save of saves) {
+        const row = template.content.firstElementChild.cloneNode(true);
+        row.querySelector('h3').textContent = save.worldName;
+        row.querySelector('.updated').textContent = save.updatedAt ? `保存于 ${dateFormat.format(new Date(save.updatedAt))}` : '保存时间未知';
+        row.querySelector('.save-id').textContent = save.gameId;
+
+        const loadButton = row.querySelector('.load');
+        if (!save.loadable) {
+          row.classList.add('unavailable');
+          row.querySelector('.engine').remove();
+          row.querySelector('.day').textContent = '当前版本无法读取，原文件已保留';
+          row.querySelector('.revision').remove();
+          row.querySelector('.delete').remove();
+          loadButton.disabled = true;
+          loadButton.textContent = '不可用';
+          list.append(row);
+          continue;
+        }
+        row.querySelector('.engine').textContent = save.engineId || '纯叙事';
+        row.querySelector('.day').textContent = `第 ${save.day} 天`;
+        row.querySelector('.revision').textContent = `版本 ${save.revision}`;
+        loadButton.setAttribute('aria-label', `加载 ${save.worldName} ${save.gameId}`);
+        loadButton.addEventListener('click', () => showLoadedSave(save, loadButton));
+        const deleteButton = row.querySelector('.delete');
+        deleteButton.setAttribute('aria-label', `删除 ${save.worldName} ${save.gameId}`);
+        deleteButton.addEventListener('click', () => requestDeletion(save, deleteButton));
+        list.append(row);
+      }
+    }
+
+    /** 展示加载成功后的示意页。
+     * @param {object} save 要模拟加载的示例存档
+     * @param {HTMLButtonElement} trigger 发起加载的按钮，用于返回时恢复焦点
+     */
+    function showLoadedSave(save, trigger) {
+      loadTrigger = trigger;
+      document.querySelector('#loaded-world').textContent = save.worldName;
+      document.querySelector('#loaded-progress').textContent = `第 ${save.day} 天 · 版本 ${save.revision}`;
+      document.querySelector('#loaded-id').textContent = save.gameId;
+      status.textContent = '';
+      archive.hidden = true;
+      loaded.hidden = false;
+      document.querySelector('#loaded-title').focus();
+    }
+
+    /** 显示带有具体存档信息的删除确认框。
+     * @param {object} save 待确认删除的示例存档
+     * @param {HTMLButtonElement} trigger 发起删除的按钮，用于取消时恢复焦点
+     */
+    function requestDeletion(save, trigger) {
+      deletionTarget = { save, trigger };
+      dialog.returnValue = '';
+      document.querySelector('#target-world').textContent = `${save.worldName} · 第 ${save.day} 天 · 版本 ${save.revision}`;
+      document.querySelector('#target-id').textContent = save.gameId;
+      dialog.showModal();
+      dialog.querySelector('[value="cancel"]').focus();
+    }
+
+    /** 处理确认结果，并把键盘焦点移回列表。 */
+    function completeDeletion() {
+      const { save, trigger } = deletionTarget;
+      deletionTarget = null;
+      if (dialog.returnValue !== 'delete') {
+        trigger.focus();
+        return;
+      }
+
+      const index = saves.findIndex((candidate) => candidate.gameId === save.gameId);
+      saves.splice(index, 1);
+      renderSaves();
+      status.textContent = `已删除「${save.worldName}」存档 ${save.gameId}。`;
+      const buttons = Array.from(list.querySelectorAll('.load'));
+      const neighbor = buttons.slice(index).find(button => !button.disabled)
+        ?? buttons.slice(0, index).reverse().find(button => !button.disabled);
+      (neighbor ?? archiveTitle).focus();
+    }
+
+    /** 返回存档列表，并将焦点还给此前的加载按钮。 */
+    function returnToArchive() {
+      loaded.hidden = true;
+      archive.hidden = false;
+      loadTrigger.focus();
+    }
+
+    dialog.addEventListener('close', completeDeletion);
+    document.querySelector('#back').addEventListener('click', returnToArchive);
+    renderSaves();
+  </script>
+</body>
+</html>

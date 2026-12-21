@@ -165,7 +165,16 @@ export interface SceneGeneration { requestId: string; sceneContextId: string; pr
 export interface SceneSelection { sceneContextId: string; sceneType?: string; assetId?: string }
 /** 背景名称、类型和默认项设置。 */
 export interface SceneBinding { name: string; sceneType: string; makeDefault: boolean; period: ScenePeriod; skyMask: SkyMask | null }
-export interface SaveMetadata { gameId: string; worldId: string; engineId: string | null; day: number; revision: number; updatedAt: string }
+/** 存档列表摘要。无法加载时仅展示可辨认的世界、存档标识与时间。 */
+export interface SaveMetadata {
+  gameId: string
+  worldId: string | null
+  engineId: string | null
+  day: number | null
+  revision: number | null
+  updatedAt: string
+  loadable: boolean
+}
 /** 由服务端提供的通用角色字段或引擎配置字段。 */
 export interface InitializationField {
   id: string

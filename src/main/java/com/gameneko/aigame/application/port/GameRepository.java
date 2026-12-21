@@ -118,9 +118,15 @@ public interface GameRepository {
     /** 返回当前持久化适配器可见的全部存档及保存时间。 */
     default List<SavedGame> list() { return List.of(); }
 
-    /** 封装同一次读取获得的存档及其保存时间。
-     * @param instance 已保存的权威游戏实例
+    /** 列表只保留摘要，解析失败时不提供引擎和进度。
+     * @param gameId 从存档文件名取得的稳定标识
+     * @param worldId 世界标识，无法辨认时为空
+     * @param engineId 可空的引擎标识
+     * @param day 游戏天数，解析失败时为空
+     * @param revision 存档修订号，解析失败时为空
      * @param updatedAt 存档的最后写入时间，可为空
+     * @param loadable 当前代码能否读取游戏状态和回合历史
      */
-    record SavedGame(GameInstance<?> instance, Instant updatedAt) {}
+    record SavedGame(String gameId, String worldId, String engineId, Long day, Long revision,
+                     Instant updatedAt, boolean loadable) {}
 }

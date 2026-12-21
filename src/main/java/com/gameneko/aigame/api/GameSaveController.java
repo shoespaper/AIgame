@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
-/** Thin HTTP adapter for save/load and typed game commands. */
+/** 提供存档管理和引擎动作的 HTTP 接口。 */
 @RestController
 @RequestMapping("/api/games")
 public final class GameSaveController {
@@ -115,10 +115,9 @@ public final class GameSaveController {
     @GetMapping
     public List<SaveMetadata> list() {
         return saveService.list().stream().map(save -> {
-            GameInstance<?> instance = save.instance();
             String updatedAt = save.updatedAt() == null ? "" : save.updatedAt().toString();
-            return new SaveMetadata(instance.gameId(), instance.worldId(), instance.rulesetId(),
-                    instance.worldState().day(), instance.revision(), updatedAt);
+            return new SaveMetadata(save.gameId(), save.worldId(), save.engineId(), save.day(),
+                    save.revision(), updatedAt, save.loadable());
         }).toList();
     }
 
@@ -137,6 +136,15 @@ public final class GameSaveController {
         return WorldInitializationResponse.from(instance.worldState());
     }
 
-    /** 存档列表所需的稳定元数据。 */
-    public record SaveMetadata(String gameId, String worldId, String engineId, long day, long revision, String updatedAt) {}
+    /** 存档列表所需的稳定元数据。
+     * @param gameId 游戏存档标识
+     * @param worldId 世界标识，无法辨认时为空
+     * @param engineId 引擎标识，纯叙事或不可读时为空
+     * @param day 游戏天数，不可读时为空
+     * @param revision 存档修订号，不可读时为空
+     * @param updatedAt 最后写入时间，未知时为空字符串
+     * @param loadable 是否允许玩家加载该存档
+     */
+    public record SaveMetadata(String gameId, String worldId, String engineId, Long day, Long revision,
+                               String updatedAt, boolean loadable) {}
 }

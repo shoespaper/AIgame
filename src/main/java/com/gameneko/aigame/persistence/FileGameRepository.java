@@ -1,33 +1,37 @@
 package com.gameneko.aigame.persistence;
 
-import com.gameneko.aigame.application.port.GamePersistenceException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.gameneko.aigame.application.GameRequestException;
+import com.gameneko.aigame.application.port.GamePersistenceException;
 import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.engine.GameInstance;
-import com.gameneko.aigame.engine.WorldState;
 import com.gameneko.aigame.engine.GameStateTypeResolver;
-import com.gameneko.aigame.application.GameRequestException;
+import com.gameneko.aigame.engine.WorldState;
 import com.gameneko.aigame.logging.DiagnosticLog;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Stream;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** 将当前游戏状态读写到本地 JSON 存档。 */
 @Component
@@ -56,35 +60,42 @@ public final class FileGameRepository implements GameRepository {
      */
     @Override
     public Optional<GameInstance<?>> load(String gameId) {
-        return read(gameId, false);
+        ObjectNode envelope = readEnvelope(gameId);
+        return envelope == null ? Optional.empty() : Optional.of(decodeInstance(gameId, envelope));
     }
 
-    /** 读取当前格式的存档，浏览目录时可略过已停用的格式。
+    /** 从磁盘读取存档信封，仅在文件不存在时返回空值。
      * @param gameId 游戏存档标识
-     * @param skipObsolete 浏览目录时为 true，直接加载时为 false
      */
-    private Optional<GameInstance<?>> read(String gameId, boolean skipObsolete) {
+    private ObjectNode readEnvelope(String gameId) {
         Path path = savePath(gameId);
         String document;
         try {
             document = Files.readString(path);
         } catch (NoSuchFileException exception) {
-            return Optional.empty();
+            return null;
         } catch (IOException exception) {
             throw new GamePersistenceException("Unable to read save: " + gameId, exception,
                     "game_save", gameId, "read", "read_file");
         }
         try {
-            JsonNode envelope = objectMapper.readTree(document);
-            if (skipObsolete && envelope != null) {
-                JsonNode version = envelope.path("schemaVersion");
-                if (version.isIntegralNumber() && version.canConvertToInt()
-                        && version.intValue() > 0 && version.intValue() < SCHEMA_VERSION) {
-                    return Optional.empty();
-                }
-            }
+            JsonNode contents = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(document);
+            if (contents instanceof ObjectNode envelope) return envelope;
+            throw new IOException("Invalid game save");
+        } catch (IOException exception) {
+            throw new GamePersistenceException("Unable to read save: " + gameId, exception,
+                    "game_save", gameId, "read", "parse_json");
+        }
+    }
+
+    /** 列表与直接加载使用同一套身份校验和当前引擎解码规则。
+     * @param gameId 文件对应的游戏标识
+     * @param envelope 已读取的存档信封
+     */
+    private GameInstance<?> decodeInstance(String gameId, ObjectNode envelope) {
+        try {
             validateEnvelope(envelope, gameId);
-            return Optional.of(decodeState(envelope.get("state")));
+            return decodeState(envelope.get("state"));
         } catch (IOException | IllegalArgumentException | GamePersistenceException exception) {
             String message = exception instanceof GamePersistenceException
                     ? exception.getMessage() : "Unable to read save: " + gameId;
@@ -143,7 +154,7 @@ public final class FileGameRepository implements GameRepository {
      */
     @Override
     public synchronized void finishTurn(GameInstance<?> instance, UUID turnId, Narration narration) {
-        ObjectNode envelope = readTimelineEnvelope(instance.gameId());
+        ObjectNode envelope = readEnvelope(instance.gameId());
         if (envelope == null || envelope.at("/state/revision").asLong(-1) != instance.revision()) return;
         JsonNode turns = envelope.at("/timeline/turns");
         if (!(turns.path(turns.size() - 1).path("entry") instanceof ObjectNode latest)
@@ -160,15 +171,28 @@ public final class FileGameRepository implements GameRepository {
      */
     @Override
     public synchronized History history(String gameId) {
-        ObjectNode timeline = readTimeline(gameId);
+        return decodeHistory(gameId, readTimeline(gameId));
+    }
+
+    /** 解码游玩页需要的回合历史，列表检查时直接复用已读取的信封。
+     * @param gameId 游戏存档标识
+     * @param timeline 存档中的时间线对象
+     */
+    private History decodeHistory(String gameId, ObjectNode timeline) {
         try {
             List<TurnEntry> entries = new ArrayList<>();
-            for (JsonNode turn : timeline.path("turns")) {
-                entries.add(objectMapper.treeToValue(turn.get("entry"), TurnEntry.class));
+            JsonNode turns = timeline.path("turns");
+            if (!turns.isMissingNode() && !turns.isArray()) throw new IOException("Invalid game turns");
+            for (JsonNode turn : turns) {
+                TurnEntry entry = objectMapper.treeToValue(turn.get("entry"), TurnEntry.class);
+                if (entry == null || entry.input() == null || entry.input().id() == null || entry.display() == null) {
+                    throw new IOException("Incomplete game turn");
+                }
+                entries.add(entry);
             }
             return new History(objectMapper.treeToValue(timeline.get("opening"), Narration.class), entries,
                     objectMapper.treeToValue(timeline.get("lastRewind"), RewindReceipt.class));
-        } catch (IOException exception) {
+        } catch (IOException | IllegalArgumentException exception) {
             throw timelineReadFailure(gameId, exception);
         }
     }
@@ -202,33 +226,25 @@ public final class FileGameRepository implements GameRepository {
      * @param gameId 游戏存档标识
      */
     private ObjectNode readTimeline(String gameId) {
-        ObjectNode envelope = readTimelineEnvelope(gameId);
+        return timelineOf(gameId, readEnvelope(gameId));
+    }
+
+    /** 从已有信封提取时间线，缺省时创建空时间线。
+     * @param gameId 游戏存档标识
+     * @param envelope 已读取的存档信封，新建存档时可为空
+     */
+    private ObjectNode timelineOf(String gameId, ObjectNode envelope) {
         JsonNode timeline = envelope == null ? null : envelope.get("timeline");
         if (timeline == null) return objectMapper.createObjectNode();
         if (timeline instanceof ObjectNode object) return object;
         throw timelineReadFailure(gameId, new IOException("Invalid game timeline"));
     }
 
-    /** 读取原有存档信封，使描写更新可以保留已写入的权威状态。
-     * @param gameId 游戏存档标识
-     */
-    private ObjectNode readTimelineEnvelope(String gameId) {
-        try {
-            JsonNode contents = objectMapper.readTree(Files.readString(savePath(gameId)));
-            if (contents instanceof ObjectNode envelope) return envelope;
-            throw new IOException("Invalid game save");
-        } catch (NoSuchFileException exception) {
-            return null;
-        } catch (IOException exception) {
-            throw timelineReadFailure(gameId, exception);
-        }
-    }
-
     /** 分类记录时间线读取失败。
      * @param gameId 游戏存档标识
      * @param exception 底层读取或解码异常
      */
-    private static GamePersistenceException timelineReadFailure(String gameId, IOException exception) {
+    private static GamePersistenceException timelineReadFailure(String gameId, Exception exception) {
         return new GamePersistenceException("Unable to read game timeline: " + gameId, exception,
                 "game_save", gameId, "read", "read_timeline");
     }
@@ -298,28 +314,52 @@ public final class FileGameRepository implements GameRepository {
         }
     }
 
-    /** 列出当前格式的存档和最后写入时间，按保存时间从新到旧排列。 */
+    /** 逐份检查存档并按保存时间倒序排列，单份失败不影响其他条目。 */
     @Override
     public synchronized List<SavedGame> list() {
-        if (!Files.isDirectory(saveRoot)) return List.of();
+        if (Files.notExists(saveRoot)) return List.of();
         try (Stream<Path> files = Files.list(saveRoot)) {
             List<SavedGame> saves = new ArrayList<>();
             for (Path path : files.filter(file -> file.getFileName().toString().endsWith(".json")).toList()) {
                 String fileName = path.getFileName().toString();
-                Optional<GameInstance<?>> instance = read(fileName.substring(0, fileName.length() - ".json".length()), true);
-                if (instance.isEmpty()) continue;
-                try {
-                    saves.add(new SavedGame(instance.get(), Files.getLastModifiedTime(path).toInstant()));
-                } catch (NoSuchFileException exception) {
-                    // 存档可能在读取后被外部进程删除。
-                }
+                String gameId = fileName.substring(0, fileName.length() - ".json".length());
+                if (!SAFE_GAME_ID.matcher(gameId).matches() || Files.isDirectory(path)) continue;
+                inspectSave(path, gameId).ifPresent(saves::add);
             }
             return saves.stream()
-                    .sorted(Comparator.comparing(SavedGame::updatedAt, Comparator.reverseOrder())
-                            .thenComparing(save -> save.instance().gameId()))
+                    .sorted(Comparator.comparing(SavedGame::updatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                            .thenComparing(SavedGame::gameId))
                     .toList();
-        } catch (IOException exception) {
+        } catch (IOException | UncheckedIOException exception) {
             throw new GamePersistenceException("Unable to list saves", exception, "game_save", null, "list", "list_directory");
+        }
+    }
+
+    /** 用同一份文件内容检查当前状态和历史，仅在文件已消失时省略条目。
+     * @param path 列表中发现的存档路径
+     * @param gameId 已校验的文件名标识
+     */
+    private Optional<SavedGame> inspectSave(Path path, String gameId) {
+        Instant updatedAt = null;
+        try {
+            updatedAt = Files.getLastModifiedTime(path).toInstant();
+        } catch (NoSuchFileException exception) {
+            return Optional.empty();
+        } catch (IOException exception) {
+            // 无法获取保存时间时仍尝试解析内容。
+        }
+        ObjectNode envelope = null;
+        try {
+            envelope = readEnvelope(gameId);
+            if (envelope == null) return Optional.empty();
+            GameInstance<?> instance = decodeInstance(gameId, envelope);
+            decodeHistory(gameId, timelineOf(gameId, envelope));
+            return Optional.of(new SavedGame(gameId, instance.worldId(), instance.rulesetId(),
+                    instance.worldState().day(), instance.revision(), updatedAt, true));
+        } catch (GamePersistenceException exception) {
+            String worldId = envelope != null && gameId.equals(envelope.path("gameId").textValue())
+                    ? envelope.path("worldId").textValue() : null;
+            return Optional.of(new SavedGame(gameId, worldId, null, null, null, updatedAt, false));
         }
     }
 
@@ -340,21 +380,23 @@ public final class FileGameRepository implements GameRepository {
      * @param gameId   请求加载的游戏标识，须与信封中的 gameId 一致
      */
     private static void validateEnvelope(JsonNode envelope, String gameId) {
-        int version = envelope == null ? -1 : envelope.path("schemaVersion").asInt(-1);
-        if (envelope == null || !envelope.isObject() || version != SCHEMA_VERSION
-                || !gameId.equals(envelope.path("gameId").asText()) || !envelope.path("state").isObject()) {
+        JsonNode version = envelope.path("schemaVersion");
+        if (!version.isIntegralNumber() || !version.canConvertToInt()
+                || version.intValue() < 1 || version.intValue() > SCHEMA_VERSION
+                || !gameId.equals(envelope.path("gameId").textValue()) || !envelope.path("state").isObject()) {
             throw new GamePersistenceException("Invalid save format: " + gameId);
         }
         JsonNode state = envelope.path("state");
-        if (!envelope.path("worldId").asText().equals(state.path("worldId").asText())
+        if (!gameId.equals(state.path("gameId").textValue())
+                || !envelope.path("worldId").asText().equals(state.path("worldId").asText())
                 || !envelope.path("worldVersion").asText().equals(state.path("contentVersion").asText())) {
             throw new GamePersistenceException("Save identity does not match state: " + gameId);
         }
         String engine = envelope.path("engineId").isNull() ? null : envelope.path("engineId").asText(null);
         String stateEngine = state.path("rulesetId").isNull() ? null : state.path("rulesetId").asText(null);
-        if (!java.util.Objects.equals(engine, stateEngine)) throw new GamePersistenceException("Save engine identity does not match state: " + gameId);
+        if (!Objects.equals(engine, stateEngine)) throw new GamePersistenceException("Save engine identity does not match state: " + gameId);
         String engineVersion = envelope.path("engineVersion").isNull() ? null : envelope.path("engineVersion").asText(null);
         String stateVersion = state.path("rulesetVersion").isNull() ? null : state.path("rulesetVersion").asText(null);
-        if (!java.util.Objects.equals(engineVersion, stateVersion)) throw new GamePersistenceException("Save engine version does not match state: " + gameId);
+        if (!Objects.equals(engineVersion, stateVersion)) throw new GamePersistenceException("Save engine version does not match state: " + gameId);
     }
 }

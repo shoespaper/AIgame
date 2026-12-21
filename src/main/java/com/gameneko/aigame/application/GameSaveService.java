@@ -92,6 +92,6 @@ public final class GameSaveService {
      */
     public void delete(String gameId) { repository.delete(gameId); }
 
-    /** 返回存档实例及保存时间，供客户端展示可恢复的游戏元数据。 */
+    /** 返回全部存档摘要及各自的可加载状态。 */
     public List<SavedGame> list() { return repository.list(); }
 }

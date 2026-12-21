@@ -33,6 +33,7 @@ let active = true
  * @param save 一份存档的摘要
  */
 function worldName(save: SaveMetadata): string {
+  if (!save.worldId) return '未知世界'
   return worldNames.value.get(save.worldId) || save.worldId
 }
 
@@ -58,11 +59,12 @@ async function refreshSaves() {
 }
 
 /** 载入所选存档，服务端读取成功后才进入游玩页。
- * @param gameId 待加载的游戏存档标识
+ * @param save 待加载的存档摘要
  * @param event 点击事件，用于失败后恢复按钮焦点
  */
-async function loadSave(gameId: string, event: MouseEvent) {
-  if (busy.value) return
+async function loadSave(save: SaveMetadata, event: MouseEvent) {
+  if (busy.value || !save.loadable) return
+  const { gameId } = save
   const trigger = event.currentTarget
   loadingId.value = gameId
   loadError.value = null
@@ -84,7 +86,7 @@ async function loadSave(gameId: string, event: MouseEvent) {
  * @param event 点击事件，用于关闭弹窗后恢复焦点
  */
 async function askDelete(save: SaveMetadata, event: MouseEvent) {
-  if (busy.value || !dialog.value) return
+  if (busy.value || !save.loadable || !dialog.value) return
   deleteTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   target.value = save
   deleteError.value = ''
@@ -117,8 +119,9 @@ async function handleClose() {
     trigger?.focus()
     return
   }
-  const neighborIndex = Math.min(index, saves.value.length - 1)
-  const neighbor = list.value?.querySelectorAll<HTMLButtonElement>('[data-save-load]')[neighborIndex]
+  const buttons = Array.from(list.value?.querySelectorAll<HTMLButtonElement>('[data-save-load]') ?? [])
+  const neighbor = buttons.slice(index).find(button => !button.disabled)
+    ?? buttons.slice(0, index).reverse().find(button => !button.disabled)
   const nextFocus = neighbor ?? heading.value
   nextFocus?.focus()
 }
@@ -126,7 +129,7 @@ async function handleClose() {
 /** 删除目标存档，成功后更新列表和本地缓存，失败时保留弹窗供重试。 */
 async function confirmDelete() {
   const save = target.value
-  if (!save || deleting.value) return
+  if (!save?.loadable || deleting.value) return
   deleting.value = true
   deleteError.value = ''
   notice.value = ''
@@ -179,25 +182,29 @@ onBeforeUnmount(() => { active = false })
         <small v-if="saves.length">最近保存优先</small>
       </div>
       <ul v-if="saves.length" ref="list" class="save-list archive-list" aria-labelledby="archive-list-title">
-        <li v-for="save in saves" :key="save.gameId" class="save-row archive-row">
+        <li v-for="save in saves" :key="save.gameId" class="save-row archive-row"
+            :class="{ 'archive-unavailable': !save.loadable }">
           <div>
             <div class="archive-name">
               <h3>{{ worldName(save) }}</h3>
-              <span class="engine-label">{{ save.engineId || '纯叙事' }}</span>
+              <span v-if="save.loadable" class="engine-label">{{ save.engineId || '纯叙事' }}</span>
             </div>
             <div class="archive-progress">
-              <span>第 {{ save.day }} 天</span>
-              <span>版本 {{ save.revision }}</span>
+              <template v-if="save.loadable">
+                <span>第 {{ save.day }} 天</span>
+                <span>版本 {{ save.revision }}</span>
+              </template>
+              <span v-else>当前版本无法读取，原文件已保留</span>
               <span>{{ savedTime(save.updatedAt) }}</span>
             </div>
             <div class="archive-id">{{ save.gameId }}</div>
           </div>
           <div class="archive-actions">
-            <button class="secondary-button archive-load" type="button" data-save-load :disabled="busy"
-                    :aria-label="`加载 ${worldName(save)} ${save.gameId}`" @click="loadSave(save.gameId, $event)">
-              {{ loadingId === save.gameId ? '加载中…' : '加载' }}
+            <button class="secondary-button archive-load" type="button" data-save-load :disabled="busy || !save.loadable"
+                    :aria-label="`${save.loadable ? '加载' : '不可用'} ${worldName(save)} ${save.gameId}`" @click="loadSave(save, $event)">
+              {{ !save.loadable ? '不可用' : loadingId === save.gameId ? '加载中…' : '加载' }}
             </button>
-            <button class="quiet-button archive-delete" type="button" :disabled="busy"
+            <button v-if="save.loadable" class="quiet-button archive-delete" type="button" :disabled="busy"
                     :aria-label="`删除 ${worldName(save)} ${save.gameId}`" @click="askDelete(save, $event)">
               删除
             </button>
@@ -254,6 +261,8 @@ onBeforeUnmount(() => { active = false })
 .archive-actions button { min-height: 42px; }
 .archive-load { color: var(--accent-strong); background: #29271f; border-color: #796943; }
 .archive-load:hover:not(:disabled) { background: #3a3222; border-color: var(--accent); }
+.archive-row.archive-unavailable { color: var(--muted); border-color: var(--line); filter: grayscale(1); }
+.archive-unavailable .archive-load { color: var(--muted); background: transparent; border-color: var(--line); cursor: not-allowed; opacity: 1; }
 .archive-delete { color: #f1a698; }
 .archive-delete:hover:not(:disabled) { color: #ffbbad; background: #2b2020; border-color: #6c4741; }
 .archive-row-error { grid-column: 1 / -1; margin: 0; }

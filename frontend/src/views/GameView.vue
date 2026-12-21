@@ -44,7 +44,7 @@ const readingPane = ref<HTMLElement | null>(null)
 const pages = computed(() => paragraphs(store.narration?.narration ?? ''))
 const hasNext = computed(() => page.value + 1 < pages.value.length)
 const turnBusy = computed(() => store.acting || !!store.pendingTurn || store.rewinding)
-const { visible, playing, finish } = useNarrationPlayback(
+const { solid, fading, playing, finish } = useNarrationPlayback(
   () => ({ text: pages.value[page.value] ?? '', receiptOnly: !!store.narration?.receiptOnly }),
   () => turnBusy.value || showHistory.value || store.game?.gameId !== gameId.value,
   followText,
@@ -325,7 +325,9 @@ watch(gameId, async (id, _, onCleanup) => {
               <div class="narration-measure" aria-live="polite" aria-atomic="true">{{ prompt || pages[page] }}</div>
               <div ref="readingPane" class="narration-text" tabindex="0"
                 @keydown.enter.prevent="advance" @keydown.space.prevent="advance">
-                <span aria-hidden="true">{{ prompt || visible }}</span>
+                <span v-if="prompt" aria-hidden="true">{{ prompt }}</span>
+                <span v-else aria-hidden="true">{{ solid }}<span v-for="glyph in fading" :key="glyph.offset"
+                  :style="{ opacity: glyph.opacity }">{{ glyph.text }}</span></span>
               </div>
             </div>
             <button v-if="canAdvance" class="quiet-button advance-button" type="button" @click.stop="advance">

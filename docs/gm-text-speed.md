@@ -1,6 +1,8 @@
 # GM 正文逐字显示与验收
 
-2026-12-21 · [打开交互草图](gm-text-speed-preview.html)
+2026-12-21 · [现行逐字柔显草图](gm-text-motion-preview.html) · [方案 B 说明](gm-text-motion.md) · [原版交互草图](gm-text-speed-preview.html)
+
+下方验收记录对应初版 `a9b0427`。后续方案 B 保留出字速度与操作逻辑，增加逐字淡入。
 
 ## 交互
 

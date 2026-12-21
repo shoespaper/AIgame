@@ -40,6 +40,13 @@ function tick(elapsed) {
   callback(performance.now() + elapsed)
 }
 
+/** 拼接已显现的正文和正在淡入的字素，核对实际渲染顺序。
+ * @param playback 当前段落的播放状态
+ */
+function displayedText(playback) {
+  return playback.solid.value + playback.fading.value.map(glyph => glyph.text).join('')
+}
+
 test('按字素播放，暂停和调速保持进度，同文换段重新播放，卸载时释放动画', async () => {
   saved.clear()
   setActivePinia(createPinia())
@@ -51,25 +58,29 @@ test('按字素播放，暂停和调速保持进度，同文换段重新播放�
   const scope = effectScope()
   const playback = scope.run(() => useNarrationPlayback(() => current.value, () => paused.value, () => {}))
   tick(0)
-  assert.equal(playback.visible.value, '👩‍🚀')
+  assert.equal(displayedText(playback), '👩‍🚀')
   tick(410)
-  assert.equal(playback.visible.value, '👩‍🚀e\u0301𠮷')
+  assert.equal(displayedText(playback), '👩‍🚀e\u0301𠮷')
+  const tail = playback.fading.value
   paused.value = true
   await nextTick()
   assert.equal(frames.size, 0)
   paused.value = false
   display.textSpeed = 10
   await nextTick()
+  tick(0)
+  assert.deepEqual(playback.fading.value, tail)
   tick(210)
-  assert.equal(playback.visible.value, '👩‍🚀e\u0301𠮷沿着')
+  assert.equal(displayedText(playback), '👩‍🚀e\u0301𠮷沿着')
   playback.finish()
-  assert.equal(playback.visible.value, text)
+  assert.equal(playback.solid.value, text)
+  assert.deepEqual(playback.fading.value, [])
   tick(300)
   assert.equal(frames.size, 0)
   current.value = { text, receiptOnly: false }
   await nextTick()
   tick(0)
-  assert.equal(playback.visible.value, '👩‍🚀')
+  assert.equal(displayedText(playback), '👩‍🚀')
   scope.stop()
   assert.equal(frames.size, 0)
 })
@@ -82,7 +93,8 @@ test('回执直接显示，切换即时档补全，恢复默认不重播已读�
   const current = ref({ text: '系统回执', receiptOnly: true })
   const scope = effectScope()
   const playback = scope.run(() => useNarrationPlayback(() => current.value, () => false, () => {}))
-  assert.equal(playback.visible.value, '系统回执')
+  assert.equal(playback.solid.value, '系统回执')
+  assert.deepEqual(playback.fading.value, [])
   assert.equal(frames.size, 0)
   current.value = { text: '河水拍打着石阶。', receiptOnly: false }
   await nextTick()
@@ -90,11 +102,45 @@ test('回执直接显示，切换即时档补全，恢复默认不重播已读�
   assert.equal(playback.playing.value, true)
   display.textSpeed = narrationSpeed.max
   await nextTick()
-  assert.equal(playback.visible.value, current.value.text)
+  assert.equal(playback.solid.value, current.value.text)
+  assert.deepEqual(playback.fading.value, [])
   display.reset()
   await nextTick()
   assert.equal(display.textSpeed, narrationSpeed.defaultSize)
   assert.equal(playback.playing.value, false)
+  assert.equal(frames.size, 0)
+  scope.stop()
+})
+
+test('匀速淡入跨过标点，末字完全显现才结束，只有新增字素时跟随滚动', () => {
+  saved.clear()
+  setActivePinia(createPinia())
+  useDisplaySettings().textSpeed = 25
+  const text = '水声渐近。灯灭了。'
+  let reveals = 0
+  const scope = effectScope()
+  const playback = scope.run(() => useNarrationPlayback(
+    () => ({ text, receiptOnly: false }), () => false, () => { reveals++ },
+  ))
+  tick(130)
+  assert.equal(playback.fading.value[0].opacity, 0.5)
+  assert.equal(displayedText(playback), '水声渐近')
+  tick(150)
+  assert.equal(reveals, 1)
+  tick(210)
+  assert.equal(displayedText(playback), '水声渐近。灯')
+  tick(260)
+  assert.equal(playback.solid.value, '水')
+  assert.equal(displayedText(playback), '水声渐近。灯灭')
+  tick(330)
+  assert.equal(displayedText(playback), text)
+  assert.equal(playback.fading.value.length, 7)
+  assert.equal(playback.playing.value, true)
+  tick(581)
+  assert.equal(playback.solid.value, text)
+  assert.deepEqual(playback.fading.value, [])
+  assert.equal(playback.playing.value, false)
+  assert.equal(reveals, 4)
   assert.equal(frames.size, 0)
   scope.stop()
 })

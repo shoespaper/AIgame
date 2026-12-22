@@ -29,7 +29,7 @@ const scene = ref<SceneBackground | null>(null)
 const type = ref('')
 const generationType = ref('')
 const timeChoice = ref<ScenePeriod | 'FOLLOW'>('FOLLOW')
-const requestSky = ref(false)
+const requestSky = ref(true)
 const bindingPeriod = ref<ScenePeriod>('BASE')
 const previewPeriod = ref<ScenePeriod>('DAY')
 const skyMask = ref<SkyMask | null>(null)
@@ -58,7 +58,7 @@ const prompt = computed(() => [
   scene.value?.prompt,
   generationType.value && `场景分类：${sceneTypeLabel(generationType.value, scene.value?.typeLabels)}。`,
   generationPeriod.value === 'BASE' ? '通用底图采用中性光线，减少明显的日影。' : `画面时段以${periodLabels[generationPeriod.value]}为准。`,
-  requestSky.value && '仅让露天或窗外可见的天空透明，完整保留屋顶、山脊、树枝、远处建筑和窗框。',
+  requestSky.value && '输出铺满画幅的场景前景图层。仅将天际线以上及门窗缝隙中可见的天空完全镂空（Alpha=0），不绘制天空、云、纯色底或棋盘格。其余区域保持不透明，完整保留地面、山脊、远处建筑、树枝、屋顶、室内和窗框，不留透明外边距。',
   `绘图风格：${style.value}。`,
   light.value && `画面光照以${light.value}为准。`,
   extra.value.trim() && `补充描述：${extra.value.trim()}`,
@@ -139,6 +139,7 @@ function showJob(result: ImageJob) {
     return
   }
   job.value = result
+  requestSky.value = result.requestSky
   if (result.state === 'GENERATING') {
     generationType.value = result.sceneType ?? scene.value?.sceneType ?? ''
     timeChoice.value = result.period ?? 'BASE'
@@ -151,7 +152,7 @@ function showJob(result: ImageJob) {
       type.value = result.sceneType ?? ''
       bindingPeriod.value = result.period ?? 'BASE'
       previewPeriod.value = result.period && result.period !== 'BASE' ? result.period : scene.value?.period ?? 'DAY'
-      skyMask.value = null
+      skyMask.value = result.requestSky && result.transparentPixels > 0 ? { mode: 'ALPHA' } : null
     }
     form.value = 'bind'
     if (!name.value) name.value = result.location || '场景背景'
@@ -185,12 +186,12 @@ async function readJob(id: string) {
   }
 }
 
-/** 打开当前场景的生图配置，默认沿用已有类型。 */
+/** 新开生图表单时沿用已有类型并默认请求透明天空，恢复旧任务时保留原选择。 */
 function openGeneration() {
   if (!scene.value || busy.value) return
   generationType.value = scene.value.sceneType ?? scene.value.background?.sceneType ?? ''
   timeChoice.value = 'FOLLOW'
-  requestSky.value = Boolean(scene.value.background?.skyMask)
+  requestSky.value = true
   form.value = 'generate'
   error.value = ''
   message.value = ''
@@ -204,12 +205,13 @@ async function generate() {
   const selectedType = generationType.value
   const period = generationPeriod.value
   const input = prompt.value
+  const sky = requestSky.value
   busy.value = true
   error.value = ''
   message.value = ''
   const previousJobFinished = job.value?.id === submitted?.requestId && (ready.value || job.value?.state === 'FAILED')
   const reusingRequest = submitted?.sceneContextId === context && submitted.prompt === input && submitted.period === period
-    && !previousJobFinished && selectedType === current.sceneType
+    && submitted.requestSky === sky && !previousJobFinished && selectedType === current.sceneType
   try {
     const updated = selectedType === current.sceneType ? current : await updateSelection(context, { sceneType: selectedType })
     if (!updated) return
@@ -219,7 +221,7 @@ async function generate() {
       closeForm()
       return
     }
-    if (!reusingRequest || !submitted) submitted = { requestId: createRequestId(), sceneContextId: context, prompt: input, period }
+    if (!reusingRequest || !submitted) submitted = { requestId: createRequestId(), sceneContextId: context, prompt: input, period, requestSky: sky }
     remember(submitted.requestId)
     showJob(await startSceneImage(props.gameId, submitted))
   } catch (cause) {
@@ -393,6 +395,7 @@ onBeforeUnmount(() => {
             <option v-for="(label, period) in periodLabels" :key="period" :value="period">{{ label }}</option>
           </select>
           <label class="scene-check"><input v-model="requestSky" type="checkbox" /> 请求透明天空</label>
+          <small v-if="requestSky && !hasMatchingAsset">本次使用透明 PNG，不改全局设置。请在预览中检查镂空范围。</small>
           <fieldset class="style-field">
             <legend>绘图风格</legend>
             <div class="style-options">
@@ -448,11 +451,17 @@ onBeforeUnmount(() => {
         <SceneArtwork v-if="bindingSource" class="scene-preview" :src="bindingSource" alt="场景背景预览"
           :period="previewPeriod" :sky-mask="skyMask" />
         <template v-if="bindingSource">
+          <p v-if="!editing && job?.requestSky" role="status">
+            <template v-if="job.transparentPixels">
+              透明及半透明像素占 {{ (100 * job.transparentPixels / (job.width * job.height)).toFixed(2) }}%。请切换昼夜检查前景是否完整。
+            </template>
+            <template v-else>原图没有透明区域，可手动点选天空或保留原图。</template>
+          </p>
           <label for="sky-mode">天空模式</label>
           <select id="sky-mode" :value="skyEditor ? 'COLOR' : (skyMask?.mode ?? 'OFF')" :disabled="busy" @change="changeSkyMode">
             <option value="OFF">关闭</option>
             <option value="COLOR">手动点选</option>
-            <option value="ALPHA">使用原图透明区域</option>
+            <option value="ALPHA" :disabled="!editing && job?.requestSky && !job.transparentPixels">使用原图透明区域</option>
           </select>
           <button v-if="skyMask?.mode === 'COLOR'" class="quiet-button compact-button sky-edit-button" type="button"
             :disabled="busy" @click="skyEditor = true">编辑选区</button>

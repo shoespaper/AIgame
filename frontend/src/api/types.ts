@@ -163,6 +163,10 @@ export interface SceneBackground {
 /** 生图任务状态。 */
 export interface ImageJob {
   id: string
+  requestSky: boolean
+  transparentPixels: number
+  width: number
+  height: number
   sceneContextId: string
   sceneType: string | null
   location: string | null
@@ -172,7 +176,7 @@ export interface ImageJob {
   error: string | null
 }
 /** 提交生成请求前确认的绘图描述和标识。 */
-export interface SceneGeneration { requestId: string; sceneContextId: string; prompt: string; period: ScenePeriod }
+export interface SceneGeneration { requestId: string; sceneContextId: string; prompt: string; period: ScenePeriod; requestSky: boolean }
 /** 玩家发起的场景匹配选择。 */
 export interface SceneSelection { sceneContextId: string; sceneType?: string; assetId?: string }
 /** 背景名称、类型和默认项设置。 */

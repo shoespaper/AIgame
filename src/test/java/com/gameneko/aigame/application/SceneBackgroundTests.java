@@ -213,7 +213,7 @@ class SceneBackgroundTests {
             assertEquals("地下城走廊", service.hints(records.get("second")).typeLabels().get("dungeon_corridor"));
             assertTrue(service.view("other").typeLabels().isEmpty());
             UUID firstScene = service.view("first").sceneContextId();
-            Generate request = new Generate(UUID.randomUUID(), firstScene, "宽幅地下城走廊背景", Period.BASE);
+            Generate request = new Generate(UUID.randomUUID(), firstScene, "宽幅地下城走廊背景", Period.BASE, false);
             assertFalse(service.view("first").imageModelConfigured());
             assertThrows(GameRequestException.class, () -> service.start("first", request));
             assertEquals(0, calls.get());
@@ -245,7 +245,7 @@ class SceneBackgroundTests {
             assertEquals("地宫通道", service.view("other").typeLabels().get("dungeon_corridor"));
             assertNull(service.view("other").background());
             UUID secondScene = service.view("second").sceneContextId();
-            Generate matchingRequest = new Generate(UUID.randomUUID(), secondScene, "另一张地下城走廊背景", Period.BASE);
+            Generate matchingRequest = new Generate(UUID.randomUUID(), secondScene, "另一张地下城走廊背景", Period.BASE, false);
             GameRequestException matched = assertThrows(GameRequestException.class, () -> service.start("second", matchingRequest));
             assertEquals("当前场景已有可用背景。", matched.getMessage());
             assertEquals(1, calls.get());
@@ -285,7 +285,7 @@ class SceneBackgroundTests {
                     new Narration("你走进去。", List.of("观察"), false), List.of(), List.of()));
             service.observe(after, new SceneDescription("dungeon_corridor", "地下城走廊", "石墙", false));
             UUID sceneId = service.view(id).sceneContextId();
-            Generate request = new Generate(UUID.randomUUID(), sceneId, "宽幅地下城走廊", Period.BASE);
+            Generate request = new Generate(UUID.randomUUID(), sceneId, "宽幅地下城走廊", Period.BASE, false);
             service.start(id, request);
             awaitReady(service, id, request.requestId(), Duration.ofSeconds(5));
             Asset asset = service.save(id, request.requestId(), new Binding("dungeon_corridor", "走廊背景", true, Period.BASE, null));
@@ -323,7 +323,7 @@ class SceneBackgroundTests {
         SceneBackgroundService service = new SceneBackgroundService(repository, settings, new ImageGenerationClient(mapper),
                 mapper, library.toString());
         UUID id = UUID.randomUUID();
-        service.start(gameId, new Generate(id, service.view(gameId).sceneContextId(), prompt, Period.BASE));
+        service.start(gameId, new Generate(id, service.view(gameId).sceneContextId(), prompt, Period.BASE, false));
         awaitReady(service, gameId, id, Duration.ofMinutes(4));
         Asset asset = service.save(gameId, id, new Binding("town", "雨夜边镇", false, Period.BASE, null));
         Picture picture = service.image(gameId, asset.id());
@@ -333,13 +333,69 @@ class SceneBackgroundTests {
         System.out.printf("Saved scene asset: world=%s type=%s id=%s%n", worldId, asset.sceneType(), asset.id());
     }
 
+    /** 验证透明请求仅覆盖单次格式，且不绕过方舟系列限制。 */
+    @Test
+    void scopesTransparentFormatToOneRequest() {
+        ImageGenerationOptions jpeg = new ImageGenerationOptions("jpeg", "opaque", null, null, null,
+                null, List.of(), "high", 82);
+        Config original = new Config(Protocol.OPENAI, "https://example.test", "gpt-image-1.5", "auto", "mock", jpeg);
+        Config override = original.withTransparentSky();
+        assertEquals("png", override.advanced().outputFormat());
+        assertEquals("transparent", override.advanced().background());
+        assertEquals("high", override.advanced().quality());
+        assertNull(override.advanced().outputCompression());
+        assertEquals(jpeg, original.advanced());
+        for (String model : List.of("doubao-seedream-4-0-260415", "doubao-seedream-5-0-flash-260915")) {
+            Config ark = new Config(Protocol.VOLCENGINE_ARK, "https://example.test", model, "1K", "mock", null);
+            assertThrows(GameRequestException.class, ark::withTransparentSky);
+        }
+    }
+
+    /** 验证任务统计同时包含完全透明与半透明像素，保存后仍可复用透明区域。 */
+    @Test
+    void countsSkyPixelsAndPersistsAlphaBinding() throws Exception {
+        BufferedImage image = new BufferedImage(3, 1, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(1, 0, 0x80ffffff);
+        image.setRGB(2, 0, 0xffffffff);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", output);
+        String encoded = Base64.getEncoder().encodeToString(output.toByteArray());
+        HttpServer server = server();
+        server.createContext("/images/generations", exchange ->
+                reply(exchange, "{\"data\":[{\"b64_json\":\"" + encoded + "\"}]}"));
+        server.start();
+        try {
+            String id = "sky-alpha";
+            GameInstance<?> game = game(id, "sky-world", "城门", 0);
+            GameRepository repository = mock(GameRepository.class);
+            when(repository.load(id)).thenAnswer(invocation -> Optional.of(game));
+            ImageModelSettings settings = new ImageModelSettings(mapper, directory.resolve("alpha-settings.json").toString());
+            settings.save(new Change(Protocol.VOLCENGINE_ARK, base(server), "doubao-seedream-5-5-261028",
+                    "1K", "mock-key", false, null));
+            SceneBackgroundService service = new SceneBackgroundService(repository, settings,
+                    new ImageGenerationClient(mapper), mapper, directory.resolve("alpha-library").toString());
+            service.observe(game, new SceneDescription("town", "小镇", "城门上空", false));
+            UUID request = UUID.randomUUID();
+            service.start(id, new Generate(request, service.view(id).sceneContextId(), "城门", Period.BASE, true));
+            awaitReady(service, id, request, Duration.ofSeconds(5));
+            assertEquals(2, service.job(id, request).transparentPixels());
+            SkyMask mask = new SkyMask(SkyMode.ALPHA, null, null);
+            service.save(id, request, new Binding("town", "城门", true, Period.BASE, mask));
+            assertEquals(mask, service.view(id).background().skyMask());
+            assertEquals(2, service.job(id, request).transparentPixels());
+            assertEquals("opaque", settings.read().advanced().background());
+        } finally { server.stop(0); }
+    }
+
     /** 验证点选遮罩入库、同地点时段匹配，以及时段切换不调用模型。 */
     @Test
     void preservesSkySelectionAndPrefersLocalTimeVariant() throws Exception {
         HttpServer server = server();
         AtomicInteger calls = new AtomicInteger();
+        AtomicReference<JsonNode> body = new AtomicReference<>();
         String encoded = Base64.getEncoder().encodeToString(picture("png"));
         server.createContext("/v1/images/generations", exchange -> {
+            body.set(mapper.readTree(exchange.getRequestBody()));
             calls.incrementAndGet();
             reply(exchange, "{\"data\":[{\"b64_json\":\"" + encoded + "\"}]}");
         });
@@ -355,9 +411,14 @@ class SceneBackgroundTests {
             SceneBackgroundService service = new SceneBackgroundService(repository, settings, new ImageGenerationClient(mapper), mapper, root);
             service.observe(current.get(), new SceneDescription("town", "小镇", "可见屋顶上的天空", false));
             UUID scene = service.view(id).sceneContextId();
-            Generate base = new Generate(UUID.randomUUID(), scene, "通用底图", Period.BASE);
+            Generate base = new Generate(UUID.randomUUID(), scene, "通用底图", Period.BASE, true);
             service.start(id, base);
             awaitReady(service, id, base.requestId(), Duration.ofSeconds(5));
+            assertEquals("transparent", body.get().path("background").asText());
+            assertEquals("png", body.get().path("output_format").asText());
+            assertEquals(0, service.job(id, base.requestId()).transparentPixels());
+            assertThrows(GameRequestException.class, () -> service.start(id,
+                    new Generate(base.requestId(), scene, base.prompt(), Period.BASE, false)));
             assertThrows(GameRequestException.class, () -> service.save(id, base.requestId(),
                     new Binding("town", "城门", true, Period.BASE, new SkyMask(SkyMode.COLOR, 12, List.of(720 * 405)))));
             assertThrows(GameRequestException.class, () -> service.save(id, base.requestId(),
@@ -365,15 +426,19 @@ class SceneBackgroundTests {
             SkyMask mask = new SkyMask(SkyMode.COLOR, 12, List.of(0, 290000));
             Asset daytime = service.save(id, base.requestId(), new Binding("town", "城门", true, Period.BASE, mask));
             assertEquals(mask, service.view(id).background().skyMask());
-            Generate night = new Generate(UUID.randomUUID(), scene, "城门夜景", Period.NIGHT);
+            Generate night = new Generate(UUID.randomUUID(), scene, "城门夜景", Period.NIGHT, false);
             assertEquals(Period.NIGHT, service.start(id, night).period());
             awaitReady(service, id, night.requestId(), Duration.ofSeconds(5));
+            assertEquals("opaque", body.get().path("background").asText());
             Asset nighttime = service.save(id, night.requestId(), new Binding("town", "城门夜景", true, Period.NIGHT, null));
             assertEquals(daytime.id(), service.view(id).background().id());
             current.set(game(id, "sky-world", "城门", 1, "夜晚"));
             SceneBackgroundService reopened = new SceneBackgroundService(repository, settings, new ImageGenerationClient(mapper), mapper, root);
             assertEquals(Period.NIGHT, reopened.view(id).period());
             assertEquals(nighttime.id(), reopened.view(id).background().id());
+            // 本时段已有差分时，仍允许玩家主动切换到通用图，刷新后保持选择。
+            assertEquals(daytime.id(), reopened.select(id, new Selection(scene, null, daytime.id())).background().id());
+            assertEquals(daytime.id(), service.view(id).background().id());
             current.set(game(id, "sky-world", "城门", 2, "黄昏"));
             assertEquals(daytime.id(), reopened.view(id).background().id());
             assertEquals(mask, reopened.view(id).background().skyMask());

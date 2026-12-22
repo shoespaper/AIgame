@@ -62,6 +62,17 @@ public final class ImageModelSettings {
             if (size == null || size.isBlank()) size = ImageGenerationOptions.profile(protocol, model).defaultSize();
         }
 
+        /** 仅为本次透明天空任务启用 PNG，沿用模型校验并移除 JPEG 压缩参数。 */
+        public Config withTransparentSky() {
+            if (!ImageGenerationOptions.profile(protocol, model).backgrounds().contains("transparent")) {
+                throw GameRequestException.invalid("当前模型不支持透明背景，请切换模型或取消请求透明天空。");
+            }
+            ImageGenerationOptions options = new ImageGenerationOptions("png", "transparent", advanced.responseFormat(),
+                    advanced.watermark(), advanced.promptOptimization(), advanced.aspectRatio(), advanced.referenceImages(),
+                    advanced.quality(), null);
+            return new Config(protocol, baseUrl, model, size, apiKey, options);
+        }
+
         /** 返回密钥掩码及可编辑字段。 */
         @JsonIgnore
         public View view() { return new View(protocol, baseUrl, model, size, !apiKey.isBlank(), advanced); }

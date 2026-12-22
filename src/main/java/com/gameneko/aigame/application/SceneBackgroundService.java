@@ -75,7 +75,8 @@ public final class SceneBackgroundService {
                 || (previous.gmType() != null && !description.type().equals(previous.gmType()));
         Scene next = new Scene(changed ? UUID.randomUUID() : previous.id(), instance.worldState().location(),
                 instance.worldState().currentRegion(), description.type(), description.description(),
-                changed ? null : previous.selectedType(), changed ? null : previous.assetId());
+                changed ? null : previous.selectedType(), changed ? null : previous.assetId(),
+                changed ? null : previous.appliedPeriod());
         if (!next.equals(previous)) write(scenePath(instance.gameId()), next);
         if (description.typeLabel() != null) registerTypeLabel(instance.worldId(), description.type(), description.typeLabel());
     }
@@ -143,7 +144,8 @@ public final class SceneBackgroundService {
         String type = update.sceneType() == null ? scene.selectedType() : requireType(update.sceneType());
         if (update.assetId() != null) requireAsset(index(game.worldId()), update.assetId());
         write(scenePath(gameId), new Scene(scene.id(), scene.location(), scene.region(), scene.gmType(),
-                scene.description(), type, update.assetId()));
+                scene.description(), type, update.assetId(),
+                update.assetId() == null ? null : displayPeriod(game.worldState())));
         return view(gameId);
     }
 
@@ -160,6 +162,7 @@ public final class SceneBackgroundService {
         if (previous != null) {
             if (!Objects.equals(previous.sceneContextId(), request.sceneContextId())
                     || periodOrBase(previous.period()) != period
+                    || previous.requestSky() != request.requestSky()
                     || !Objects.equals(previous.prompt(), request.prompt() == null ? null : request.prompt().strip())) {
                 throw GameRequestException.invalid("这个生图请求标识已用于另一条请求。");
             }
@@ -178,15 +181,16 @@ public final class SceneBackgroundService {
         Config config = settings.read();
         if (!config.view().keyConfigured()) throw GameRequestException.invalid("请先在设置中配置生图模型的 API Key。");
         if (active.size() >= MAX_ACTIVE_JOBS) throw GameRequestException.invalid("当前生图任务较多，请稍后再试。");
+        Config taskConfig = request.requestSky() ? config.withTransparentSky() : config;
         Job created = new Job(request.requestId(), game.worldId(), request.sceneContextId(), typeOf(origin),
-                origin.location(), origin.region(), period, prompt, State.GENERATING, null, null, 0, 0);
+                origin.location(), origin.region(), period, prompt, request.requestSky(), State.GENERATING, null, null, 0, 0, 0);
         write(path, created);
         active.add(path);
         String requestId = MDC.get("requestId");
         Thread.startVirtualThread(() -> {
             if (requestId != null) MDC.put("requestId", requestId);
             try {
-                DiagnosticLog.withAsyncModelCalls(() -> generate(path, created, config));
+                DiagnosticLog.withAsyncModelCalls(() -> generate(path, created, taskConfig));
             } finally {
                 MDC.clear();
             }
@@ -203,7 +207,7 @@ public final class SceneBackgroundService {
         Job job = read(path, Job.class);
         if (job == null) throw missing("找不到该生图任务。");
         if (job.state() == State.GENERATING && !active.contains(path)) {
-            return job.finish(State.FAILED, "生图任务已中断，请重新生成。", null, 0, 0);
+            return job.finish(State.FAILED, "生图任务已中断，请重新生成。", null, 0, 0, 0);
         }
         return job;
     }
@@ -249,13 +253,14 @@ public final class SceneBackgroundService {
             write(indexPath(job.worldId()), new Index(assets, defaults, index.typeLabels()));
         }
         Scene scene = current(game);
+        Period currentPeriod = displayPeriod(game.worldState());
         if (scene.id().equals(job.sceneContextId()) && !assetId.equals(scene.assetId())
-                && fitsPeriod(saved, displayPeriod(game.worldState()))) {
+                && fitsPeriod(saved, currentPeriod)) {
             write(scenePath(gameId), new Scene(scene.id(), scene.location(), scene.region(), scene.gmType(),
-                    scene.description(), scene.selectedType(), assetId));
+                    scene.description(), scene.selectedType(), assetId, currentPeriod));
         }
         Path path = jobPath(gameId, id);
-        write(path, job.finish(State.SAVED, null, job.mediaType(), job.width(), job.height()));
+        write(path, job.finish(State.SAVED, null, job.mediaType(), job.width(), job.height(), job.transparentPixels()));
         try {
             Files.deleteIfExists(pendingFile(path));
         } catch (IOException exception) {
@@ -313,9 +318,10 @@ public final class SceneBackgroundService {
         try {
             Picture picture = client.generate(config, job.prompt());
             storeBytes(pendingFile(path), picture.bytes());
-            publishJob(path, job.finish(State.READY, null, picture.mediaType(), picture.width(), picture.height()));
+            int count = job.requestSky() ? transparentPixels(picture) : 0;
+            publishJob(path, job.finish(State.READY, null, picture.mediaType(), picture.width(), picture.height(), count));
         } catch (ImageGenerationClient.Failure failure) {
-            publishJob(path, job.finish(State.FAILED, failure.getMessage(), null, 0, 0));
+            publishJob(path, job.finish(State.FAILED, failure.getMessage(), null, 0, 0, 0));
         } catch (GamePersistenceException failure) {
             DiagnosticLog.sceneDisplayWriteFailed(null, failure);
         } finally {
@@ -338,7 +344,7 @@ public final class SceneBackgroundService {
         String location = game.worldState().location();
         String region = game.worldState().currentRegion();
         if (scene != null && sameLocation(scene, game)) return scene;
-        Scene next = new Scene(UUID.randomUUID(), location, region, null, null, null, null);
+        Scene next = new Scene(UUID.randomUUID(), location, region, null, null, null, null, null);
         write(file, next);
         return next;
     }
@@ -374,7 +380,9 @@ public final class SceneBackgroundService {
      */
     private static Asset matchBackground(Scene scene, Index index, List<Asset> available, Period period) {
         Asset selected = available.stream().filter(asset -> asset.id().equals(scene.assetId())).findFirst().orElse(null);
-        if (selected != null && periodOrBase(selected.period()) == period) return selected;
+        // 在玩家应用通用图的时段尊重其选择，其他时段仍优先匹配同地点差分。
+        if (selected != null && fitsPeriod(selected, period)
+                && (selected.period() == period || scene.appliedPeriod() == period)) return selected;
         Asset local = matchType(scene, index, available, period, true);
         if (local != null) return local;
         if (selected != null && periodOrBase(selected.period()) == Period.BASE) return selected;
@@ -434,7 +442,7 @@ public final class SceneBackgroundService {
     private static SkyMask validateSkyMask(SkyMask mask, Picture source) {
         if (mask == null) return null;
         if (mask.mode() == SkyMode.ALPHA) {
-            if (!hasTransparency(source)) throw GameRequestException.invalid("原图没有透明区域，请使用点选天空。");
+            if (transparentPixels(source) == 0) throw GameRequestException.invalid("原图没有透明区域，请使用点选天空。");
             return new SkyMask(SkyMode.ALPHA, null, null);
         }
         if (mask.mode() != SkyMode.COLOR || mask.tolerance() == null || mask.tolerance() < 0 || mask.tolerance() > 100
@@ -445,19 +453,20 @@ public final class SceneBackgroundService {
         return new SkyMask(SkyMode.COLOR, mask.tolerance(), mask.seeds().stream().distinct().toList());
     }
 
-    /** 检查素材是否确实含有透明像素。 @param source 原图文件的图片数据 */
-    private static boolean hasTransparency(Picture source) {
+    /** 统计原图中含半透明在内的非完全不透明像素。 @param source 原图文件的图片数据 */
+    private static int transparentPixels(Picture source) {
         try {
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(source.bytes()));
-            if (image == null || !image.getColorModel().hasAlpha()) return false;
+            if (image == null || !image.getColorModel().hasAlpha()) return 0;
+            int count = 0;
             int[] row = new int[image.getWidth()];
             for (int y = 0; y < image.getHeight(); y++) {
                 image.getRGB(0, y, row.length, 1, row, 0, row.length);
                 for (int pixel : row) {
-                    if ((pixel >>> 24) < 255) return true;
+                    if ((pixel >>> 24) < 255) count++;
                 }
             }
-            return false;
+            return count;
         } catch (IOException exception) {
             throw storage("read_alpha", exception);
         }
@@ -576,8 +585,9 @@ public final class SceneBackgroundService {
         return new GamePersistenceException("场景背景数据读写失败", exception, "scene_background", null, operation, "store");
     }
 
-    /** 单个游戏当前场景的展示元数据。 */
-    private record Scene(UUID id, String location, String region, String gmType, String description, String selectedType, UUID assetId) {}
+    /** 单个游戏当前场景的展示元数据，appliedPeriod 记录玩家应用素材时的画面时段。 */
+    private record Scene(UUID id, String location, String region, String gmType, String description, String selectedType,
+                         UUID assetId, Period appliedPeriod) {}
     /** 单个世界书的素材清单、默认素材和中文类型名称。 */
     private record Index(List<Asset> assets, Map<String, UUID> defaults, Map<String, String> typeLabels) {
         /** 将缺省的中文类型名集合读为空映射。 */
@@ -594,7 +604,7 @@ public final class SceneBackgroundService {
     /** 选择当前场景类型或图片的请求。 */
     public record Selection(UUID sceneContextId, String sceneType, UUID assetId) {}
     /** 创建任务的去重信息和绘图输入。 */
-    public record Generate(UUID requestId, UUID sceneContextId, String prompt, Period period) {}
+    public record Generate(UUID requestId, UUID sceneContextId, String prompt, Period period, boolean requestSky) {}
     /** 保存或修改素材绑定的请求。 */
     public record Binding(String sceneType, String name, boolean makeDefault, Period period, SkyMask skyMask) {}
     /** 天空采用原图透明通道或点选结果，点选坐标为 720 × 405 网格中的行优先像素索引。 */
@@ -605,17 +615,19 @@ public final class SceneBackgroundService {
     public enum SkyMode { ALPHA, COLOR }
     /** 生图任务的持久化状态和值。 */
     public record Job(UUID id, String worldId, UUID sceneContextId, String sceneType, String location, String region,
-                      Period period, String prompt, State state, String error, String mediaType, int width, int height) {
+                      Period period, String prompt, boolean requestSky, State state, String error, String mediaType,
+                      int width, int height, int transparentPixels) {
         /** 写入任务状态，沿用发起时的场景绑定。
          * @param next 新任务状态
          * @param reason 可空的错误提示
          * @param format 可空的实际图片媒体类型
          * @param pixelWidth 图片像素宽度，无图时为零
          * @param pixelHeight 图片像素高度，无图时为零
+         * @param count 含半透明的像素数，未请求透明天空时为零
          */
-        private Job finish(State next, String reason, String format, int pixelWidth, int pixelHeight) {
-            return new Job(id, worldId, sceneContextId, sceneType, location, region, period, prompt, next, reason,
-                    format, pixelWidth, pixelHeight);
+        private Job finish(State next, String reason, String format, int pixelWidth, int pixelHeight, int count) {
+            return new Job(id, worldId, sceneContextId, sceneType, location, region, period, prompt, requestSky, next,
+                    reason, format, pixelWidth, pixelHeight, count);
         }
     }
     /** 生图处理进度。 */

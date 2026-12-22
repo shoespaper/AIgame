@@ -11,6 +11,7 @@ import ExchangeConfirmation from '../components/ExchangeConfirmation.vue'
 import { exchangeReceipt } from '../components/exchangePresentation'
 import NarrationRetryNotice from '../components/NarrationRetryNotice.vue'
 import CreateGameFlow from '../components/CreateGameFlow.vue'
+import LogExportButton from '../components/LogExportButton.vue'
 import StatusSidebar from '../components/StatusSidebar.vue'
 import SceneBackgroundPanel from '../components/SceneBackgroundPanel.vue'
 import SceneArtwork from '../components/SceneArtwork.vue'
@@ -300,6 +301,7 @@ watch(gameId, async (id, _, onCleanup) => {
           <span class="panel-icon" aria-hidden="true"></span>
         </button>
         <div class="rail-commands">
+          <LogExportButton class="rail-button" />
           <button class="rail-button" type="button" :disabled="store.saving || store.rewinding" @click="store.save">保存</button>
           <button class="rail-button" type="button" @click="router.push('/')">退出</button>
         </div>
@@ -477,11 +479,11 @@ watch(gameId, async (id, _, onCleanup) => {
 }
 .left-rail { grid-area: 1 / 1; }
 .right-rail { grid-area: 1 / 5; }
-.rail-button {
+.side-rail :deep(.rail-button) {
   display: grid; place-items: center; width: 32px; min-height: 32px; padding: 0;
   color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 6px; font-size: 11px;
 }
-.rail-button:hover:not(:disabled), .rail-button[aria-expanded="true"] {
+.side-rail :deep(.rail-button:hover:not(:disabled)), .rail-button[aria-expanded="true"] {
   color: var(--accent-strong); background: var(--surface-raised); border-color: var(--line);
 }
 .rail-commands { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 6px; }

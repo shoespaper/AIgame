@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日志设置与请求 ID · 交互草图</title>
+<link rel="stylesheet" href="preview-shared.css">
+<style>
+  main { max-width: 860px }
+  header { flex-direction: row; align-items: center; flex-wrap: wrap }
+  details { position: relative; margin-left: auto }
+  summary { cursor: pointer; color: var(--gold) }
+  #menu { position: absolute; z-index: 2; right: 0; top: 38px; width: 218px; padding: 8px }
+  #menu button, #options label { display: block; width: 100%; background: transparent; text-align: left; border: 0; padding: 7px 10px }
+  #menu button:hover, #options label:hover { background: var(--bg) }
+  #options { padding-block: 10px; border-top: 1px solid var(--line); font-size: 14px }
+  #options label { cursor: pointer }
+  #options input { accent-color: var(--gold); margin-right: 7px }
+  #options p { margin: 6px 10px 0 }
+  .game { display: grid; grid-template-columns: 46px 1fr; padding: 0; overflow: hidden; min-height: 310px }
+  .game nav { background: #171b27; padding: 6px; border-right: 1px solid var(--line) }
+  .game nav button { display: block; width: 32px; min-height: 34px; padding: 0; line-height: 1.3; font-size: 12px; background: transparent; border-color: transparent }
+  .game nav button:disabled { opacity: .75 }
+  #export { color: var(--gold); background: #302d29; border-color: #79613d }
+  .game article { display: grid; align-content: end; padding: 18px; background: linear-gradient(155deg,#253645,#10161f 76%) }
+  dialog { max-width: 410px; padding: 20px }
+  dialog input { width: 100%; padding: 10px; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-family: monospace }
+  .actions { justify-content: end; align-items: center }
+  #copied { margin-right: auto; color: var(--green) }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><div class="eyebrow">AIGAME / 交互草图</div><h1>日志与请求 ID</h1></div>
+    <details id="settings">
+      <summary>设置</summary>
+      <div id="menu" class="panel">
+        <button disabled>模型配置</button>
+        <button disabled>显示设置</button>
+        <button id="logs" aria-controls="options" aria-expanded="false">日志设置</button>
+        <div id="options" hidden>
+          <label><input type="radio" name="mode" value="file" checked>日志文件（.log）</label>
+          <label><input type="radio" name="mode" value="id" id="idMode">请求 ID</label>
+          <p class="muted">从左侧「保存」上方操作</p>
+        </div>
+      </div>
+    </details>
+  </header>
+  <section class="panel game">
+    <nav aria-label="游戏工具">
+      <button disabled aria-label="状态">◫</button>
+      <hr class="divider">
+      <button id="export">导出日志</button>
+      <button disabled>保存</button>
+      <button disabled>退出</button>
+    </nav>
+    <article>
+      <div class="notice"><h3>GM</h3>雨点落在渡口的木板上。撑船人收起缆绳，朝你招了招手。</div>
+      <span id="status" class="muted" role="status">从右上角「设置 → 日志设置」切换导出内容。</span>
+    </article>
+  </section>
+  <section class="panel">
+    <h2>演示条件</h2>
+    <div class="row wrap">
+      <label>文件导出结果
+        <select id="outcome"><option value="ok">成功</option><option value="empty">暂无日志</option><option value="error">读取失败</option></select>
+      </label>
+      <label><input id="available" type="checkbox" checked> 最近的失败请求有 ID</label>
+    </div>
+    <p class="demo-note">草图仅下载人工编写的示例日志，不访问游戏服务。灰色按钮仅示意位置。<a href="logging-requirements.md">查看需求文档</a></p>
+  </section>
+</main>
+<dialog id="popup" aria-labelledby="title">
+  <h2 id="title">请求 ID</h2>
+  <input id="request" readonly aria-label="请求 ID">
+  <p id="message"></p>
+  <form method="dialog" class="actions">
+    <small id="copied" role="status"></small>
+    <button type="button" id="copy" class="primary">复制</button>
+    <button>关闭</button>
+  </form>
+</dialog>
+<script>
+  /** 获取草图控件。@param id 控件标识 */
+  const el = id => document.getElementById(id)
+  const settings = el('settings')
+  const button = el('export')
+  const request = el('request')
+  let exampleId = 'example-request-001'
+  /** 在菜单内切换日志选项的可见性。@param open 是否显示选项 */
+  function showOptions(open) {
+    el('options').hidden = !open
+    el('logs').setAttribute('aria-expanded', String(open))
+  }
+  el('logs').onclick = () => showOptions(el('options').hidden)
+  settings.ontoggle = () => { if (!settings.open) showOptions(false) }
+  document.addEventListener('click', event => { if (!settings.contains(event.target)) settings.open = false })
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') settings.open = false })
+  /** 刷新工具栏首项。 */
+  function refresh() {
+    button.textContent = button.disabled ? '导出中' : el('idMode').checked ? '请求 ID' : '导出日志'
+  }
+  el('options').onchange = refresh
+  /** 打开 ID 或文件导出错误弹窗。@param error 导出失败时的提示 */
+  function showDialog(error = '') {
+    request.value = !error && el('available').checked ? exampleId : ''
+    request.hidden = !request.value
+    el('title').textContent = error ? '导出日志失败' : '请求 ID'
+    el('message').textContent = error || '暂无可用的请求 ID。'
+    el('message').hidden = !!request.value
+    el('copy').hidden = !!error
+    el('copy').disabled = !request.value
+    el('copied').textContent = ''
+    el('popup').showModal()
+  }
+  el('copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(request.value)
+      el('copied').textContent = '已复制'
+    } catch {
+      request.focus()
+      request.select()
+      el('copied').textContent = '已选中，请手动复制'
+    }
+  }
+  button.onclick = async () => {
+    if (el('idMode').checked) return showDialog()
+    button.disabled = true
+    refresh()
+    const outcome = el('outcome').value
+    await new Promise(resolve => setTimeout(resolve, 350))
+    button.disabled = false
+    refresh()
+    if (outcome !== 'ok') {
+      exampleId = 'example-export-002'
+      return showDialog(outcome === 'empty' ? '暂无可导出的日志。' : '日志读取失败，请稍后重试。')
+    }
+    const line = JSON.stringify({ level: 'WARN', requestId: exampleId, reason: 'EXAMPLE_FAILURE' })
+    const url = URL.createObjectURL(new Blob([line + '\n'], {type:'text/plain;charset=utf-8'}))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'aigame-example.log'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    el('status').textContent = '已下载示例日志。'
+  }
+</script>
+</body>
+</html>

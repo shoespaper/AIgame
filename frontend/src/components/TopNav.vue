@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { downloadLogs } from '../api/client'
+import LogExportButton from './LogExportButton.vue'
+import { useLogSettings } from '../stores/logSettings'
 import { narrationFont, narrationSpeed, narrationTransparency, useDisplaySettings } from '../stores/displaySettings'
 
+defineProps<{ showLogExport: boolean }>()
 const route = useRoute()
 const router = useRouter()
 const display = useDisplaySettings()
 const speedLabel = computed(() => display.textSpeed === narrationSpeed.max ? '即时显示' : `${display.textSpeed} 字/秒`)
 const settingsOpen = ref(false)
-const displayOpen = ref(false)
-const exporting = ref(false)
-const exportError = ref('')
+const panel = ref<'display' | 'logs' | null>(null)
+const logs = useLogSettings()
 const settingsGroup = ref<HTMLElement | null>(null)
 const settingsToggle = ref<HTMLButtonElement | null>(null)
 
@@ -66,25 +67,8 @@ function openModelSettings() {
   void router.push('/settings')
 }
 
-/** 在当前页面发起日志下载，并在失败时允许重试。 */
-async function exportLogs() {
-  if (exporting.value) return
-  exporting.value = true
-  exportError.value = ''
-  try {
-    await downloadLogs()
-  } catch (cause) {
-    exportError.value = cause instanceof Error ? cause.message : '导出日志失败，请稍后重试。'
-  } finally {
-    exporting.value = false
-  }
-}
-
-watch(settingsOpen, open => { if (!open) displayOpen.value = false })
-watch(() => route.fullPath, () => {
-  settingsOpen.value = false
-  exportError.value = ''
-})
+watch(settingsOpen, open => { if (!open) panel.value = null })
+watch(() => route.fullPath, () => { settingsOpen.value = false })
 onMounted(() => {
   document.addEventListener('click', closeOnOutsideClick)
   document.addEventListener('keydown', closeOnEscape)
@@ -110,12 +94,18 @@ onBeforeUnmount(() => {
         </button>
         <div v-show="settingsOpen" id="settings-options" class="nav-settings-options">
           <button type="button" @click="openModelSettings">模型配置</button>
-          <button type="button" :aria-expanded="displayOpen" aria-controls="display-settings"
-            @click="displayOpen = !displayOpen">显示设置</button>
-          <button type="button" :disabled="exporting" @click="exportLogs">
-            {{ exporting ? '正在导出…' : '导出日志' }}
-          </button>
-          <section v-show="displayOpen" id="display-settings" class="display-settings"
+          <button type="button" :aria-expanded="panel === 'display'" aria-controls="display-settings"
+            @click="panel = panel === 'display' ? null : 'display'">显示设置</button>
+          <button type="button" :aria-expanded="panel === 'logs'" aria-controls="log-settings"
+            @click="panel = panel === 'logs' ? null : 'logs'">日志设置</button>
+          <section v-show="panel === 'logs'" id="log-settings" class="settings-panel" aria-labelledby="log-settings-title">
+            <h2 id="log-settings-title">导出内容</h2>
+            <label><input v-model="logs.mode" type="radio" name="log-mode" value="file" />日志文件（.log）</label>
+            <label><input v-model="logs.mode" type="radio" name="log-mode" value="id" />请求 ID</label>
+            <LogExportButton v-if="showLogExport" />
+            <p v-else>从左侧「保存」上方操作</p>
+          </section>
+          <section v-show="panel === 'display'" id="display-settings" class="settings-panel"
             aria-labelledby="display-settings-title">
             <h2 id="display-settings-title">显示设置</h2>
             <div class="font-size-row">
@@ -142,19 +132,21 @@ onBeforeUnmount(() => {
       </div>
     </nav>
   </header>
-  <p v-if="exportError" class="form-error nav-export-error" role="alert">{{ exportError }}</p>
 </template>
 
 <style scoped>
 .top-nav { position: relative; z-index: 5; }
 .top-nav nav { white-space: nowrap; }
 .nav-settings-options { max-height: calc(100dvh - 72px); overflow-y: auto; }
-.display-settings { width: 200px; margin: 4px 5px 0; padding: 10px 4px 4px; border-top: 1px solid var(--line); }
-.display-settings h2 { margin: 0 0 9px; color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600; }
+.settings-panel { width: 200px; margin: 4px 5px 0; padding: 10px 4px 4px; border-top: 1px solid var(--line); }
+.settings-panel h2 { margin: 0 0 9px; color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600; }
+#log-settings label { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; color: var(--text); }
+.settings-panel input[type="radio"] { width: auto; margin: 0; accent-color: var(--accent); }
+.settings-panel p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .font-size-row { display: flex; justify-content: space-between; gap: 10px; }
 .font-size-row output { color: var(--accent-strong); font-variant-numeric: tabular-nums; }
-.display-settings input[type="range"] { display: block; margin: 8px 0; padding: 0; accent-color: var(--accent); }
-.top-nav nav .display-settings .reset-font-size { min-height: 28px; padding: 3px 5px; text-align: right; font-size: 11px; }
+.settings-panel input[type="range"] { display: block; margin: 8px 0; padding: 0; accent-color: var(--accent); }
+.top-nav nav .settings-panel .reset-font-size { min-height: 28px; padding: 3px 5px; text-align: right; font-size: 11px; }
 @media (max-width: 460px) {
   .top-nav { gap: 10px; padding-inline: 8px; }
   .top-nav nav { gap: 8px; }

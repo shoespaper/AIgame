@@ -16,7 +16,7 @@ const apiErrorMessages: Readonly<Record<string, string>> = Object.freeze({
   INTERNAL_ERROR: '服务器处理请求时出现错误。',
 })
 
-/** 保存 API 错误的 HTTP 状态与可用于排障的响应字段。 */
+/** 保存 API 错误的响应字段，统一记录普通请求和流式请求的失败 ID。 */
 export class ApiError extends Error {
   /** @param message 界面显示的错误提示
    * @param status HTTP 状态码，未收到响应时为 0
@@ -27,6 +27,7 @@ export class ApiError extends Error {
               public readonly code?: string, public readonly requestId?: string) {
     super(message)
     this.name = 'ApiError'
+    lastFailedRequestId.value = requestId ?? null
   }
 }
 
@@ -47,7 +48,6 @@ async function fetchApi(path: string, init: RequestInit = {}): Promise<Response>
 
   const data = await response.json().catch(() => null) as ApiErrorPayload | null
   const requestId = data?.requestId || response.headers.get('X-Request-Id') || undefined
-  if (requestId) lastFailedRequestId.value = requestId
   if (!data?.error && !requestId && [500, 502, 503, 504].includes(response.status)) {
     throw new ApiError('无法连接到游戏服务器，请确认 Spring Boot 服务正在运行。', response.status)
   }
@@ -73,7 +73,6 @@ export async function downloadLogs(): Promise<void> {
   const fileName = disposition.match(/filename="?([a-zA-Z0-9.-]+\.log)"?(?:;|$)/i)?.[1]
   if (!response.headers.get('Content-Type')?.toLowerCase().startsWith('text/plain')) {
     const requestId = response.headers.get('X-Request-Id') || undefined
-    if (requestId) lastFailedRequestId.value = requestId
     throw new ApiError('服务器返回的日志格式无效。', response.status, undefined, requestId)
   }
   const url = URL.createObjectURL(await response.blob())

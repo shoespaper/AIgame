@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import type { GmChange, GmOverview, GmQuestion, GmReply } from './types'
 import type { CreationProgress, NarrationStreamEvent, NarrationTurnRequest } from './types'
 import type { ImageJob, ImageSettings, ImageSettingsChange, ImageParameterProfile, ImageProtocol, SceneAsset, SceneBackground, SceneBinding, SceneGeneration, SceneSelection } from './types'
 import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, RewindResponse, WorldState, NarrativeSettings, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookDraft, WorldbookDetail, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
@@ -162,6 +163,23 @@ export function deleteWorldbook(id: string): Promise<void> {
   return request<void>(`/games/initialization/worldbooks/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 export function loadGame(gameId: string): Promise<GameInstanceResponse> { return request<GameInstanceResponse>(gamePath(gameId)) }
+
+/** 为指定存档提供与正式回合隔离的问答请求。@param gameId 存档标识 */
+export function gmApi(gameId: string) {
+  const base = gamePath(gameId) + '/gm'
+  return {
+    /** 查询已提交的修订及约定。 */
+    overview: () => request<GmOverview>(base + '/corrections'),
+    /** 提交独立问题。@param question 问题和有限上下文 */
+    ask: (question: GmQuestion) => request<GmReply>(base + '/questions', { method: 'POST', body: JSON.stringify(question) }),
+    /** 生成停用卡。@param id 约定标识 @param revision 当前存档版本 */
+    disable: (id: string, revision: number) => request<GmChange>(base + '/rules/' + encodeURIComponent(id) + '/disable?expectedRevision=' + revision, { method: 'POST' }),
+    /** 撤销预览。@param id 预览标识 */
+    cancel: (id: string) => request<void>(base + '/proposals/' + encodeURIComponent(id), { method: 'DELETE' }),
+    /** 只提交服务端预览标识和原修订号。@param change 待确认预览 */
+    confirm: (change: GmChange) => request<GmChange>(base + '/proposals/' + encodeURIComponent(change.id) + '/confirm?expectedRevision=' + (change.revision - 1), { method: 'POST' }),
+  }
+}
 /** 恢复目标回合前的游戏状态。
  * @param gameId 游戏存档标识
  * @param turnId 可回溯的自由文本回合标识

@@ -20,6 +20,7 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
                                 @JsonInclude(JsonInclude.Include.NON_NULL) SceneDescription scene,
                                 String disposition) {
     /** 单条候选行动的字符上限，包含标点。 */
+    public static final int MAX_NARRATION_LENGTH = 6000;
     public static final int MAX_OPTION_LENGTH = 24;
 
     /** 复制集合并规范化缺失的可选输出。 */
@@ -82,7 +83,7 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
 
     /** 校验叙事、选项、世界更新与行动意图的通用协议，具体动作规则由引擎校验。 */
     void validateProtocol() {
-        if (narration.isBlank() || narration.length() > 6000) throw NarrativeProviderException.invalidOutput("叙述文本长度无效", null);
+        if (narration.isBlank() || narration.length() > MAX_NARRATION_LENGTH) throw NarrativeProviderException.invalidOutput("叙述文本长度无效", null);
         if (options.isEmpty()) throw NarrativeProviderException.invalidOutput("叙事响应缺少候选行动", null);
         if (options.size() > 4 || options.stream().anyMatch(option -> option.isBlank() || option.length() > MAX_OPTION_LENGTH)) {
             throw NarrativeProviderException.invalidOutput("候选行动字段无效", null);

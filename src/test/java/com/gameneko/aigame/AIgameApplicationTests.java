@@ -9,6 +9,8 @@ import com.gameneko.aigame.application.GameInitializationFlow;
 import com.gameneko.aigame.application.port.NarrativeProvider;
 import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.application.port.GameRepository.Narration;
+import com.gameneko.aigame.application.port.GameRepository.Correction;
+import com.gameneko.aigame.application.port.GameRepository.Kind;
 import com.gameneko.aigame.engine.ActionIntent;
 import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.engine.GameSelection;
@@ -20,6 +22,7 @@ import com.gameneko.aigame.narrative.SceneDescription;
 import com.gameneko.aigame.narrative.NarrativeSnapshot;
 import com.gameneko.aigame.narrative.OpenAiCompatibleNarrativeProvider;
 import com.gameneko.aigame.persistence.ConfirmedTemplateRegistry;
+import com.gameneko.aigame.rulesets.ap.ApItem;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApState;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -291,6 +294,32 @@ class AIgameApplicationTests {
                 .andExpect(jsonPath("$.rulesetState.player.level").value(2))
                 .andExpect(jsonPath("$.rulesetState.player.xp").value(0))
                 .andExpect(jsonPath("$.rulesetState.player.xpToNext").value(200));
+    }
+
+    /** 已确认约定独立于历史长度，同时进入提案、正式描写和直执行描写。 */
+    @Test
+    void gmAgreementsReachBothPromptsAndDirectDescription() throws Exception {
+        String id = "agreements-" + UUID.randomUUID();
+        openApInTown(id).andExpect(status().isOk());
+        GameInstance<?> game = gameRepository.load(id).orElseThrow();
+        Correction rule = new Correction(UUID.randomUUID(), 1, Kind.RULE, null, null, "", "只写外在动作", null);
+        ApState player = (ApState) game.rulesetState();
+        ApItem weapon = new ApItem("试用短刀", "weapon", "1d4", 1);
+        ApState prepared = player.withPlayer(player.player().withInventory(player.player().inventory().add(weapon)));
+        gameRepository.saveCorrection(game.withProgress(game.worldState().withRevision(1), prepared), rule);
+        narrativeApplication.narrate(id, 1, "我在原地听。", "zh-CN");
+        String choice = mockMvc.perform(get("/api/games/{gameId}", id)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String action = "equip_item:" + weapon.id();
+        assertTrue(mapper.readTree(choice).path("actionChoices").valueStream()
+                .anyMatch(item -> action.equals(item.path("id").asText())));
+        narrativeApplication.choose(id, 2, action, "zh-CN", List.of());
+        ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
+        verify(narrativeProvider, times(3)).respond(prompts.capture());
+        for (NarrativePrompt prompt : prompts.getAllValues()) {
+            assertEquals(List.of(rule.after()), prompt.snapshot().agreements());
+            assertTrue(prompt.history().stream().noneMatch(message -> message.text().contains(rule.after())));
+        }
     }
 
     /** 验证 AI 创作后按实例 ID 读取模板，结算伤害、治疗和防御。 */

@@ -26,7 +26,9 @@ import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -166,6 +168,31 @@ public final class FileGameRepository implements GameRepository {
         DiagnosticLog.narrationArchived(instance.gameId(), turnId, instance.revision());
     }
 
+    /** 只解码指定回合的快照，不向问答模型提供整份存档。
+     * @param gameId 存档标识
+     * @param turnId 已确认回合标识
+     */
+    @Override
+    public synchronized Optional<GameInstance<?>> beforeTurn(String gameId, UUID turnId) {
+        for (JsonNode turn : readTimeline(gameId).path("turns")) {
+            if (!turnId.toString().equals(turn.at("/entry/input/id").asText())) continue;
+            try { return Optional.of(decodeState(turn.get("before"))); }
+            catch (IOException | IllegalArgumentException failure) { throw timelineReadFailure(gameId, failure); }
+        }
+        return Optional.empty();
+    }
+
+    /** 同一个信封提交修订与状态，原始正文保留在回合条目中。
+     * @param instance 新版本权威实例
+     * @param change 本次确认的修订
+     */
+    @Override
+    public synchronized void saveCorrection(GameInstance<?> instance, Correction change) {
+        ObjectNode timeline = readTimeline(instance.gameId());
+        timeline.withArray("corrections").add(objectMapper.valueToTree(change));
+        write(instance, timeline);
+    }
+
     /** 读取回合展示和结算回执，保持快照的 JSON 延迟解码。
      * @param gameId 游戏存档标识
      */
@@ -180,6 +207,15 @@ public final class FileGameRepository implements GameRepository {
      */
     private History decodeHistory(String gameId, ObjectNode timeline) {
         try {
+            List<Correction> corrections = new ArrayList<>();
+            Map<UUID, Narration> replacements = new HashMap<>();
+            for (JsonNode node : timeline.path("corrections")) {
+                Correction change = objectMapper.treeToValue(node, Correction.class);
+                corrections.add(change);
+                if (change.kind() == Kind.TEXT) {
+                    replacements.put(change.turnId(), new Narration(change.after(), List.of(), false));
+                }
+            }
             List<TurnEntry> entries = new ArrayList<>();
             JsonNode turns = timeline.path("turns");
             if (!turns.isMissingNode() && !turns.isArray()) throw new IOException("Invalid game turns");
@@ -188,10 +224,12 @@ public final class FileGameRepository implements GameRepository {
                 if (entry == null || entry.input() == null || entry.input().id() == null || entry.display() == null) {
                     throw new IOException("Incomplete game turn");
                 }
-                entries.add(entry);
+                Narration effective = replacements.get(entry.input().id());
+                entries.add(effective == null ? entry : new TurnEntry(entry.input(), entry.revision(), effective,
+                        entry.events(), entry.worldEvents()));
             }
             return new History(objectMapper.treeToValue(timeline.get("opening"), Narration.class), entries,
-                    objectMapper.treeToValue(timeline.get("lastRewind"), RewindReceipt.class));
+                    objectMapper.treeToValue(timeline.get("lastRewind"), RewindReceipt.class), corrections);
         } catch (IOException | IllegalArgumentException exception) {
             throw timelineReadFailure(gameId, exception);
         }
@@ -210,7 +248,12 @@ public final class FileGameRepository implements GameRepository {
                 JsonNode target = turns.get(index);
                 JsonNode input = target.at("/entry/input");
                 if (!turnId.toString().equals(input.path("id").asText()) || !input.path("editable").asBoolean()) continue;
-                GameInstance<?> restored = decodeState(target.get("before")).withRevision(current.revision() + 1);
+                GameInstance<?> before = decodeState(target.get("before"));
+                GameInstance<?> restored = before.withRevision(current.revision() + 1);
+                ArrayNode changes = timeline.withArray("corrections");
+                while (!changes.isEmpty() && changes.get(changes.size() - 1).path("revision").asLong() > before.revision()) {
+                    changes.remove(changes.size() - 1);
+                }
                 while (turns.size() > index) turns.remove(turns.size() - 1);
                 timeline.set("lastRewind", objectMapper.valueToTree(new RewindReceipt(turnId, restored.revision(), input.path("text").asText())));
                 write(restored, timeline);

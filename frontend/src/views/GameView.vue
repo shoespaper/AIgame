@@ -11,6 +11,7 @@ import ExchangeConfirmation from '../components/ExchangeConfirmation.vue'
 import { exchangeReceipt } from '../components/exchangePresentation'
 import NarrationRetryNotice from '../components/NarrationRetryNotice.vue'
 import CreateGameFlow from '../components/CreateGameFlow.vue'
+import GmDialog from '../components/GmDialog.vue'
 import LogExportButton from '../components/LogExportButton.vue'
 import StatusSidebar from '../components/StatusSidebar.vue'
 import SceneBackgroundPanel from '../components/SceneBackgroundPanel.vue'
@@ -23,6 +24,8 @@ const display = useDisplaySettings()
 const showSaves = computed(() => route.query.phase === 'saves')
 const gameId = computed(() => !showSaves.value && typeof route.params.gameId === 'string' ? route.params.gameId : '')
 const answer = ref(''); const error = ref('')
+const gm = ref<InstanceType<typeof GmDialog> | null>(null)
+const gmWriting = ref(false)
 const answerField = ref<HTMLInputElement | null>(null)
 const currentWorld = computed(() => store.game?.world)
 const sceneKey = computed(() => [currentWorld.value?.currentRegion, currentWorld.value?.location].join(' / '))
@@ -44,7 +47,7 @@ const page = ref(0)
 const readingPane = ref<HTMLElement | null>(null)
 const pages = computed(() => paragraphs(store.narration?.narration ?? ''))
 const hasNext = computed(() => page.value + 1 < pages.value.length)
-const turnBusy = computed(() => store.acting || !!store.pendingTurn || store.rewinding)
+const turnBusy = computed(() => gmWriting.value || store.acting || !!store.pendingTurn || store.rewinding)
 const { solid, fading, playing, finish } = useNarrationPlayback(
   () => ({ text: pages.value[page.value] ?? '', receiptOnly: !!store.narration?.receiptOnly }),
   () => turnBusy.value || showHistory.value || store.game?.gameId !== gameId.value,
@@ -318,6 +321,8 @@ watch(gameId, async (id, _, onCleanup) => {
             <div class="narration-heading">
               <div>
                 <strong>{{ !turnBusy && store.narration?.receiptOnly ? '系统' : 'GM' }}</strong>
+                <button v-if="gm?.revised(store.turns.at(-1)?.id) && !store.narration?.needsInput" type="button"
+                  class="quiet-button gm-link" @click.stop="gm.openRecords()">已修订 · 查看原文</button>
                 <small v-if="battleActive" class="battle-label">战斗中</small>
               </div>
               <span v-if="!turnBusy && pages.length > 1">第 {{ page + 1 }} / {{ pages.length }} 段</span>
@@ -347,6 +352,7 @@ watch(gameId, async (id, _, onCleanup) => {
                 <strong>{{ store.opening.receiptOnly ? '系统' : 'GM' }}</strong>
                 <small class="history-turn-label">开场</small>
                 <p>{{ store.opening.narration }}</p>
+                <button type="button" class="quiet-button gm-link" @click="gm?.open(null)">就这段询问</button>
               </article>
               <div v-for="(turn, index) in store.turns" :key="turn.id" class="history-group">
                 <article class="history-entry player">
@@ -362,6 +368,8 @@ watch(gameId, async (id, _, onCleanup) => {
                 <article class="history-entry">
                   <strong>{{ turn.display.receiptOnly ? '系统' : 'GM' }}</strong>
                   <p>{{ turn.display.narration }}</p>
+                  <button type="button" class="quiet-button gm-link" @click="gm?.open(turn.id)">就这段询问</button>
+                  <button v-if="gm?.revised(turn.id)" type="button" class="quiet-button gm-link" @click="gm.openRecords()">已修订 · 查看原文</button>
                 </article>
               </div>
               <p v-if="!store.opening && !store.turns.length">还没有历史记录。</p>
@@ -414,6 +422,12 @@ watch(gameId, async (id, _, onCleanup) => {
                 :disabled="turnBusy || defeated" />
               <button class="primary-button compact-control" type="submit" :disabled="turnBusy || defeated || !answer.trim()">发送</button>
             </template>
+            <button type="button" aria-haspopup="dialog" aria-controls="gm-dialog" class="secondary-button compact-control ask-gm"
+              @click="gm?.open()">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-6l-6 4zM7 9h10M7 13h5"/>
+              </svg>询问 GM<span v-if="gm?.pending" aria-label="有未处理内容">·</span>
+            </button>
           </form>
           <p v-if="battleHint" class="battle-rest-hint" role="status">{{ battleHint }}</p>
         </div>
@@ -430,6 +444,8 @@ watch(gameId, async (id, _, onCleanup) => {
         :revision="store.game.revision" :turn-count="store.turns.length"
         @background="showSceneArt" />
     </div>
+    <GmDialog :key="gameId" ref="gm" :game-id="gameId" :excerpt="pages[page] ?? ''" :busy="turnBusy || store.saving"
+      @writing="gmWriting = $event" />
     <dialog id="rewind-dialog" ref="rewindDialog" class="rewind-dialog" aria-labelledby="rewind-title"
       aria-describedby="rewind-summary" @cancel.prevent="cancelRewind">
       <template v-if="rewindTarget">
@@ -530,6 +546,8 @@ watch(gameId, async (id, _, onCleanup) => {
 }
 .novel-options .compact-control { min-width: 0; overflow-wrap: anywhere; }
 .novel-input { flex-wrap: wrap; }
+.ask-gm { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-strong); border-color: #82734e; white-space: nowrap; }
+.gm-link { color: var(--accent-strong); font-size: 12px; margin-left: 8px; }
 .novel-input input { min-width: 0; width: auto; flex: 1 1 120px; }
 .history-button { min-height: 28px; padding: 3px 7px; border-color: transparent; font-size: 11px; white-space: nowrap; }
 .history-layer {

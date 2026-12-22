@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>询问 GM · 长灯镇交互草图</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1318;--line:#33434b;--muted:#a7b6bb;--gold:#efd293;--good:#87d2bc;--panel:#142129;--side:clamp(14px,3vw,54px);--width:424px;font:14px/1.6 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;color:#ecf0ed;background:var(--bg)}
+*{box-sizing:border-box}
+body,h1,h2,p,blockquote{margin:0}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select{border:1px solid var(--line);background:#1b2932;border-radius:8px;cursor:pointer;min-height:36px;padding:6px 13px;transition:background .15s,border-color .15s}
+button:hover:not(:disabled),select:hover{background:#2b3941;border-color:#a29478}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.46;cursor:default}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+button svg,.logo svg,.seal svg,.place svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button.primary{color:#261e12;background:#e4c287;border-color:#e4c287;font-weight:650}
+button.primary:hover:not(:disabled){background:#f5d79f;border-color:#f5d79f}
+.quiet{background:transparent;border-color:transparent;color:var(--muted);padding:5px 8px}
+.link{font-size:13px;color:var(--gold);background:none;border:none;padding:1px 2px;min-height:26px}
+[hidden]{display:none!important}
+.row,.between,.line{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.line{flex-wrap:wrap;gap:7px}
+small,.sub{font-size:12px;color:var(--muted)}
+.gold{color:var(--gold)}
+.good{color:var(--good)}
+.shell{margin:auto;max-width:1800px;padding:0 var(--side) 16px;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.top{min-height:68px}
+.logo{display:flex;align-items:center;gap:10px;font:600 22px Georgia,serif;letter-spacing:.03em;color:var(--gold)}
+.logo svg{width:28px;height:32px;stroke-width:1.3}
+.rule{width:1px;height:17px;background:#415058;margin:0 7px}
+.demo{font-size:13px}
+.demo select{padding:5px 8px;background:#121e25}
+.stage{flex:1;position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;gap:90px;border-radius:14px;border:1px solid #354256;overflow:hidden;background:#1d2a3f;padding:clamp(16px,2.4vw,38px)}
+.art,.stage:after{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+.stage:after{content:"";z-index:-1;background:linear-gradient(180deg,#09142266 0%,transparent 32%,#08111c33 54%,#080f1ce8 100%),linear-gradient(90deg,#06112452,transparent 50%)}
+.place{width:fit-content;text-shadow:0 2px 8px #07111b}
+.place span{letter-spacing:.14em;font-size:12px;color:#f3dbac}
+.place h1{font:600 clamp(23px,2.2vw,34px)/1.45 "STSong","SimSun",serif;letter-spacing:.09em;margin:4px 0 13px}
+.place .fact{border:1px solid #c0ccd642;background:#0b1424c9;border-radius:6px;display:inline-flex;gap:12px;padding:5px 10px;font-size:13px}
+.story{padding:19px 24px 23px;border-radius:10px;background:#101829e8;border:1px solid #78809494;border-left:3px solid #d9b778;box-shadow:0 10px 38px #04091c66}
+.story p{font:17px/1.95 "Microsoft YaHei UI",sans-serif;letter-spacing:.035em;margin-top:10px;max-width:62em}
+.story strong{font:600 18px Georgia,serif;letter-spacing:.1em}
+#revised{font-size:12px;color:var(--good)}
+.controls{margin-top:12px;display:grid;gap:12px}
+.options{font-size:13px}
+.options>span{color:var(--muted);margin-right:5px}
+.options button{min-height:32px;padding:4px 12px;background:#142129}
+.mainForm{display:flex;align-items:stretch;gap:9px}
+.mainForm input,textarea{width:100%;min-width:0;border:1px solid var(--line);background:#101a20;border-radius:8px;padding:10px 14px}
+.mainForm input{flex:1}
+.mainForm .primary{padding-inline:22px}
+#ask{border-color:#9d8964;color:var(--gold);background:#29271f;padding-inline:17px}
+#ask:hover,#ask[aria-expanded=true]{border-color:#e3c487;background:#393325}
+#ask.hasDraft:after{content:"";width:6px;height:6px;border-radius:100%;background:var(--good)}
+#panel{position:fixed;bottom:76px;right:max(var(--side),calc((100vw - 1800px)/2 + var(--side)));z-index:3;display:flex;flex-direction:column;background:#111d24;border:1px solid #52636b;box-shadow:0 18px 66px #03080dd9,0 0 0 1px #0003;border-radius:16px;width:var(--width);height:min(704px,calc(100dvh - 148px));overflow:hidden}
+.head{padding:16px 17px;border-bottom:1px solid var(--line);background:linear-gradient(115deg,#24323a,#17232b);flex:none}
+.head h2{font-size:17px;font-weight:600;line-height:1.4;letter-spacing:.04em}
+.seal{width:38px;height:38px;flex:none;display:grid;place-items:center;color:var(--gold);border:1px solid #8c7c5e;background:#393324;border-radius:50%}
+.seal svg{width:22px;height:22px}
+.head .row{gap:9px}
+.head .actions{gap:2px}
+.head .actions button{font-size:13px;color:#d0dbdb;position:relative}
+#agreements.on{color:var(--gold);background:#2c383c}
+#agreements.active:after{content:"";position:absolute;right:2px;top:5px;border-radius:50%;width:5px;height:5px;background:var(--good)}
+#thread,#settings{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#43515a transparent;overscroll-behavior:contain;padding:16px 17px;overflow-wrap:anywhere}
+.quote{border-left:2px solid #95845f;background:#1a2831;border-radius:0 7px 7px 0;padding:10px 13px;margin-bottom:16px;color:#d1dadd;font-size:13px}
+.quote small{display:block;color:var(--gold);margin-bottom:4px}
+.msg{display:flex;gap:9px;align-items:flex-start;margin-bottom:15px}
+.msg .avatar{flex:none;width:29px;height:29px;border-radius:50%;background:#383224;color:#f0cf94;display:grid;place-items:center;font:600 11px Georgia,serif;border:1px solid #75664c}
+.msg p{background:#1e2e38;color:#e7edeb;border-radius:2px 12px 12px;padding:10px 13px;white-space:pre-wrap;line-height:1.75}
+.mine{justify-content:flex-end}
+.mine p{max-width:88%;background:#27413e;color:#daeee5;border-radius:12px 2px 12px 12px}
+#tools:empty{display:none}
+.compare{border-radius:10px;border:1px solid #605b49;background:#1d292e;padding:14px;display:grid;gap:11px}
+.compare h3,#settings h3{font-size:14px;margin:0;color:var(--gold);letter-spacing:.03em}
+.compare header small{color:#dcc49a;font-size:11px}
+.diff{display:grid;gap:8px;font-size:14px}
+.diff>div{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:baseline}
+.diff span{font-size:12px;color:var(--muted)}
+.diff .before{color:#dcbab4;text-decoration:line-through;text-decoration-color:#b88a87}
+.diff .after,.diff .after span{color:#a4e0cb}
+.compare .buttons{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.compare .buttons button{font-size:13px}
+.compare .note{padding-top:9px;border-top:1px solid #3a494b}
+.receipt{font-size:13px;padding:10px 12px;color:var(--good);background:#162e2d;margin:12px 0;border-radius:7px}
+.receipt.warn{color:var(--gold);background:#352e23}
+details{font-size:13px;color:#bfced0;margin:0 0 14px 38px;line-height:1.7}
+summary{cursor:pointer;color:var(--muted);width:fit-content}
+details p{margin-top:6px}
+.example{display:flex;flex-direction:column;align-items:start;gap:8px}
+.example button,#follow button{font-size:13px;text-align:left;white-space:normal;color:var(--gold);background:#252b2b;border-color:#665b43;padding:7px 11px;height:auto}
+.example button:hover,#follow button:hover{background:#36372d}
+#follow{margin-top:12px}
+#composer{flex:none;border-top:1px solid var(--line);padding:12px 15px 10px;background:#15232b}
+#question{background:#0f1a20;resize:none;display:block;padding:10px 12px;height:68px}
+#composer .between{margin-top:8px}
+#composer button{font-size:13px;padding-inline:17px}
+#composer small{font-size:11px}
+#settings section{padding:14px 0;border-bottom:1px solid var(--line);display:grid;gap:10px}
+#settings .quiet{justify-self:start}
+#settings .sub{margin-top:10px}
+#history{width:min(550px,92vw);border:1px solid #485864;border-radius:14px;padding:19px 23px;background:#142129;color:inherit;box-shadow:0 15px 60px #0007}
+#history::backdrop{background:#020911a6}
+#history h2{font-size:17px}
+#history article{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;line-height:1.9}
+#history details{margin:10px 0 0}
+#toast{position:fixed;left:50%;transform:translateX(-50%);top:14px;background:#203239;border:1px solid #537070;padding:10px 17px;color:#def6ec;box-shadow:0 5px 28px #0006;border-radius:10px;z-index:5;width:max-content;max-width:92vw;text-align:center}
+@media(min-width:901px) and (min-height:630px){
+ body.open .story{margin-right:var(--width)}
+ body.open .options{margin-right:calc(var(--width) + 10px)}
+}
+@media(max-width:900px),(max-height:629px){
+ #panel{bottom:0;right:0;max-width:100%;height:min(760px,94dvh);border-radius:16px 16px 0 0}
+ #shade{position:fixed;inset:0;background:#050b12a3;z-index:2}
+ body.open{overflow:hidden}
+ #composer{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+}
+@media(max-width:680px){
+ :root{--side:10px}
+ .top{min-height:56px;gap:6px}
+ .logo{font-size:17px;gap:5px}.logo svg{width:22px}
+ .wide{display:none}
+ .demo{gap:4px;font-size:12px}.demo select{max-width:42vw}
+ .stage{gap:75px;padding:14px}
+ .place h1{font-size:22px}
+ .story{padding:12px 15px 16px}
+ .story p{font-size:15px;line-height:1.8}
+ .controls{gap:10px}
+ .mainForm{flex-wrap:wrap;gap:6px}
+ #historyButton{order:1;padding:5px 7px;font-size:13px}
+ .mainForm input{flex:1 1 100%;font-size:16px}
+ .mainForm .primary{order:2;margin-left:auto;padding:8px 17px}
+ #ask{order:3;padding:8px 13px}
+ .options{gap:5px}.options button{font-size:12px;padding:5px 9px}
+ #panel{width:100%}
+ #question{font-size:16px}
+ .head{padding:12px}
+ #thread{padding:14px}
+}
+@media(max-height:490px){
+ #panel{height:100dvh}
+ .head{padding:7px 12px}.head small,#composer small{display:none}
+ #composer{display:flex;gap:7px;padding:8px}
+ #composer .between{margin:0}
+ #question{height:46px}
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M7 18H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-6l-6 4z"/><path d="M7 10.5h.2m4.7 0h.2m4.7 0h.2" stroke-width="2.6"/></symbol>
+  <symbol id="star" viewBox="0 0 24 24"><path d="m12 1 2.8 8.2L22 12l-7.2 2.8L12 23l-2.8-8.2L2 12l7.2-2.8Z"/><path d="M19 2v4m-2-2h4M4 17v4m-2-2h4"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2"/></symbol>
+  <symbol id="fold" viewBox="0 0 24 24"><path d="M5 13h14"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+</svg>
+<main class="shell" id="game">
+  <header class="top between">
+    <div class="row">
+      <div class="logo"><svg aria-hidden="true"><use href="#star"/></svg>AIgame</div>
+      <span class="rule wide"></span><span class="wide">残烬大陆</span>
+    </div>
+    <div class="row demo">
+      <small class="wide">交互草图</small>
+      <select id="sample" aria-label="切换演示场景，会重置当前示例">
+        <option value="story">① 替我做了决定</option>
+        <option value="text">② 正文数字写错</option>
+        <option value="state">③ 背包数据异常</option>
+      </select>
+      <button class="quiet" id="reset">重置</button>
+    </div>
+  </header>
+  <section class="stage" aria-label="游戏正文">
+    <svg class="art" viewBox="236 91 837 435" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <image href="./galgame-scene-background-preview.png" width="1440" height="900"/>
+    </svg>
+    <div class="place">
+      <span>第 3 天　·　傍晚</span><h1>长灯镇 · 市集街</h1>
+      <div class="fact" id="fact"></div>
+    </div>
+    <article class="story">
+      <header class="between"><div class="row"><strong class="gold">GM</strong><button class="link" id="revised" hidden>已修订 · 查看原文</button></div><small>第 12 回合</small></header>
+      <p id="storyText"></p>
+    </article>
+  </section>
+  <section class="controls">
+    <div class="options line" id="options"></div>
+    <form class="mainForm" id="mainForm">
+      <button type="button" class="quiet" id="historyButton"><svg aria-hidden="true"><use href="#clock"/></svg>历史记录</button>
+      <input id="draft" aria-label="告诉 GM 你要做什么" placeholder="告诉 GM 你要做什么" value="我走到桥下避雨。">
+      <button type="submit" class="primary">发送</button>
+      <button id="ask" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="panel"><svg aria-hidden="true"><use href="#chat"/></svg>询问 GM</button>
+    </form>
+  </section>
+</main>
+<div id="shade" hidden></div>
+<section id="panel" role="dialog" aria-labelledby="title" hidden>
+  <header class="head between">
+    <div class="row">
+      <span class="seal"><svg aria-hidden="true"><use href="#star"/></svg></span>
+      <div><h2 id="title">询问 GM</h2><small>不推进剧情 · 不消耗行动</small></div>
+    </div>
+    <div class="row actions">
+      <button id="agreements" class="quiet" aria-pressed="false">约定</button>
+      <button class="quiet" id="minimize" aria-label="收起询问窗口" title="收起 · Esc"><svg aria-hidden="true"><use href="#fold"/></svg></button>
+    </div>
+  </header>
+  <div id="thread" tabindex="0" aria-label="剧情外对话">
+    <blockquote class="quote"><small>引用 · 第 12 回合</small><p id="quoted"></p></blockquote>
+    <div id="messages" role="log" aria-live="polite"></div>
+    <div id="tools"></div>
+    <div id="follow" class="line"></div>
+  </div>
+  <section id="settings" hidden>
+    <button class="link" id="back">‹ 返回对话</button>
+    <section><h3>本局叙事约定</h3><p id="ruleText"></p><button class="quiet" id="disable">停用这条约定</button></section>
+    <section><h3>本回合修订记录</h3><p id="changes"></p></section>
+  </section>
+  <form id="composer">
+    <textarea rows="2" id="question" aria-label="询问 GM" placeholder="问问刚才的细节，或告诉我哪里写错了…"></textarea>
+    <div class="between"><small>本地演示 · 使用示例问题体验</small><button type="submit" class="primary" id="submit">提问<svg aria-hidden="true"><use href="#arrow"/></svg></button></div>
+  </form>
+</section>
+<dialog id="history" aria-labelledby="historyTitle">
+  <header class="between"><h2 id="historyTitle">历史记录</h2><button class="quiet" id="dismiss">关闭</button></header>
+  <article><small>你　·　第 12 回合</small><p id="playerText"></p></article>
+  <article><small class="gold">GM</small><p id="past"></p><details id="original"><summary>查看修订前原文</summary><p id="oldText"></p></details></article>
+  <article class="between"><small>仅展示本回合 · 不含询问记录</small><button id="cite">就这段询问</button></article>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+'use strict'
+/** 按唯一标识取得页面元素。@param {string} id 元素标识 */
+const el = id => document.getElementById(id)
+const preference = '涉及答应请求或作出承诺时，先等我明确表态。'
+const refine = '别让他站在那里等我表态，让他先忙自己的事。'
+const samples = {
+  story:{
+    player:'我问他，这趟护送能给多少报酬？',
+    lead:'雨水顺着伞沿淌下。商人伸出三根手指，压低声音说：“三十枚铜币，明早动身。”',
+    original:'你点头应下了护送的差事。',
+    replacement:'他收起油纸伞，站在檐下等你答复。',
+    question:'我只问了价钱，怎么就替我答应了？',
+    answer:'你只问了报酬。我把询价写成了承诺，实际没有接取委托。可以把最后一句改成商人等你答复，决定权留给你。',
+    evidence:'你的原话是“我问他，这趟护送能给多少报酬？”本轮没有接取事件，委托仍可接取。',
+    askMore:'他是在威胁我吗？',
+    more:'他压低声音、报了价，也说了出发时间。听起来有些急，但这段话里没有明确的威胁。他究竟在担心什么，还不能确定。'
+  },
+  text:{
+    player:'我喝一瓶止血药。',
+    lead:'你仰头喝下止血药，苦味在舌尖散开。屋檐下的灯影晃了晃。',
+    original:'你把最后一瓶止血药收回了包里。',
+    replacement:'你把剩下的两瓶止血药收回了包里。',
+    question:'我记得还有两瓶，怎么写成最后一瓶了？',
+    answer:'你记得对。用药前有 3 瓶，消耗 1 瓶，回执和背包都显示还剩 2 瓶。我写错了数量，只需要改最后一句。',
+    evidence:'同一条目 · 止血药。使用前 3 瓶，确认消耗 1 瓶，回执剩余 2 瓶，当前背包 2 瓶。',
+    askMore:'这样会再喝一次药吗？',
+    more:'不会。只改这句叙述，背包仍是 2 瓶，已经恢复的生命也不会再加一次。'
+  },
+  state:{
+    player:'我喝一瓶止血药。',
+    lead:'檐外的雨声渐密。你喝下止血药，等那阵晕眩慢慢退去。',
+    original:'包里还剩两瓶止血药。',
+    question:'刚才只喝了一瓶，背包怎么从三瓶变成一瓶了？',
+    answer:'使用前有 3 瓶，记录显示只喝了 1 瓶，应该剩 2 瓶。正文和回执一致，背包却只有 1 瓶。可以按回执修复这条记录。',
+    evidence:'同一条目 · 止血药。使用前 3 瓶，确认消耗 1 瓶，回执剩余 2 瓶。无其他增减。此处为人为构造的异常示例。',
+    askMore:'能顺便把生命也加回来吗？',
+    more:'原来的回血已经结算。没有少加生命的证据，这次只能核对背包里的止血药数量。'
+  }
+}
+const narrow = matchMedia('(max-width:900px),(max-height:629px)')
+let sample,mode,changed,agreed,proposal,version,toastTimer
+/** 创建文本节点容器，输入以纯文本显示。
+ * @param {string} tag 元素类型
+ * @param {string} value 要显示的原文
+ * @param {string} style 样式类
+ */
+function node(tag,value='',style=''){
+  const item=document.createElement(tag)
+  item.textContent=value
+  item.className=style
+  return item
+}
+/** 创建独立操作按钮。
+ * @param {string} label 操作文案
+ * @param {Function} action 点击回调
+ * @param {string} style 按钮样式类
+ */
+function button(label,action,style=''){
+  const item=node('button',label,style)
+  item.type='button'
+  item.addEventListener('click',action)
+  return item
+}
+/** 短暂显示页面提示。@param {string} message 提示内容 */
+function notice(message){
+  clearTimeout(toastTimer)
+  el('toast').textContent=message
+  el('toast').hidden=false
+  toastTimer=setTimeout(()=>{el('toast').hidden=true},2700)
+}
+/** 获取当前版本的最新一句正文。 */
+function lastLine(){
+  return changed && mode!=='state' ? sample.replacement : sample.original
+}
+/** 同步更新正文、历史与当前状态，保留未发送的主输入。 */
+function renderGame(){
+  el('storyText').textContent=sample.lead+lastLine()
+  el('past').textContent=el('storyText').textContent
+  el('oldText').textContent=sample.lead+sample.original
+  el('playerText').textContent=sample.player
+  el('revised').hidden=el('original').hidden=!changed || mode==='state'
+  el('fact').textContent=mode==='story'?'护送委托　·　未接取':'背包　·　止血药 × '+(mode==='state'&&!changed?'1':'2')
+  el('agreements').classList.toggle('active',agreed)
+  const choices=mode==='story'?['追问路线','继续议价','婉言谢绝']:['检查伤势','走向桥头','在檐下等雨停']
+  el('options').replaceChildren(node('span','候选行动'))
+  for(const choice of choices){
+    el('options').append(button(choice,()=>{el('draft').value=choice;el('draft').focus()}))
+  }
+}
+/** 对小屏遮罩和焦点范围进行同步。 */
+function syncOverlay(){
+  const modal=narrow.matches&&!el('panel').hidden
+  el('shade').hidden=!modal
+  el('game').inert=modal
+  el('panel').setAttribute('aria-modal',String(modal))
+}
+/** 设置弹窗是否显示。@param {boolean} open 是否展开 */
+function showPanel(open){
+  el('panel').hidden=!open
+  el('ask').setAttribute('aria-expanded',String(open))
+  el('ask').classList.toggle('hasDraft',!open&&!!(proposal||el('question').value.trim()))
+  document.body.classList.toggle('open',open)
+  syncOverlay()
+  if(open){
+    if(el('settings').hidden) el('question').focus({preventScroll:true})
+    else el('back').focus({preventScroll:true})
+    scrollLatest()
+  }else el('ask').focus({preventScroll:true})
+}
+/** 展示本局约定和已确认的修改。@param {boolean} open 是否切到管理视图 */
+function showSettings(open){
+  el('agreements').setAttribute('aria-pressed',String(open))
+  el('agreements').classList.toggle('on',open)
+  el('thread').hidden=el('composer').hidden=open
+  el('settings').hidden=!open
+  el('ruleText').textContent=agreed?preference:'还没有约定。聊天里的讨论不会自动生效。'
+  el('disable').hidden=!agreed
+  el('changes').textContent=!changed?'本回合尚未修订。':mode==='state'?'已修复背包 · 止血药 1 → 2 瓶。原回执保留。':'已改正文 · '+sample.original+' → '+sample.replacement
+  if(!el('panel').hidden) (open?el('back'):el('question')).focus({preventScroll:true})
+}
+/** 将对话滚到最新答复。 */
+function scrollLatest(){
+  requestAnimationFrame(()=>{el('thread').scrollTop=el('thread').scrollHeight})
+}
+/** 展示一条独立对话。@param {string} text 消息内容 @param {boolean} mine 是否来自玩家 */
+function say(text,mine=false){
+  const line=node('div','',mine?'msg mine':'msg')
+  if(!mine) line.append(node('span','GM','avatar'))
+  line.append(node('p',text))
+  el('messages').append(line)
+}
+/** 清掉当前预览，旧卡不能再次确认。 */
+function dropProposal(){
+  proposal=null
+  el('tools').replaceChildren()
+  el('follow').replaceChildren()
+}
+/** 在对话内显示处理结果。@param {string} text 处理结果 @param {boolean} warning 是否为提醒 */
+function receipt(text,warning=false){
+  el('messages').append(node('p',text,warning?'receipt warn':'receipt'))
+}
+/** 设置示例问题，仍由玩家点击提问。@param {string} text 示例原文 */
+function fill(text){
+  el('question').value=text
+  el('submit').disabled=false
+  el('question').focus()
+}
+/** 显示后续可选问题。 */
+function followUp(){
+  const items=[]
+  if(!changed) items.push(button('再次核对这一段',()=>fill(sample.question)))
+  if(!agreed&&mode==='story') items.push(button('以后先等我表态',()=>fill(preference)))
+  items.push(button(sample.askMore,()=>fill(sample.askMore)))
+  el('follow').replaceChildren(...items)
+  scrollLatest()
+}
+/** 初始化演示场景的对话。 */
+function startChat(){
+  dropProposal()
+  showSettings(false)
+  el('quoted').textContent=lastLine()
+  el('messages').replaceChildren()
+  el('question').value=''
+  el('submit').disabled=true
+  say('想核对刚才哪一句？我可以解释当时的写法，也可以先拟一份修改给你看。')
+  const examples=node('div','','example')
+  examples.append(node('small','选择一句填入提问框'),button(sample.question,()=>fill(sample.question)),button(sample.askMore,()=>fill(sample.askMore)))
+  if(mode==='story'&&!agreed) examples.append(button('以后先等我表态',()=>fill(preference)))
+  el('tools').append(examples)
+  el('thread').scrollTop=0
+}
+/** 加载演示场景。@param {string} key 示例标识 @param {boolean} preview 是否直接展示差异 */
+function loadSample(key,preview=false){
+  mode=key
+  sample={...samples[key]}
+  el('sample').value=mode
+  changed=agreed=false
+  version=1
+  el('draft').value='我走到桥下避雨。'
+  el('toast').hidden=true
+  renderGame()
+  startChat()
+  if(preview){
+    showPanel(true)
+    reply(sample.question)
+    previewChange(mode==='state'?'state':'text')
+  }else if(!el('panel').hidden) showPanel(true)
+}
+/** 组装单项差异。@param {string} label 行标题 @param {string} value 展示值 @param {string} style 差异样式 */
+function diffLine(label,value,style){
+  const row=node('div','',style)
+  row.append(node('span',label),node('p',value))
+  return row
+}
+/** 生成仅存在于草图内的修改预览。@param {string} kind 修改类型 */
+function previewChange(kind){
+  dropProposal()
+  const plan={
+    text:['改写本回合正文','仅第 12 回合',sample.original,sample.replacement,'只替换这一句。保留原文，不改变结算结果。','只改正文'],
+    state:['修复背包 · 止血药','仅此条目','1 瓶','2 瓶','依据用药回执补回 1 瓶。不会再次回血、消耗 AP 或推进时间。','确认修复背包 1 → 2'],
+    rule:['记住叙事约定','本局后续','尚未约定',preference,'不改现有正文。在「约定」中可随时停用。','记住这条约定'],
+    off:['停用叙事约定','本局后续',preference,'不再使用这条约定','已经发生的剧情和修订保持原样。','确认停用']
+  }[kind]
+  const bound={kind,version}
+  proposal=bound
+  const card=node('article','','compare')
+  const header=node('header','','between')
+  header.append(node('h3',plan[0]),node('small',plan[1]))
+  const diff=node('div','','diff')
+  diff.append(diffLine('当前',plan[2],'before'),diffLine('改为',plan[3],'after'))
+  const actions=node('div','','buttons')
+  actions.append(button('取消',()=>{dropProposal();receipt('已取消，没有写入任何改动。');followUp()}),button(plan[5],()=>confirmChange(bound),'primary'))
+  card.append(header,diff,node('small',plan[4],'note'),actions)
+  el('tools').append(card)
+  if(kind==='text'&&mode==='story'&&sample.replacement===samples.story.replacement){
+    el('follow').append(button('再改一下措辞',()=>fill(refine)))
+  }
+  el('follow').append(button('演示预览过期',()=>{
+    version++
+    dropProposal()
+    receipt('存档进度已变化，旧方案已失效。请按当前记录重新核对。',true)
+    el('tools').append(button('重新核对',()=>{
+      if(kind==='off') previewChange('off')
+      else reply(kind==='rule'?preference:sample.question)
+    }))
+    scrollLatest()
+  },'quiet'))
+  scrollLatest()
+}
+/** 本地模拟一次确认。@param {object} bound 当前预览及其绑定版本 */
+function confirmChange(bound){
+  if(bound!==proposal||bound.version!==version) return
+  version++
+  const kind=bound.kind
+  dropProposal()
+  if(kind==='rule'||kind==='off') agreed=kind==='rule'
+  else changed=true
+  renderGame()
+  const result={
+    rule:'已记住 · 本局后续会先等你表态。可从右上角「约定」停用。',
+    off:'已停用约定。之前的正文保持原样。',
+    text:'正文已修订 · 仍是第 12 回合，历史里可查看原文。',
+    state:'背包已修复 · 止血药现有 2 瓶，生命和行动点不变。'
+  }[kind]
+  receipt(result)
+  el('quoted').textContent=lastLine()
+  if(kind==='text'&&mode==='story'&&!agreed){
+    say('这次只改了最后一句。以后涉及承诺，也要我先等你表态吗？')
+    el('tools').append(button('预览这条约定',()=>previewChange('rule')))
+  }
+  el('tools').append(button('收起并查看正文',()=>showPanel(false),'quiet'))
+  followUp()
+}
+/** 处理预设问答，不把自由输入当成改档指令。@param {string} text 玩家输入原文 */
+function reply(text){
+  if(!text.trim()) return
+  if(proposal) receipt('上一份预览已撤下，没有写入。')
+  dropProposal()
+  say(text,true)
+  el('question').value=''
+  el('submit').disabled=true
+  if(text===sample.question){
+    if(changed){
+      say(mode==='state'?'修复后背包已有 2 瓶，与用药回执一致。':mode==='story'?'这段已经改成商人在等你答复。委托尚未接取。':'现在正文和背包都显示剩余 2 瓶。')
+    }else{
+      say(sample.answer)
+      const evidence=node('details')
+      evidence.append(node('summary','查看依据 · 第 12 回合'),node('p',sample.evidence))
+      el('messages').append(evidence)
+      el('tools').append(button(mode==='state'?'预览背包修复':'预览改写',()=>previewChange(mode==='state'?'state':'text'),'primary'))
+      el('follow').append(button(sample.askMore,()=>fill(sample.askMore)))
+      scrollLatest()
+      return
+    }
+  }else if(text===refine&&mode==='story'&&!changed){
+    sample.replacement='商人转身去收摊，把几卷油布一一扎紧。'
+    say('我把等你答复的动作也去掉了。你可以稍后再决定要不要护送。')
+    previewChange('text')
+    return
+  }else if(text===sample.askMore) say(sample.more)
+  else if(text===preference&&mode==='story'){
+    if(!agreed){
+      say('可以把这条约定用于本局之后的叙事。请先核对适用范围。')
+      previewChange('rule')
+      return
+    }
+    say('这条约定已生效，可以在右上角查看。')
+  }else{
+    receipt('这是离线草图，未连接真实 GM。请选下方示例继续体验。',true)
+  }
+  followUp()
+}
+el('sample').onchange=()=>loadSample(el('sample').value)
+el('reset').onclick=()=>{showPanel(false);loadSample(mode)}
+el('ask').onclick=()=>showPanel(el('panel').hidden)
+el('shade').onclick=el('minimize').onclick=()=>showPanel(false)
+el('agreements').onclick=()=>showSettings(el('settings').hidden)
+el('back').onclick=()=>showSettings(false)
+el('disable').onclick=()=>{showSettings(false);previewChange('off')}
+el('historyButton').onclick=el('revised').onclick=event=>{
+  el('original').open=event.currentTarget===el('revised')
+  el('history').showModal()
+}
+el('dismiss').onclick=()=>el('history').close()
+el('cite').onclick=()=>{el('history').close();showSettings(false);showPanel(true)}
+el('mainForm').onsubmit=event=>{
+  event.preventDefault()
+  notice('草图不会发送剧情或推进回合，草稿已保留。')
+}
+el('question').oninput=()=>{el('submit').disabled=!el('question').value.trim()}
+el('question').onkeydown=event=>{
+  if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229&&!event.shiftKey){
+    event.preventDefault()
+    el('composer').requestSubmit()
+  }
+}
+el('composer').onsubmit=event=>{
+  event.preventDefault()
+  reply(el('question').value.trim())
+}
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!event.isComposing&&!el('panel').hidden&&!el('history').open) showPanel(false)
+})
+narrow.addEventListener('change',syncOverlay)
+/** 按方案链接进入指定场景，普通打开时先展示按钮位置。 */
+function openLink(){
+  const key=location.hash.slice(1)
+  const linked=Object.hasOwn(samples,key)
+  loadSample(linked?key:'story',linked)
+}
+window.addEventListener('hashchange',openLink)
+openLink()
+</script>
+</body>
+</html>

@@ -8,6 +8,7 @@ import com.gameneko.aigame.rulesets.ap.ApContent.AbilityMechanic;
 import com.gameneko.aigame.rulesets.ap.ApContent.AbilityDefinition;
 import com.gameneko.aigame.rulesets.ap.ApContent.DifficultyDefinition;
 import com.gameneko.aigame.engine.ActionValidation;
+import com.gameneko.aigame.engine.ConfirmedEvent;
 import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.engine.GameState;
 import com.gameneko.aigame.engine.RulesetResolution;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.SplittableRandom;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.IntSupplier;
@@ -473,6 +475,23 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         public boolean requiresClarificationAfterRejection(String actionType) {
             return battle() != null && battle().active() && (ApGameEngineRuntime.RETREAT.equals(actionType)
                     || (actionType.isEmpty() && battle().currentActor().currentAp() == 0));
+        }
+
+        /** 战斗、倒下或待交易时只允许咨询。 */
+        @Override
+        public boolean allowsGmChanges() {
+            return hpCurrent() > 0 && (battle() == null || !battle().active()) && systems.pendingExchange() == null;
+        }
+
+        /** 只受理最近一次独立用药的确证差异。
+         * @param previous 上一次提交前的规则状态
+         * @param events 引擎真实结算事件
+         */
+        @Override
+        public Optional<Repair> verifyRepair(GameState previous, List<ConfirmedEvent> events) {
+            if (!(previous instanceof ApState before) || !before.allowsGmChanges() || !allowsGmChanges()
+                    || events.size() != 1) return Optional.empty();
+            return ApItemUseRules.verifyRepair(before, this, events.getFirst());
         }
 
         /** 零 AP 时使用权威行动和进食提示，战败后不建议继续行动。 */

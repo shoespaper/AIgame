@@ -5,7 +5,9 @@ import com.gameneko.aigame.engine.ConfirmedEvent;
 import com.gameneko.aigame.engine.WorldEvent;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -102,11 +104,64 @@ public interface GameRepository {
      * @param opening 已确认开场，可为空
      * @param turns 当前时间线的所有回合
      * @param lastRewind 最近的回溯回执，可为空
+     * @param corrections 本分支已提交的修订
      */
-    record History(Narration opening, List<TurnEntry> turns, RewindReceipt lastRewind) {
+    record History(Narration opening, List<TurnEntry> turns, RewindReceipt lastRewind, List<Correction> corrections) {
+        /** 构造尚无修订的时间线。
+         * @param opening 开场内容
+         * @param turns 当前回合列表
+         * @param lastRewind 最近回溯回执
+         */
+        public History(Narration opening, List<TurnEntry> turns, RewindReceipt lastRewind) {
+            this(opening, turns, lastRewind, List.of());
+        }
+
+        /** 计算本分支仍生效的约定，来源被改写后停止引用旧内容。 */
+        public List<Correction> agreements() {
+            Map<UUID, Correction> active = new LinkedHashMap<>();
+            for (Correction change : corrections) {
+                if (change.kind() == Kind.TEXT) {
+                    active.values().removeIf(rule -> change.turnId().equals(rule.turnId()));
+                } else {
+                    if (change.target() != null) active.remove(change.target());
+                    if (change.kind() == Kind.RULE) active.put(change.id(), change);
+                }
+            }
+            return List.copyOf(active.values());
+        }
+
         /** 拷贝时间线列表，防止读取方修改。 */
-        public History { turns = List.copyOf(turns); }
+        public History { turns = List.copyOf(turns); corrections = List.copyOf(corrections); }
     }
+
+    /** 获取指定回合的权威前态，仅用于后端复核。
+     * @param gameId 存档标识
+     * @param turnId 引用的稳定回合标识
+     */
+    default Optional<GameInstance<?>> beforeTurn(String gameId, UUID turnId) { return Optional.empty(); }
+
+    /** 记录已确认的正文修订或叙事约定，不增加游玩回合。
+     * @param instance 分配新修订号后的游戏实例
+     * @param change 已经复核的单项变动及幂等回执
+     */
+    default void saveCorrection(GameInstance<?> instance, Correction change) {
+        throw new UnsupportedOperationException("当前存档不支持修订");
+    }
+
+    /** 已提交修订，以预览 ID 直接作为唯一操作 ID。
+     * @param id 服务端预览标识
+     * @param revision 提交后版本
+     * @param kind 修订种类
+     * @param turnId 引用回合，开场或无引用时为空
+     * @param target 被替换或停用的约定标识，可空
+     * @param before 原文或旧值
+     * @param after 新文或新值
+     * @param objectId 被修复的引擎对象标识，其余修订为空
+     */
+    record Correction(UUID id, long revision, Kind kind, UUID turnId, UUID target, String before, String after, String objectId) {}
+
+    /** 窗口内允许确认的修订种类。 */
+    enum Kind { TEXT, RULE, DISABLE, REPAIR }
 
     /** 删除指定存档，已不存在时视为成功。
      * @param gameId 游戏存档标识

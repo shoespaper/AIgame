@@ -51,6 +51,18 @@ export interface NarrationTurnRequest { id: string; gameId: string; expectedRevi
 export interface HistoryTurn { id: string; text: string; editable: boolean; display: NarrationDisplay; confirmedEvents: EngineConfirmedEvent[] }
 
 /** 当前存档的开场和保留下来的回合。 */
+/** 询问窗口的唯一预览标识在提交后继续作为回执标识。 */
+export interface GmChange {
+  id: string; revision: number; kind: 'TEXT' | 'RULE' | 'DISABLE' | 'REPAIR'
+  turnId?: string; target?: string; before: string; after: string
+}
+export interface GmOverview { rules: GmChange[]; changes: GmChange[]; writable: boolean; questionLimit: number; historyLimit: number }
+export interface GmReply { answer: string; evidence: string[]; proposal?: GmChange }
+export interface GmQuestion {
+  expectedRevision: number; turnId?: string; question: string; excerpt: string; replaceRuleId?: string
+  conversation: { role: 'player' | 'gm'; text: string }[]
+}
+
 export interface PlayHistory { opening: NarrationDisplay | null; turns: HistoryTurn[] }
 
 /** 回溯返回的权威存档及待回填的文本。 */

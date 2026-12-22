@@ -1,8 +1,12 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import com.gameneko.aigame.engine.ConfirmedEvent;
+import com.gameneko.aigame.engine.GameState.Repair;
+import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApState;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.StatusEffect;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /** 统一校验和计算玩家使用具体背包物品的结果，不保存状态或调用模型。 */
 public final class ApItemUseRules {
@@ -32,6 +36,32 @@ public final class ApItemUseRules {
         item.effects().statusApplications().forEach(status -> statuses.add(new StatusEffect(status.name(), status.duration(), status.penalty())));
         next = next.withStatuses(statuses).withInventory(player.inventory().remove(itemId, 1));
         return new Result(next, item, next.hpCurrent() - player.hpCurrent(), next.spCurrent() - player.spCurrent());
+    }
+
+    /** 在不可变副本上复算使用结果，只有数量是唯一差异时才给出修复。
+     * @param before 使用前的权威状态
+     * @param current 当前规则状态
+     * @param event 归档的单次使用凭据
+     */
+    static Optional<Repair> verifyRepair(ApState before, ApState current, ConfirmedEvent event) {
+        if (!"ap".equals(event.source()) || !"use_item".equals(event.type()) || !"player".equals(event.subject())
+                || event.target() == null || before.equipment().contains(event.target())) return Optional.empty();
+        try {
+            Result expected = use(before.player(), event.target());
+            ApItemUseReceipt receipt = expected.receipt();
+            ApItem item = current.player().inventory().require(receipt.itemId());
+            if (!"consumable".equals(item.type()) || !item.sameKind(expected.item()) || receipt.remainingCount() <= 0
+                    || item.count() == receipt.remainingCount() || expected.hp() != event.amount()
+                    || !ApGameEngineRuntime.useDetails(receipt).equals(event.details())) return Optional.empty();
+            ApInventory corrected = new ApInventory(current.inventory().stream().map(entry ->
+                    item.id().equals(entry.id()) ? entry.withCount(receipt.remainingCount()) : entry).toList());
+            ApState repaired = current.withPlayer(current.player().withInventory(corrected));
+            if (!before.withPlayer(expected.player()).equals(repaired)) return Optional.empty();
+            String label = item.name() + "（" + item.id() + "）×";
+            return Optional.of(new Repair(item.id(), label + item.count(), label + receipt.remainingCount(), repaired));
+        } catch (IllegalArgumentException inconsistent) {
+            return Optional.empty();
+        }
     }
 
     /** 保存规则结果及实际恢复量。

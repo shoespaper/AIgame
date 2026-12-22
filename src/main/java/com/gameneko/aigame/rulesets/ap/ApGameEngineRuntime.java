@@ -682,13 +682,17 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      * @param event AP 确认的结算事实
      */
     private ConfirmedEvent confirmed(ApRulesetRuntime.ApEvent event) {
-        ApItemUseReceipt use = event.itemUse();
-        Map<String, InitializationValue> details = use == null ? event.details() : Map.of(
+        Map<String, InitializationValue> details = event.itemUse() == null ? event.details() : useDetails(event.itemUse());
+        return new ConfirmedEvent(id(), event.type(), event.description(), event.amount(), event.subject(), event.target(), details);
+    }
+
+    /** 供结算和纠错共同核对完整用药凭据。@param use 使用物品的真实结果 */
+    static Map<String, InitializationValue> useDetails(ApItemUseReceipt use) {
+        return Map.of(
                 "itemId", new InitializationValue.Text(use.itemId()), "itemName", new InitializationValue.Text(use.itemName()),
                 "count", new InitializationValue.IntegerNumber(use.count()), "hpRecovery", new InitializationValue.IntegerNumber(use.hpRecovery()),
                 "spRecovery", new InitializationValue.IntegerNumber(use.spRecovery()),
                 "remainingCount", new InitializationValue.IntegerNumber(use.remainingCount()));
-        return new ConfirmedEvent(id(), event.type(), event.description(), event.amount(), event.subject(), event.target(), details);
     }
 
     @Override public ApRulesetRuntime.ApProjection project(ApRulesetRuntime.ApState state) { return runtime.project(state); }

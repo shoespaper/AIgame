@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import com.gameneko.aigame.persistence.ConfirmedTemplateRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -44,7 +45,28 @@ public final class NarrativeApplicationService {
     public static final int MAX_HISTORY_MESSAGES = 40;
     private static final String WORLD_UPDATE_CORRECTION = "上一份回复中的世界变更被拒绝。按当前快照重新选择有效的变更；没有变更时返回空对象。";
     private final Map<String, Clarification> clarifications = new LinkedHashMap<>();
+    private final Map<String, Integer> activeTurns = new LinkedHashMap<>();
     private final GameRepository repository;
+
+    /** 在存档锁内检查是否仍有提案或描写在途。
+     * @param gameId 本局标识
+     */
+    boolean turnActive(String gameId) {
+        synchronized (repository) { return activeTurns.containsKey(gameId); }
+    }
+
+    /** 标记结算与描写的完整生命周期，外部调用不占用存档锁。
+     * @param gameId 本局标识
+     * @param work 待执行的回合
+     * @param <T> 回合结果类型
+     */
+    private <T> T duringTurn(String gameId, Supplier<T> work) {
+        synchronized (repository) { activeTurns.merge(gameId, 1, Integer::sum); }
+        try { return work.get(); }
+        finally {
+            synchronized (repository) { activeTurns.compute(gameId, (id, count) -> count == 1 ? null : count - 1); }
+        }
+    }
     private final ContentCatalog contentCatalog;
     private final NarrationService narrationService;
     private final GameActionService gameActionService;
@@ -140,59 +162,63 @@ public final class NarrativeApplicationService {
     public Optional<NarratedTurn> retryNarration(String gameId, long revision, UUID turnId, String input,
                                                 String locale, List<NarrativeRequest.ConversationMessage> history,
                                                 Consumer<AttemptFailure> onFailure, Consumer<NarratedTurn> onCommit) {
-        Optional<NarratedTurn> recovered = recoverTurn(gameId, turnId);
-        if (recovered.isPresent()) return recovered;
-        GameInstance<?> instance = load(gameId, revision);
-        gameActionService.requireNoPendingConfirmation(instance);
-        NarrativeRequest request = new NarrativeRequest(gameId, revision, input, locale, snapshot(instance), currentHistory(instance, history));
-        List<SupportedAction> actions = supportedActions(instance);
-        String correction = null;
-        String businessCorrection = null;
-        Rejection lastRejection = null;
-        boolean clarificationOnly = false;
-        for (int attempt = 1; attempt <= MAX_MODEL_ATTEMPTS; attempt++) {
-            NarrativeResponse response = null;
-            GameActionService.AppliedAction applied;
-            try {
-                response = narrationService.proposeOnce(request, actions, correction);
-                if (response.needsInput()) return Optional.of(clarification(instance, input, response));
-                if (clarificationOnly) {
-                    onFailure.accept(new AttemptFailure(attempt, "需要玩家决定下一步，拒绝替代动作"));
+        return duringTurn(gameId, () -> {
+            Optional<NarratedTurn> recovered = recoverTurn(gameId, turnId);
+            if (recovered.isPresent()) return recovered;
+            GameInstance<?> instance = load(gameId, revision);
+            gameActionService.requireNoPendingConfirmation(instance);
+            TurnContext context = currentHistory(instance, history);
+            NarrativeRequest request = new NarrativeRequest(gameId, revision, input, locale,
+                    snapshot(instance).withAgreements(context.agreements()), context.messages());
+            List<SupportedAction> actions = supportedActions(instance);
+            String correction = null;
+            String businessCorrection = null;
+            Rejection lastRejection = null;
+            boolean clarificationOnly = false;
+            for (int attempt = 1; attempt <= MAX_MODEL_ATTEMPTS; attempt++) {
+                NarrativeResponse response = null;
+                GameActionService.AppliedAction applied;
+                try {
+                    response = narrationService.proposeOnce(request, actions, correction);
+                    if (response.needsInput()) return Optional.of(clarification(instance, input, response));
+                    if (clarificationOnly) {
+                        onFailure.accept(new AttemptFailure(attempt, "需要玩家决定下一步，拒绝替代动作"));
+                        correction = businessCorrection;
+                        continue;
+                    }
+                    applied = gameActionService.applyNarrativeTurn(gameId, revision, response.action(), response.updates(),
+                            new TurnDraft(new TurnInput(turnId, input, true)));
+                } catch (NarrativeProviderException failure) {
+                    RetryReason reason = retryReason(failure);
+                    onFailure.accept(new AttemptFailure(attempt, reason.message()));
+                    if (!reason.retryable()) throw failure;
+                    correction = businessCorrection == null ? reason.correction() : businessCorrection + "\n" + reason.correction();
+                    failure.pauseBeforeRetry(attempt, MAX_MODEL_ATTEMPTS);
+                    continue;
+                } catch (GameRequestException failure) {
+                    if (!actionRejected(failure) || failure.code() == GameRequestException.Code.ENGINE_REQUIRED) throw failure;
+                    onFailure.accept(new AttemptFailure(attempt, "动作未通过引擎校验"));
+                    lastRejection = rejected(response, failure.code().name(), failure.getMessage());
+                    String actionType = response == null || response.action() == null ? "" : response.action().type();
+                    clarificationOnly = instance.rulesetState() != null
+                            && instance.rulesetState().requiresClarificationAfterRejection(actionType);
+                    businessCorrection = (clarificationOnly
+                            ? "本次未行动。只允许 disposition=needs_input、action=null、updates={}、不含 scene。解释限制并询问下一步，不能替玩家行动。"
+                            : actionCorrection(response)) + "\n具体拒绝原因：" + failure.getMessage();
+                    correction = businessCorrection;
+                    continue;
+                } catch (WorldActionRejected failure) {
+                    onFailure.accept(new AttemptFailure(attempt, "世界变更未通过校验"));
+                    lastRejection = new Rejection("world_updates", "", "WORLD_ACTION_REJECTED", failure.getMessage());
+                    businessCorrection = WORLD_UPDATE_CORRECTION;
                     correction = businessCorrection;
                     continue;
                 }
-                applied = gameActionService.applyNarrativeTurn(gameId, revision, response.action(), response.updates(),
-                        new TurnDraft(new TurnInput(turnId, input, true)));
-            } catch (NarrativeProviderException failure) {
-                RetryReason reason = retryReason(failure);
-                onFailure.accept(new AttemptFailure(attempt, reason.message()));
-                if (!reason.retryable()) throw failure;
-                correction = businessCorrection == null ? reason.correction() : businessCorrection + "\n" + reason.correction();
-                failure.pauseBeforeRetry(attempt, MAX_MODEL_ATTEMPTS);
-                continue;
-            } catch (GameRequestException failure) {
-                if (!actionRejected(failure) || failure.code() == GameRequestException.Code.ENGINE_REQUIRED) throw failure;
-                onFailure.accept(new AttemptFailure(attempt, "动作未通过引擎校验"));
-                lastRejection = rejected(response, failure.code().name(), failure.getMessage());
-                String actionType = response == null || response.action() == null ? "" : response.action().type();
-                clarificationOnly = instance.rulesetState() != null
-                        && instance.rulesetState().requiresClarificationAfterRejection(actionType);
-                businessCorrection = (clarificationOnly
-                        ? "本次未行动。只允许 disposition=needs_input、action=null、updates={}、不含 scene。解释限制并询问下一步，不能替玩家行动。"
-                        : actionCorrection(response)) + "\n具体拒绝原因：" + failure.getMessage();
-                correction = businessCorrection;
-                continue;
-            } catch (WorldActionRejected failure) {
-                onFailure.accept(new AttemptFailure(attempt, "世界变更未通过校验"));
-                lastRejection = new Rejection("world_updates", "", "WORLD_ACTION_REJECTED", failure.getMessage());
-                businessCorrection = WORLD_UPDATE_CORRECTION;
-                correction = businessCorrection;
-                continue;
+                NarratedTurn result = finishRetriedTurn(applied, request, lastRejection, attempt, onFailure, onCommit);
+                return Optional.of(recordDescription(turnId, result));
             }
-            NarratedTurn result = finishRetriedTurn(applied, request, lastRejection, attempt, onFailure, onCommit);
-            return Optional.of(recordDescription(turnId, result));
-        }
-        return Optional.empty();
+            return Optional.empty();
+        });
     }
 
     /** 读取同一次存档提交中的结算回执，用最新权威实例恢复显示。
@@ -232,12 +258,14 @@ public final class NarrativeApplicationService {
         return turn;
     }
 
+    /** 同一次历史读取产生的回合上下文。@param messages 有界正文 @param agreements 本局约定 */
+    private record TurnContext(List<NarrativeRequest.ConversationMessage> messages, List<String> agreements) {}
+
     /** 从同一修订的服务端历史构造近期上下文。
      * @param instance 叙事即将使用的权威实例
      * @param supplied 仅用于尚未记录开场或回溯的直接建档入口
      */
-    private List<NarrativeRequest.ConversationMessage> currentHistory(GameInstance<?> instance,
-                                                                    List<NarrativeRequest.ConversationMessage> supplied) {
+    private TurnContext currentHistory(GameInstance<?> instance, List<NarrativeRequest.ConversationMessage> supplied) {
         History history;
         synchronized (repository) {
             load(instance.gameId(), instance.revision());
@@ -260,7 +288,8 @@ public final class NarrativeApplicationService {
             if (pending != null && pending.revision() == instance.revision()) messages.addAll(pending.messages());
             else clarifications.remove(instance.gameId());
         }
-        return List.copyOf(messages.subList(Math.max(0, messages.size() - MAX_HISTORY_MESSAGES), messages.size()));
+        return new TurnContext(List.copyOf(messages.subList(Math.max(0, messages.size() - MAX_HISTORY_MESSAGES), messages.size())),
+                history.agreements().stream().map(GameRepository.Correction::after).toList());
     }
 
     /** 返回不推进权威状态的澄清，并保存有界的会话上下文。
@@ -297,7 +326,8 @@ public final class NarrativeApplicationService {
                                            Consumer<NarratedTurn> onCommit) {
         GameInstance<?> instance = applied.instance();
         TurnResult result = applied.turnResult().withRejection(lastRejection);
-        NarrativeSnapshot snapshot = confirmedSnapshot(applied).withTurnResult(result);
+        NarrativeSnapshot snapshot = confirmedSnapshot(applied).withTurnResult(result)
+                .withAgreements(request.snapshot().agreements());
         NarratedTurn receipt = confirmedOnly(instance, snapshot.confirmedEvents(), result);
         onCommit.accept(receipt);
         if (attempt >= MAX_MODEL_ATTEMPTS) return receipt;
@@ -426,26 +456,29 @@ public final class NarrativeApplicationService {
     public NarratedTurn retryChoice(String gameId, long expectedRevision, UUID turnId, String choiceId, String locale,
                                    List<NarrativeRequest.ConversationMessage> history, Consumer<AttemptFailure> onFailure,
                                    Consumer<NarratedTurn> onCommit) {
-        Optional<NarratedTurn> recovered = recoverTurn(gameId, turnId);
-        if (recovered.isPresent()) return recovered.get();
-        GameInstance<?> instance = load(gameId, expectedRevision);
-        List<NarrativeRequest.ConversationMessage> context = currentHistory(instance, history);
-        EngineActionChoice choice = gameActionService.actionChoices(instance).stream()
-                .filter(candidate -> candidate.id().equals(choiceId)).findFirst()
-                .orElseThrow(() -> GameRequestException.invalid("此行动已不可用，请选择当前可用的行动。"));
-        if (choice.presentation() != null && choice.presentation().unavailableReason() != null) {
-            throw GameRequestException.action(GameRequestException.Code.ENGINE_ACTION_REJECTED,
-                    choice.presentation().unavailableReason(), instance, choice.intent().type(), expectedRevision);
-        }
-        GameActionService.AppliedAction applied = gameActionService.applyChoice(
-                gameId, expectedRevision, choice.intent(), new TurnDraft(new TurnInput(turnId, choice.label(), false)));
-        GameInstance<?> committed = applied.instance();
-        List<ConfirmedEvent> events = NarrativeSnapshotFactory.fromConfirmed(committed, applied.events(),
-                applied.worldEvents(), null).confirmedEvents();
-        NarratedTurn receipt = confirmedOnly(committed, events, applied.turnResult());
-        onCommit.accept(receipt);
-        NarratedTurn result = retryDescription(confirmedSnapshot(applied), choice.label(), locale, context, 1, receipt, onFailure, false);
-        return recordDescription(turnId, result);
+        return duringTurn(gameId, () -> {
+            Optional<NarratedTurn> recovered = recoverTurn(gameId, turnId);
+            if (recovered.isPresent()) return recovered.get();
+            GameInstance<?> instance = load(gameId, expectedRevision);
+            TurnContext context = currentHistory(instance, history);
+            EngineActionChoice choice = gameActionService.actionChoices(instance).stream()
+                    .filter(candidate -> candidate.id().equals(choiceId)).findFirst()
+                    .orElseThrow(() -> GameRequestException.invalid("此行动已不可用，请选择当前可用的行动。"));
+            if (choice.presentation() != null && choice.presentation().unavailableReason() != null) {
+                throw GameRequestException.action(GameRequestException.Code.ENGINE_ACTION_REJECTED,
+                        choice.presentation().unavailableReason(), instance, choice.intent().type(), expectedRevision);
+            }
+            GameActionService.AppliedAction applied = gameActionService.applyChoice(
+                    gameId, expectedRevision, choice.intent(), new TurnDraft(new TurnInput(turnId, choice.label(), false)));
+            GameInstance<?> committed = applied.instance();
+            List<ConfirmedEvent> events = NarrativeSnapshotFactory.fromConfirmed(committed, applied.events(),
+                    applied.worldEvents(), null).confirmedEvents();
+            NarratedTurn receipt = confirmedOnly(committed, events, applied.turnResult());
+            onCommit.accept(receipt);
+            NarratedTurn result = retryDescription(confirmedSnapshot(applied).withAgreements(context.agreements()),
+                    choice.label(), locale, context.messages(), 1, receipt, onFailure, false);
+            return recordDescription(turnId, result);
+        });
     }
 
     /** 在尚未存档的初始实例上生成并结算开场，返回可一次性持久化的结果。

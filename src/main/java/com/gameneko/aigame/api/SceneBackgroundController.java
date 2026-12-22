@@ -8,8 +8,10 @@ import com.gameneko.aigame.application.SceneBackgroundService.Asset;
 import com.gameneko.aigame.application.SceneBackgroundService.Binding;
 import com.gameneko.aigame.application.SceneBackgroundService.Generate;
 import com.gameneko.aigame.application.SceneBackgroundService.Job;
+import com.gameneko.aigame.application.SceneBackgroundService.Library;
 import com.gameneko.aigame.application.SceneBackgroundService.Selection;
 import com.gameneko.aigame.application.SceneBackgroundService.View;
+import com.gameneko.aigame.content.WorldBookCatalog;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -32,14 +35,17 @@ public final class SceneBackgroundController {
     private static final String SCENE = "/games/{gameId}/scene-background";
     private final SceneBackgroundService backgrounds;
     private final ImageModelSettings settings;
+    private final WorldBookCatalog worlds;
 
     /** 注入背景服务与生图模型设置。
      * @param backgrounds 场景、素材和生图任务服务
      * @param settings 生图模型设置服务
+     * @param worlds 提供素材所属世界名称的世界书目录
      */
-    public SceneBackgroundController(SceneBackgroundService backgrounds, ImageModelSettings settings) {
+    public SceneBackgroundController(SceneBackgroundService backgrounds, ImageModelSettings settings, WorldBookCatalog worlds) {
         this.backgrounds = backgrounds;
         this.settings = settings;
+        this.worlds = worlds;
     }
 
     /** 返回公开的生图模型设置及密钥配置状态。 */
@@ -58,6 +64,19 @@ public final class SceneBackgroundController {
     public ImageGenerationOptions.Profile parameters(@RequestParam ImageModelSettings.Protocol protocol,
                                                      @RequestParam(required = false) String model) {
         return ImageGenerationOptions.profile(protocol, model);
+    }
+
+    /** 列出各世界书已保存的图片素材，不按存档或剧情时段筛选。 */
+    @GetMapping("/image-libraries")
+    public List<Library> libraries() { return backgrounds.libraries(worlds.available()); }
+
+    /** 获取素材库中已登记的原图。
+     * @param libraryId 素材库标识
+     * @param id 素材标识
+     */
+    @GetMapping("/image-libraries/{libraryId}/assets/{id}/image")
+    public ResponseEntity<byte[]> libraryImage(@PathVariable UUID libraryId, @PathVariable UUID id) {
+        return picture(backgrounds.libraryImage(libraryId, id), CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate());
     }
 
     /** 返回当前场景和素材库。 @param gameId 游戏存档标识 */

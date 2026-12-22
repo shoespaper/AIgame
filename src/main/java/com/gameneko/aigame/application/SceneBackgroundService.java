@@ -5,6 +5,7 @@ import com.gameneko.aigame.application.ImageGenerationClient.Picture;
 import com.gameneko.aigame.application.ImageModelSettings.Config;
 import com.gameneko.aigame.application.port.GamePersistenceException;
 import com.gameneko.aigame.application.port.GameRepository;
+import com.gameneko.aigame.content.WorldBook;
 import com.gameneko.aigame.content.WorldbookDefinition;
 import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.engine.WorldState;
@@ -19,6 +20,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
@@ -87,11 +89,12 @@ public final class SceneBackgroundService {
      * @param label 已校验的中文分类名
      */
     private void registerTypeLabel(String worldId, String type, String label) {
-        Index index = index(worldId);
+        UUID libraryId = key(worldId);
+        Index index = index(libraryId);
         if (index.typeLabels().containsKey(type)) return;
         Map<String, String> labels = new LinkedHashMap<>(index.typeLabels());
         labels.put(type, label);
-        write(indexPath(worldId), new Index(index.assets(), index.defaults(), labels));
+        write(indexPath(libraryId), new Index(index.assets(), index.defaults(), labels));
     }
 
     /** 读取当前分类及已有背景类型，供 GM 复用稳定的类型 ID。
@@ -100,7 +103,7 @@ public final class SceneBackgroundService {
     public synchronized SceneHints hints(GameInstance<?> instance) {
         Scene scene = read(scenePath(instance.gameId()), Scene.class);
         String type = scene != null && sameLocation(scene, instance) ? typeOf(scene) : null;
-        Index index = index(instance.worldId());
+        Index index = index(key(instance.worldId()));
         List<String> available = Stream.concat(index.assets().stream().map(Asset::sceneType).sorted(),
                 index.typeLabels().keySet().stream().sorted()).distinct().limit(24).toList();
         if (type == null && available.isEmpty()) return null;
@@ -118,9 +121,10 @@ public final class SceneBackgroundService {
     public synchronized View view(String gameId) {
         GameInstance<?> game = game(gameId);
         Scene scene = current(game);
-        Index index = index(game.worldId());
+        UUID libraryId = key(game.worldId());
+        Index index = index(libraryId);
         String type = typeOf(scene);
-        List<Asset> assets = availableAssets(game.worldId(), index);
+        List<Asset> assets = availableAssets(libraryId, index);
         Period period = displayPeriod(game.worldState());
         Asset match = matchBackground(scene, index, assets, period);
         String description = scene.description() == null
@@ -142,7 +146,7 @@ public final class SceneBackgroundService {
         GameInstance<?> game = game(gameId);
         Scene scene = requireCurrent(game, update.sceneContextId());
         String type = update.sceneType() == null ? scene.selectedType() : requireType(update.sceneType());
-        if (update.assetId() != null) requireAsset(index(game.worldId()), update.assetId());
+        if (update.assetId() != null) requireAsset(index(key(game.worldId())), update.assetId());
         write(scenePath(gameId), new Scene(scene.id(), scene.location(), scene.region(), scene.gmType(),
                 scene.description(), type, update.assetId(),
                 update.assetId() == null ? null : displayPeriod(game.worldState())));
@@ -169,8 +173,9 @@ public final class SceneBackgroundService {
             return job(gameId, request.requestId());
         }
         Scene origin = requireCurrent(game, request.sceneContextId());
-        Index index = index(game.worldId());
-        List<Asset> assets = availableAssets(game.worldId(), index);
+        UUID libraryId = key(game.worldId());
+        Index index = index(libraryId);
+        List<Asset> assets = availableAssets(libraryId, index);
         Asset existing = request.period() == null
                 ? matchBackground(origin, index, assets, displayPeriod(game.worldState()))
                 : matchType(origin, index, assets, period, false);
@@ -233,7 +238,8 @@ public final class SceneBackgroundService {
         if (!game.worldId().equals(job.worldId()) || (job.state() != State.READY && job.state() != State.SAVED)) {
             throw missing("找不到可保存的生图结果。");
         }
-        Index index = index(job.worldId());
+        UUID libraryId = key(job.worldId());
+        Index index = index(libraryId);
         UUID assetId = key(gameId + "/" + id);
         if (job.state() == State.SAVED) return requireAsset(index, assetId);
         Asset saved = index.assets().stream().filter(item -> item.id().equals(assetId)).findFirst().orElse(null);
@@ -249,8 +255,8 @@ public final class SceneBackgroundService {
             Map<String, UUID> defaults = new LinkedHashMap<>(index.defaults());
             if (binding.makeDefault()) defaults.put(defaultKey(type, period), assetId);
             else defaults.putIfAbsent(defaultKey(type, period), assetId);
-            storeBytes(assetFile(job.worldId(), assetId), picture.bytes());
-            write(indexPath(job.worldId()), new Index(assets, defaults, index.typeLabels()));
+            storeBytes(assetFile(libraryId, assetId), picture.bytes());
+            write(indexPath(libraryId), new Index(assets, defaults, index.typeLabels()));
         }
         Scene scene = current(game);
         Period currentPeriod = displayPeriod(game.worldState());
@@ -275,13 +281,13 @@ public final class SceneBackgroundService {
      * @param binding 玩家指定的名称、类型和默认项
      */
     public synchronized Asset rebind(String gameId, UUID id, Binding binding) {
-        String worldId = game(gameId).worldId();
-        Index index = index(worldId);
+        UUID libraryId = key(game(gameId).worldId());
+        Index index = index(libraryId);
         Asset original = requireAsset(index, id);
         String type = requireType(binding.sceneType());
         Period period = binding.period() == null ? periodOrBase(original.period()) : binding.period();
         Picture originalPicture = binding.skyMask() != null && binding.skyMask().mode() == SkyMode.ALPHA
-                ? picture(assetFile(worldId, id), original.mediaType(), original.width(), original.height()) : null;
+                ? picture(assetFile(libraryId, id), original.mediaType(), original.width(), original.height()) : null;
         Asset updated = new Asset(id, type, requireText(binding.name(), 100, "素材名称"),
                 original.mediaType(), original.width(), original.height(), original.createdAt(), original.location(),
                 original.region(), period, validateSkyMask(binding.skyMask(), originalPicture));
@@ -295,7 +301,7 @@ public final class SceneBackgroundService {
         }
         if (binding.makeDefault()) defaults.put(key, id);
         else defaults.putIfAbsent(key, id);
-        write(indexPath(worldId), new Index(assets, defaults, index.typeLabels()));
+        write(indexPath(libraryId), new Index(assets, defaults, index.typeLabels()));
         return updated;
     }
 
@@ -304,9 +310,46 @@ public final class SceneBackgroundService {
      * @param id 素材标识
      */
     public synchronized Picture image(String gameId, UUID id) {
-        String worldId = game(gameId).worldId();
-        Asset asset = requireAsset(index(worldId), id);
-        return picture(assetFile(worldId, id), asset.mediaType(), asset.width(), asset.height());
+        return libraryImage(key(game(gameId).worldId()), id);
+    }
+
+    /** 按已有素材索引列出所有非空库。世界书删除后仍可按库标识查看已保存的图片。
+     * @param worlds 当前世界书目录，仅用于补充显示名称
+     */
+    public synchronized List<Library> libraries(List<WorldBook> worlds) {
+        Path directory = root.resolve("worlds");
+        if (Files.notExists(directory)) return List.of();
+        Map<UUID, String> names = new LinkedHashMap<>();
+        for (WorldBook world : worlds) names.put(key(world.id()), world.definition().nameHint());
+        List<Library> libraries = new ArrayList<>();
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
+            for (Path entry : entries) {
+                if (!Files.isRegularFile(entry.resolve("index.json"))) continue;
+                UUID libraryId;
+                try {
+                    libraryId = UUID.fromString(entry.getFileName().toString());
+                } catch (IllegalArgumentException ignored) {
+                    continue;
+                }
+                Index index = index(libraryId);
+                List<Asset> assets = availableAssets(libraryId, index);
+                if (!assets.isEmpty()) {
+                    libraries.add(new Library(libraryId, names.get(libraryId), index.typeLabels(), assets));
+                }
+            }
+        } catch (IOException exception) {
+            throw storage("list", exception);
+        }
+        return libraries;
+    }
+
+    /** 校验素材归属后读取原图，无需打开存档或创建场景。
+     * @param libraryId 世界书对应的素材库标识
+     * @param id 库内已登记的素材标识
+     */
+    public synchronized Picture libraryImage(UUID libraryId, UUID id) {
+        Asset asset = requireAsset(index(libraryId), id);
+        return picture(assetFile(libraryId, id), asset.mediaType(), asset.width(), asset.height());
     }
 
     /** 执行一次上游调用并落盘任务结果。
@@ -365,11 +408,11 @@ public final class SceneBackgroundService {
     private static String typeOf(Scene scene) { return scene.selectedType() == null ? scene.gmType() : scene.selectedType(); }
 
     /** 读取索引中有本地图片的素材。
-     * @param worldId 当前世界书标识
+     * @param libraryId 当前素材库标识
      * @param index 当前世界书的素材索引
      */
-    private List<Asset> availableAssets(String worldId, Index index) {
-        return index.assets().stream().filter(asset -> Files.isRegularFile(assetFile(worldId, asset.id()))).toList();
+    private List<Asset> availableAssets(UUID libraryId, Index index) {
+        return index.assets().stream().filter(asset -> Files.isRegularFile(assetFile(libraryId, asset.id()))).toList();
     }
 
     /** 按玩家选择、同地点时段图和通用图、同类型时段图和通用图匹配背景。
@@ -494,11 +537,11 @@ public final class SceneBackgroundService {
                 .orElseThrow(() -> missing("找不到这张场景背景。"));
     }
 
-    /** 读取世界书索引，缺失时返回空索引。
-     * @param worldId 世界书标识
+    /** 按库标识读取索引，缺失时返回空索引。
+     * @param libraryId 素材库标识
      */
-    private Index index(String worldId) {
-        return Objects.requireNonNullElseGet(read(indexPath(worldId), Index.class),
+    private Index index(UUID libraryId) {
+        return Objects.requireNonNullElseGet(read(indexPath(libraryId), Index.class),
                 () -> new Index(List.of(), Map.of(), Map.of()));
     }
 
@@ -527,7 +570,7 @@ public final class SceneBackgroundService {
         return new GameRequestException(GameRequestException.Code.CONTENT_NOT_FOUND, message);
     }
 
-    /** 将外部存档标识转换为安全、稳定的文件名。
+    /** 将世界书、存档或任务标识转换为稳定的文件名。
      * @param id 原始业务标识
      */
     private static UUID key(String id) { return UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)); }
@@ -536,10 +579,10 @@ public final class SceneBackgroundService {
     private Path scenePath(String id) { return root.resolve("games").resolve(key(id) + ".json"); }
     /** 返回生图任务的元数据路径。 @param id 游戏标识 @param task 生图请求标识 */
     private Path jobPath(String id, UUID task) { return root.resolve("jobs").resolve(key(id).toString()).resolve(task + ".json"); }
-    /** 返回世界书索引路径。 @param id 世界书标识 */
-    private Path indexPath(String id) { return root.resolve("worlds").resolve(key(id).toString()).resolve("index.json"); }
-    /** 返回素材数据的路径。 @param id 世界书标识 @param asset 素材标识 */
-    private Path assetFile(String id, UUID asset) { return indexPath(id).resolveSibling(asset + ".png"); }
+    /** 返回世界书索引路径。 @param id 素材库标识 */
+    private Path indexPath(UUID id) { return root.resolve("worlds").resolve(id.toString()).resolve("index.json"); }
+    /** 返回素材数据的路径。 @param id 素材库标识 @param asset 素材标识 */
+    private Path assetFile(UUID id, UUID asset) { return indexPath(id).resolveSibling(asset + ".png"); }
     /** 返回预览数据的路径。 @param job 生图任务元数据路径 */
     private static Path pendingFile(Path job) { return job.resolveSibling(job.getFileName().toString().replace(".json", ".png")); }
 
@@ -598,6 +641,8 @@ public final class SceneBackgroundService {
     /** 向界面返回当前场景、素材匹配和可用状态。 */
     public record View(UUID sceneContextId, String sceneType, String prompt, Asset background, List<Asset> assets,
                        Map<String, UUID> defaults, Map<String, String> typeLabels, Period period, boolean imageModelConfigured) {}
+    /** 独立于存档的图片素材库，世界书已不在目录时名称为空。 */
+    public record Library(UUID id, String worldName, Map<String, String> typeLabels, List<Asset> assets) {}
     /** 素材 ID、场景类型与可展示的文件属性。 */
     public record Asset(UUID id, String sceneType, String name, String mediaType, int width, int height, Instant createdAt,
                         String location, String region, Period period, SkyMask skyMask) {}

@@ -24,6 +24,7 @@ const items: NavItem[] = [
   { label: '创建新冒险', path: '/game', phase: 'selection' },
   { label: '世界书', path: '/worldbooks' },
   { label: '存档', path: '/game', phase: 'saves' },
+  { label: '图片素材库', path: '/images' },
 ]
 
 /** 判断导航项是否对应当前页面。
@@ -149,6 +150,13 @@ onBeforeUnmount(() => {
 .top-nav nav .settings-panel .reset-font-size { min-height: 28px; padding: 3px 5px; text-align: right; font-size: 11px; }
 @media (max-width: 460px) {
   .top-nav { gap: 10px; padding-inline: 8px; }
-  .top-nav nav { gap: 8px; }
+  .top-nav nav { gap: 8px; flex-wrap: wrap; }
+  .nav-settings { position: static; }
+  .nav-settings-options { top: 100%; }
+}
+@media (max-width: 390px) {
+  .top-nav { flex-direction: column; align-items: stretch; }
+  .onboarding-brand { align-self: flex-start; }
+  .top-nav nav { justify-content: space-between; gap: 6px; }
 }
 </style>

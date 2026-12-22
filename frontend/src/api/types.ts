@@ -148,6 +148,13 @@ export interface SceneAsset {
   id: string; sceneType: string; name: string; mediaType: string; width: number; height: number
   location?: string | null; region?: string | null; period?: ScenePeriod | null; skyMask?: SkyMask | null
 }
+/** 独立于游戏进度的已保存图片，所属世界书可能已移除。 */
+export interface ImageLibrary {
+  id: string
+  worldName: string | null
+  typeLabels: Record<string, string>
+  assets: (SceneAsset & { createdAt: string })[]
+}
 /** 当前场景与同世界书的素材。 */
 export interface SceneBackground {
   sceneContextId: string

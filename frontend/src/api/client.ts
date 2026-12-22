@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import type { GmChange, GmOverview, GmQuestion, GmReply } from './types'
 import type { CreationProgress, NarrationStreamEvent, NarrationTurnRequest } from './types'
-import type { ImageJob, ImageSettings, ImageSettingsChange, ImageParameterProfile, ImageProtocol, SceneAsset, SceneBackground, SceneBinding, SceneGeneration, SceneSelection } from './types'
+import type { ImageJob, ImageLibrary, ImageSettings, ImageSettingsChange, ImageParameterProfile, ImageProtocol, SceneAsset, SceneBackground, SceneBinding, SceneGeneration, SceneSelection } from './types'
 import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, RewindResponse, WorldState, NarrativeSettings, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookDraft, WorldbookDetail, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
 
 const apiRoot = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
@@ -65,6 +65,19 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const text = await response.text()
   if (!text) return null as T
   try { return JSON.parse(text) as T } catch { return text as T }
+}
+
+/** 获取各世界书已保存的图片清单。 */
+export function listImageLibraries(): Promise<ImageLibrary[]> {
+  return request('/image-libraries')
+}
+
+/** 构造素材库原图地址。
+ * @param libraryId 素材库标识
+ * @param id 素材标识
+ */
+export function libraryImageUrl(libraryId: string, id: string): string {
+  return `${apiRoot}/image-libraries/${encodeURIComponent(libraryId)}/assets/${encodeURIComponent(id)}/image`
 }
 
 /** 从日志导出接口下载后端生成的 .log 附件。 */

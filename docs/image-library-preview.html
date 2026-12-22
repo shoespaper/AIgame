@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图片素材库 · 交互草图</title>
+<style>
+  body { max-width: 1120px; margin: auto; padding: 14px; background: #0c1318; color: #e9ebe4; font: 15px system-ui; }
+  nav, header, section { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  nav, button, select, input, dialog { padding: 12px; border-radius: 8px; border: 1px solid #2b3c43; background: #131e25; color: inherit; }
+  nav, small { color: #99a6a4; }
+  b { color: #e9ebe4; }
+  header { margin: 32px 0 20px; }
+  h1 { margin: 0 auto 0 0; }
+  button { cursor: pointer; text-align: left; }
+  button:hover { border-color: #c5a96a; }
+  section button { flex: 1; min-width: min(100%, 260px); max-width: 360px; }
+  i { display: block; aspect-ratio: 16/9; margin-bottom: 12px; background: linear-gradient(155deg, transparent 53%, #1d343c 53%), linear-gradient(210deg, transparent 58%, #36545d 58%), linear-gradient(var(--sky), #f0cea6); }
+  dialog { width: min(85vw, 850px); }
+  dialog::backdrop { background: #000b; }
+  small { display: block; margin-top: 6px; }
+  dialog button { float: right; }
+</style>
+<nav><b>AIgame</b> 总览　 创建新冒险　 世界书　 存档 <b>图片素材库</b> 设置</nav>
+<header>
+  <h1>图片素材库</h1>
+  <select aria-label="世界书"><option value="">全部世界书</option><option value="lake">湖之国</option><option value="hill">山间记事</option></select>
+  <input type="search" placeholder="搜索名称、场景类型或地点">
+</header>
+<section>
+  <button data-world="lake"><i style="--sky:#6489aa"></i>静水湖<small>湖之国 · 湖畔 · 白天</small></button>
+  <button data-world="hill"><i style="--sky:#ae584a"></i>雾隐山<small>山间记事 · 山道 · 黄昏</small></button>
+  <button data-world="lake"><i style="--sky:#313d6c"></i>渡口<small>湖之国 · 码头 · 清晨</small></button>
+</section>
+<p hidden>没有匹配的图片。<button>清除筛选</button></p>
+<dialog><button>关闭</button><article></article></dialog>
+<script>
+  const world = document.querySelector('select')
+  const query = document.querySelector('input')
+  const dialog = document.querySelector('dialog')
+  const cards = document.querySelectorAll('section button')
+  /** 按示例世界和文字同步显示匹配卡片。 */
+  function filter() {
+    for (const card of cards) {
+      card.hidden = Boolean(world.value && card.dataset.world !== world.value) || !card.textContent.includes(query.value.trim())
+    }
+    document.querySelector('p').hidden = Boolean(document.querySelector('section button:not([hidden])'))
+  }
+  world.onchange = query.oninput = filter
+  document.querySelector('p button').onclick = () => { world.value = query.value = ''; filter() }
+  for (const card of cards) card.onclick = () => {
+    dialog.querySelector('article').replaceChildren(...card.cloneNode(true).childNodes)
+    dialog.showModal()
+  }
+  dialog.querySelector('button').onclick = () => dialog.close()
+</script>
+</html>

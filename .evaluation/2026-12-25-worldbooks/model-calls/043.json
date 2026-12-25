@@ -1,0 +1,59 @@
+{
+  "index": 43,
+  "started": "2026-12-25T13:29:48.472995+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"knownTypes\":[\"ash-candle-land\",\"canal-night-market-city\",\"coastal-town\",\"desert-well-road\",\"dream-market-city\",\"flooded-tower-city\",\"season-bird-plain\",\"venus-cloud-band\",\"water-cultivation\"],\"draft\":\"# 埃德兰：砂与人的岁月\\n\\n## 砂价\\n\\n魔法靠粉末，不靠天赋。星砂是北境盐沼退潮后结在石上的青白晶霜，刮下来、筛净、封进铅匣。施法者先用炭笔在物体表面画好图线，再沿线条把砂烧掉：烧尽了，事情才成。一撮砂约等于农人半月工钱，修一口井要三撮。于是魔法在埃德兰属于石头、桥、墙和出水的地方，不属于挥拳与奔跑。图线要慢慢画，画到一半被踩乱就全废；法师在乱局里很脆弱，铁匠和持矛的人从不觉得自己多余。\\n\\n## 谁的砂\\n\\n盐工清晨下滩，用木刮板刮霜，指甲缝里一年到头都白。砂由辛格商行按季收购，过秤会计量、抽税，运进王都，再由白塔授照的法师领用。这一整条链子上，谁离了谁都不行：盐工没有铅匣，商行没有船队，法师没有砂。白塔的发照人决定谁能施法，也顺带决定谁家的墙先修。野法师从黑市买砂，烧出过能用的事，也烧出过不能用的代价——他们最便宜的活儿是止牙痛，最贵的活儿是什么呢，各自心里有数。\\n\\n## 寻常人的日子\\n\\n一般人家一年也用不上一次魔法，却比谁都清楚砂的价钱。井坏了，全村按户凑钱；凑不出就出力，把井挖深、填沙、烧炭滤水。伤口靠接骨婆的夹板和止血草，牲畜的病靠牧人传下来的方子，屋顶漏了靠邻人。这些事不写在书里，却是这一带真正的底子。镇上的人看砂价过日子：价贵就多备柴炭，价贱了才敢请法师来给谷仓刻一道防潮线。\\n\\n## 眼下的风声\\n\\n盐沼的潮线一年年抬高，退潮不再退到从前的石台，盐工说“刮不到去年的量”。商行收价跟着涨，白塔把学徒每年的领砂配额砍了一半。一些年轻法师便去竞聘领主家的常驻位置，修渠、验水、替牲畜看诊，一年只管一处；另一些留在村边，有砂就接活，没砂就陪着挖井。\\n\\n## 谁在等谁\\n\\n领主靠砂税与谷仓维持体面，商行靠盐工的手和秤会的印，盐工靠潮水，潮水不认人。于是各人悄悄找路：盐工结伴自己筛砂、私藏铅匣；村长盘算着卖掉那口老钟换一匣砂；白塔里也有人开始低声谈论潮线的事。一个肯听人说话、会看石台的人，在鹿栏、白渡这样的小地方，有时比一袋砂更管用。\"}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.073882,
+  "inputUtf8Bytes": 3149,
+  "response": {
+    "id": "39a897da-9846-4c70-a8b3-54f60accce2d",
+    "object": "chat.completion",
+    "created": 1798205389,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"埃德兰\",\"type\":\"sand-magic-saltmarsh\"}",
+          "reasoning_content": "The draft is a world named 埃德兰 (Edran) — \"埃德兰：砂与人的岁月\". The world name likely \"埃德兰\". Type: a magic-sand / desert-salt-marsh world. Known types: \"desert-well-road\" maybe? Not quite. It's about sand price, saltmarsh, water wells. Custom ID could be \"sand-magic-saltmarsh\" or similar. Let me choose \"sand-magic-marsh\". Hmm, maybe closer to \"desert-well-road\"? The story involves wells and sand trade; but the setting is salt marsh coast, sand magic. I'd go custom: \"sand-magic-saltmarsh\" (starts lowercase, length ok).\n\nName: \"埃德兰\"."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 889,
+      "completion_tokens": 179,
+      "total_tokens": 1068,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 161,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 889
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 1.062,
+  "accountedUpperCny": 0.00321
+}

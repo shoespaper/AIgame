@@ -10,7 +10,6 @@ import com.gameneko.aigame.content.WorldbookDefinition;
 import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.engine.WorldState;
 import com.gameneko.aigame.narrative.SceneDescription;
-import com.gameneko.aigame.narrative.NarrativeSnapshot.SceneHints;
 import com.gameneko.aigame.logging.DiagnosticLog;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
@@ -33,7 +32,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Stream;
 
 /** 管理每局场景、玩家触发的生图任务和同一世界书内共享的背景素材。 */
 @Service
@@ -83,7 +81,7 @@ public final class SceneBackgroundService {
         if (description.typeLabel() != null) registerTypeLabel(instance.worldId(), description.type(), description.typeLabel());
     }
 
-    /** 登记类型首次收到的中文名，使同一世界的界面和后续叙事共用名称。
+    /** 登记类型首次收到的中文名，使同一世界的界面和背景素材共用名称。
      * @param worldId 场景所在的世界书 ID
      * @param type 已校验的场景类型 ID
      * @param label 已校验的中文分类名
@@ -95,24 +93,6 @@ public final class SceneBackgroundService {
         Map<String, String> labels = new LinkedHashMap<>(index.typeLabels());
         labels.put(type, label);
         write(indexPath(libraryId), new Index(index.assets(), index.defaults(), labels));
-    }
-
-    /** 读取当前分类及已有背景类型，供 GM 复用稳定的类型 ID。
-     * @param instance 当前叙事快照对应的权威实例
-     */
-    public synchronized SceneHints hints(GameInstance<?> instance) {
-        Scene scene = read(scenePath(instance.gameId()), Scene.class);
-        String type = scene != null && sameLocation(scene, instance) ? typeOf(scene) : null;
-        Index index = index(key(instance.worldId()));
-        List<String> available = Stream.concat(index.assets().stream().map(Asset::sceneType).sorted(),
-                index.typeLabels().keySet().stream().sorted()).distinct().limit(24).toList();
-        if (type == null && available.isEmpty()) return null;
-        Map<String, String> labels = new LinkedHashMap<>();
-        for (String id : available) {
-            if (index.typeLabels().containsKey(id)) labels.put(id, index.typeLabels().get(id));
-        }
-        if (type != null && index.typeLabels().containsKey(type)) labels.put(type, index.typeLabels().get(type));
-        return new SceneHints(type, available, labels);
     }
 
     /** 读取场景、匹配结果和世界书的可用素材。

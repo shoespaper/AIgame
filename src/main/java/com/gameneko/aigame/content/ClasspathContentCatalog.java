@@ -7,7 +7,9 @@ import com.gameneko.aigame.persistence.FileTemplateRepository;
 import com.gameneko.aigame.persistence.FileWorldbookRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
+import org.springframework.core.io.support.ResourcePatternUtils;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -22,9 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /** 读取并校验内置及用户世界书，并通过模板目录提供机制骨架。 */
 @Component
 public final class ClasspathContentCatalog implements ContentCatalog {
-    private static final Map<String, String> WORLD_RESOURCES = Map.of(
-            "cinder_continent", "classpath:world/worldbooks/cinder_continent.json",
-            "isekai_grey", "classpath:world/worldbooks/cinder_continent.json");
+    private final Map<String, String> worldResources;
     private static final Map<String, String> TEMPLATE_RESOURCES = Map.of(
             "isekai", "classpath:world/templates/isekai.json");
     private final ObjectMapper objectMapper;
@@ -55,8 +55,31 @@ public final class ClasspathContentCatalog implements ContentCatalog {
                                     FileWorldbookRepository worldbookFiles, FileTemplateRepository templateFiles) {
         this.objectMapper = objectMapper;
         this.resources = resources;
+        this.worldResources = bundledWorlds(resources);
         this.worldbookFiles = worldbookFiles;
         this.templateFiles = templateFiles;
+    }
+
+    /** 只登记当前构建实际打包的世界书，允许空目录。
+     * @param resources 应用资源读取器
+     */
+    private static Map<String, String> bundledWorlds(ResourceLoader resources) {
+        Map<String, String> books = new HashMap<>();
+        try {
+            Resource[] files = ResourcePatternUtils.getResourcePatternResolver(resources)
+                    .getResources("classpath*:world/worldbooks/*.json");
+            for (Resource file : files) {
+                String name = file.getFilename();
+                if (name == null || !name.matches("[A-Za-z0-9_-]+[.]json")) continue;
+                String id = name.substring(0, name.length() - ".json".length());
+                if (books.putIfAbsent(id, "classpath:world/worldbooks/" + name) != null) {
+                    throw new WorldContentException("Duplicate worldbook: " + id);
+                }
+            }
+            return Map.copyOf(books);
+        } catch (IOException exception) {
+            throw WorldContentException.unavailable("Unable to list worldbooks", exception);
+        }
     }
 
     /** 返回可复用的 classpath 世界模板。
@@ -84,8 +107,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
     @Override
     /** 返回当前 classpath 中已注册的世界书。 */
     public List<WorldBook> available() {
-        List<String> ids = new ArrayList<>();
-        ids.add("cinder_continent");
+        List<String> ids = new ArrayList<>(worldResources.keySet());
         worldbookFiles.available().stream().filter(id -> !ids.contains(id)).forEach(ids::add);
         return ids.stream().sorted().map(this::worldBook).toList();
     }
@@ -98,8 +120,8 @@ public final class ClasspathContentCatalog implements ContentCatalog {
         cache.remove(worldId);
     }
 
-    /** 按标识读取组合投影并兼容旧存档的世界书别名。
-     * @param worldId 世界书稳定标识或 isekai_grey 旧别名
+    /** 按稳定标识读取世界定义。
+     * @param worldId 世界书稳定标识
      * @return 世界书与模板的兼容投影
      */
     @Override
@@ -108,7 +130,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
             throw new WorldContentException("worldId must not be blank");
         }
         if (!worldId.matches("[A-Za-z0-9_-]+")) throw new WorldContentException("Invalid worldId: " + worldId);
-        if (!WORLD_RESOURCES.containsKey(worldId) && !worldbookFiles.available().contains(worldId)) {
+        if (!worldResources.containsKey(worldId) && !worldbookFiles.available().contains(worldId)) {
             throw new WorldContentException("Unsupported world: " + worldId);
         }
         return cache.computeIfAbsent(worldId, this::load);
@@ -121,8 +143,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
     @Override
     public WorldBook worldBook(String worldId) {
         WorldDefinition definition = world(worldId);
-        String narrativeId = "isekai_grey".equals(worldId) ? "cinder_continent" : worldId;
-        WorldbookDefinition narrative = loadWorldbookData(narrativeId);
+        WorldbookDefinition narrative = loadWorldbookData(worldId);
         return new WorldBook(definition, narrative);
     }
 
@@ -131,7 +152,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
      * @return 未装载引擎素材的世界定义
      */
     private WorldDefinition load(String worldId) {
-        WorldbookDefinition book = loadWorldbookData("isekai_grey".equals(worldId) ? "cinder_continent" : worldId);
+        WorldbookDefinition book = loadWorldbookData(worldId);
         return new WorldDefinition(worldId, book.contentVersion(), book.name(), book.descriptionHint());
     }
 
@@ -182,8 +203,8 @@ public final class ClasspathContentCatalog implements ContentCatalog {
      * @return 叙事世界书
      */
     private WorldbookDefinition loadWorldbookData(String worldbookId) {
-        JsonNode root = WORLD_RESOURCES.containsKey(worldbookId)
-                ? readJson(WORLD_RESOURCES.get(worldbookId), worldbookId) : worldbookFiles.readDocument(worldbookId);
+        JsonNode root = worldResources.containsKey(worldbookId)
+                ? readJson(worldResources.get(worldbookId), worldbookId) : worldbookFiles.readDocument(worldbookId);
         if (root == null || !root.isObject()) throw invalid(worldbookId, "worldbook is missing");
         if (!worldbookId.equals(root.path("_meta").path("world_name").asText())) throw invalid(worldbookId, "worldbook identity mismatch");
         JsonNode setting = object(root, "world_setting", worldbookId);

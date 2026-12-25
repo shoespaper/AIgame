@@ -31,8 +31,7 @@ class NarrativeFeatureTests {
     void narrationLeavesSemanticValidationToEngine() {
         ApGameEngineRuntime engine = new ApGameEngineRuntime();
         var actions = engine.supportedActions();
-        var service = new DefaultNarrationService(prompt -> new NarrativeResponse(
-                "就绪。", new ActionIntent("socialize", "", List.of()), List.of("继续前进")));
+        var service = new DefaultNarrationService(prompt -> new NarrativeResponse(null, new ActionIntent("socialize", "", List.of()), List.of()));
         assertEquals("socialize", service.proposeOnce(request(), actions, null).action().type());
     }
 

@@ -1,0 +1,456 @@
+{
+  "selection": {
+    "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+    "engineId": "ap"
+  },
+  "form": {
+    "profile": {
+      "characterName": "格雷",
+      "age": 16,
+      "gender": "男"
+    },
+    "engineConfig": {
+      "archetype": "swordsman",
+      "difficulty": "adventure"
+    }
+  },
+  "session": {
+    "status": 200,
+    "requestId": "36eed065-d08f-4e7e-8cd3-1535064c48ef",
+    "seconds": 0.016,
+    "body": {
+      "id": "852668bf-4718-4930-a0e6-e18ce9320455",
+      "profileFields": [
+        {
+          "id": "characterName",
+          "label": "姓名",
+          "type": "TEXT",
+          "required": true,
+          "options": [],
+          "minimum": null,
+          "maximum": null,
+          "prompt": "",
+          "optionLabels": {}
+        },
+        {
+          "id": "age",
+          "label": "年龄",
+          "type": "INTEGER",
+          "required": true,
+          "options": [],
+          "minimum": 1,
+          "maximum": 120,
+          "prompt": "",
+          "optionLabels": {}
+        },
+        {
+          "id": "gender",
+          "label": "性别",
+          "type": "TEXT",
+          "required": true,
+          "options": [],
+          "minimum": null,
+          "maximum": null,
+          "prompt": "",
+          "optionLabels": {}
+        },
+        {
+          "id": "background",
+          "label": "角色背景",
+          "type": "TEXT",
+          "required": false,
+          "options": [],
+          "minimum": null,
+          "maximum": null,
+          "prompt": "",
+          "optionLabels": {}
+        }
+      ],
+      "engineFields": [
+        {
+          "id": "archetype",
+          "label": "职业",
+          "type": "TEXT",
+          "required": true,
+          "options": [
+            "swordsman",
+            "mage",
+            "ranger",
+            "alchemist"
+          ],
+          "minimum": null,
+          "maximum": null,
+          "prompt": "",
+          "optionLabels": {
+            "mage": "法师",
+            "alchemist": "炼金术士",
+            "swordsman": "剑士",
+            "ranger": "游侠"
+          }
+        },
+        {
+          "id": "difficulty",
+          "label": "难度",
+          "type": "TEXT",
+          "required": true,
+          "options": [
+            "adventure",
+            "hard",
+            "nightmare",
+            "story"
+          ],
+          "minimum": null,
+          "maximum": null,
+          "prompt": "",
+          "optionLabels": {
+            "hard": "艰难",
+            "story": "叙事",
+            "nightmare": "噩梦",
+            "adventure": "冒险"
+          }
+        }
+      ]
+    }
+  },
+  "validate": {
+    "status": 200,
+    "requestId": "0da0567b-4d53-40ac-bad3-6d02fd935017",
+    "seconds": 0.015,
+    "body": {
+      "version": 1,
+      "setup": {
+        "character": {
+          "name": "格雷",
+          "age": 16,
+          "gender": "男",
+          "background": ""
+        },
+        "engineConfig": {
+          "archetype": {
+            "type": "text",
+            "value": "swordsman"
+          },
+          "difficulty": {
+            "type": "text",
+            "value": "adventure"
+          }
+        }
+      },
+      "profileErrors": {},
+      "engineErrors": {}
+    }
+  },
+  "finalize": {
+    "status": 200,
+    "requestId": "66f41059-9ec4-4e21-a8be-8f46eb8aebe9",
+    "seconds": 21.766,
+    "body": {
+      "game": {
+        "gameId": "game-2539a586-17ab-4ab2-9022-0bd3f42201fd",
+        "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+        "contentVersion": "1.0",
+        "rulesetId": "ap",
+        "rulesetVersion": "baseline-1",
+        "lifecycle": "ACTIVE",
+        "revision": 1,
+        "world": {
+          "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+          "contentVersion": "1.0",
+          "revision": 1,
+          "setting": null,
+          "settingDescription": null,
+          "location": "灰脊哑口客栈",
+          "currentRegion": "灰脊山脊",
+          "mainQuest": null,
+          "day": 1,
+          "time": "上午",
+          "period": "morning",
+          "flags": {},
+          "originScene": "",
+          "deadlineEvents": [],
+          "worldEvents": [],
+          "activePriceModifiers": {}
+        },
+        "character": {
+          "name": "格雷",
+          "age": 16,
+          "gender": "男",
+          "background": ""
+        },
+        "rulesetState": {
+          "player": {
+            "characterName": "格雷",
+            "age": 16,
+            "gender": "男",
+            "archetype": "swordsman",
+            "difficulty": "adventure",
+            "level": 1,
+            "xp": 0,
+            "xpToNext": 100,
+            "strength": 14,
+            "dexterity": 12,
+            "constitution": 12,
+            "intelligence": 8,
+            "wisdom": 9,
+            "charisma": 9,
+            "hpCurrent": 34,
+            "hpMax": 34,
+            "spCurrent": 10,
+            "spMax": 10,
+            "inventory": [
+              {
+                "id": "f73af996-d415-4a47-9c0b-a89c979248bf",
+                "name": "铜币",
+                "type": "currency",
+                "count": 15,
+                "effects": {},
+                "damage": "",
+                "weaponDamageBonus": 0,
+                "armorMitigationBonus": 0
+              },
+              {
+                "id": "2e46e8f9-d333-41cd-b50d-edde05922472",
+                "name": "干粮",
+                "type": "food",
+                "count": 3,
+                "effects": {
+                  "supplyUnits": 1
+                },
+                "damage": "",
+                "weaponDamageBonus": 0,
+                "armorMitigationBonus": 0
+              },
+              {
+                "id": "bbf0f9f0-de05-46e4-ae79-c9bf50bfe275",
+                "name": "基础药水",
+                "type": "consumable",
+                "count": 2,
+                "effects": {
+                  "hpRecovery": 10,
+                  "requiresMissingHp": true
+                },
+                "damage": "",
+                "weaponDamageBonus": 0,
+                "armorMitigationBonus": 0
+              },
+              {
+                "id": "5465082d-ee9d-43b4-839f-283ef93f229a",
+                "name": "短剑",
+                "type": "weapon",
+                "count": 1,
+                "effects": {},
+                "damage": "+2",
+                "weaponDamageBonus": 0,
+                "armorMitigationBonus": 0
+              },
+              {
+                "id": "7bb64759-87b1-4101-ad3a-b5d01d9a2ac2",
+                "name": "皮背心",
+                "type": "armor",
+                "count": 1,
+                "effects": {},
+                "damage": "",
+                "weaponDamageBonus": 0,
+                "armorMitigationBonus": 1
+              }
+            ],
+            "equipment": {
+              "weaponId": "5465082d-ee9d-43b4-839f-283ef93f229a",
+              "armorId": "7bb64759-87b1-4101-ad3a-b5d01d9a2ac2"
+            },
+            "uniqueTalent": {
+              "type": "increase_max_hp",
+              "name": "强健体魄",
+              "description": "提高生命上限。",
+              "awakened": false
+            },
+            "statusEffects": [],
+            "skills": [],
+            "spells": []
+          },
+          "systems": {
+            "questLog": [],
+            "npcs": [],
+            "battle": null,
+            "pendingExchange": null,
+            "hungerLevel": 0,
+            "mealWindowId": "1:daylight",
+            "mealSatisfied": false
+          },
+          "baseBattleAp": 8
+        },
+        "confirmedEvents": [],
+        "actionChoices": [
+          {
+            "id": "use_item:bbf0f9f0-de05-46e4-ae79-c9bf50bfe275",
+            "label": "使用「基础药水」（恢复HP 10，SP 0）",
+            "confirmation": null,
+            "presentation": {
+              "secondary": true,
+              "unavailableReason": "生命已满，不能使用该物品"
+            }
+          }
+        ]
+      },
+      "opening": {
+        "game": {
+          "gameId": "game-2539a586-17ab-4ab2-9022-0bd3f42201fd",
+          "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+          "contentVersion": "1.0",
+          "rulesetId": "ap",
+          "rulesetVersion": "baseline-1",
+          "lifecycle": "ACTIVE",
+          "revision": 1,
+          "world": {
+            "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+            "contentVersion": "1.0",
+            "revision": 1,
+            "setting": null,
+            "settingDescription": null,
+            "location": "灰脊哑口客栈",
+            "currentRegion": "灰脊山脊",
+            "mainQuest": null,
+            "day": 1,
+            "time": "上午",
+            "period": "morning",
+            "flags": {},
+            "originScene": "",
+            "deadlineEvents": [],
+            "worldEvents": [],
+            "activePriceModifiers": {}
+          },
+          "character": {
+            "name": "格雷",
+            "age": 16,
+            "gender": "男",
+            "background": ""
+          },
+          "rulesetState": {
+            "player": {
+              "characterName": "格雷",
+              "age": 16,
+              "gender": "男",
+              "archetype": "swordsman",
+              "difficulty": "adventure",
+              "level": 1,
+              "xp": 0,
+              "xpToNext": 100,
+              "strength": 14,
+              "dexterity": 12,
+              "constitution": 12,
+              "intelligence": 8,
+              "wisdom": 9,
+              "charisma": 9,
+              "hpCurrent": 34,
+              "hpMax": 34,
+              "spCurrent": 10,
+              "spMax": 10,
+              "inventory": [
+                {
+                  "id": "f73af996-d415-4a47-9c0b-a89c979248bf",
+                  "name": "铜币",
+                  "type": "currency",
+                  "count": 15,
+                  "effects": {},
+                  "damage": "",
+                  "weaponDamageBonus": 0,
+                  "armorMitigationBonus": 0
+                },
+                {
+                  "id": "2e46e8f9-d333-41cd-b50d-edde05922472",
+                  "name": "干粮",
+                  "type": "food",
+                  "count": 3,
+                  "effects": {
+                    "supplyUnits": 1
+                  },
+                  "damage": "",
+                  "weaponDamageBonus": 0,
+                  "armorMitigationBonus": 0
+                },
+                {
+                  "id": "bbf0f9f0-de05-46e4-ae79-c9bf50bfe275",
+                  "name": "基础药水",
+                  "type": "consumable",
+                  "count": 2,
+                  "effects": {
+                    "hpRecovery": 10,
+                    "requiresMissingHp": true
+                  },
+                  "damage": "",
+                  "weaponDamageBonus": 0,
+                  "armorMitigationBonus": 0
+                },
+                {
+                  "id": "5465082d-ee9d-43b4-839f-283ef93f229a",
+                  "name": "短剑",
+                  "type": "weapon",
+                  "count": 1,
+                  "effects": {},
+                  "damage": "+2",
+                  "weaponDamageBonus": 0,
+                  "armorMitigationBonus": 0
+                },
+                {
+                  "id": "7bb64759-87b1-4101-ad3a-b5d01d9a2ac2",
+                  "name": "皮背心",
+                  "type": "armor",
+                  "count": 1,
+                  "effects": {},
+                  "damage": "",
+                  "weaponDamageBonus": 0,
+                  "armorMitigationBonus": 1
+                }
+              ],
+              "equipment": {
+                "weaponId": "5465082d-ee9d-43b4-839f-283ef93f229a",
+                "armorId": "7bb64759-87b1-4101-ad3a-b5d01d9a2ac2"
+              },
+              "uniqueTalent": {
+                "type": "increase_max_hp",
+                "name": "强健体魄",
+                "description": "提高生命上限。",
+                "awakened": false
+              },
+              "statusEffects": [],
+              "skills": [],
+              "spells": []
+            },
+            "systems": {
+              "questLog": [],
+              "npcs": [],
+              "battle": null,
+              "pendingExchange": null,
+              "hungerLevel": 0,
+              "mealWindowId": "1:daylight",
+              "mealSatisfied": false
+            },
+            "baseBattleAp": 8
+          },
+          "confirmedEvents": [],
+          "actionChoices": [
+            {
+              "id": "use_item:bbf0f9f0-de05-46e4-ae79-c9bf50bfe275",
+              "label": "使用「基础药水」（恢复HP 10，SP 0）",
+              "confirmation": null,
+              "presentation": {
+                "secondary": true,
+                "unavailableReason": "生命已满，不能使用该物品"
+              }
+            }
+          ]
+        },
+        "narration": "灰脊横在盐沼与内陆之间，低处那条官道够不着的地方，人和骡子只能顺着它的脊背翻过去。格雷十六岁，在这条脊背上长大，认得春天会松动的每一处碎石、夏天会被晒裂的每一块岩板，也认得出家里那两头老骡的叫声。\n\n哑口是脊背中段最窄的一截。他娘在那儿支着半间敞棚，卖烫水、燕麦饼，还有夜里能靠墙睡下的空地方。爷爷个儿不高，年轻时给修路人削桩、续桥板，如今只坐在门槛边，把别人送来修的东西一条一条削平；他不开口说话，耳朵却比谁都灵。妹妹阿禾还小，跑起来比格雷还快。\n\n格雷的日子大半围着这条路转。清早先给骡子添料，再沿栈道往上走一段，把夜里滚下来的碎石挪到路边，摸摸哪块木板该换了，把滚歪的藤筐摆回原处。过路的商队不多，多是上下贩羊毛和陶罐的，偶尔也有提着铅匣的年轻人经过。他对铅匣没什么想法，只知道下过雨之后第几块木板会滑。\n\n变化来得突然。前天，贴着盐沼的那条官道塌了。堤台被泡软，整排石块陷进泥里。盐商的驮子没处可走，只能往上翻灰脊。昨晚天还没黑，他娘还没点灯，院子里就挤进了九个赶骡的人和十二头骡子，驮子一个都没卸下来。他们说垭口东头不知什么时候立起一根木桩，桩上挂着灰布旗，旁边摆了张粗木案，一个扛斧头的男人站在案后，向每个驮子收两枚铜板。那男人说这笔钱记在商行名下，不交就别想过去；还问了他们的姓，说明天比今天要来得更早。\n\n他娘把锅里的水烧到滚，听老凯说完，只问了一句：商行里的人，来问过灰脊这十几户人家没有？老凯摇头。\n\n爷爷把手里削了一半的木头搁下，抬头看门口那条路。\n\n格雷他爹前天下了山，说替人抬一扇窗，到现在还没回来。他娘望着垭口的方向，说要是中午前还不见人影，就得有人上去一趟，看看那根木桩是谁立的，秤上的人凭什么收这笔钱。",
+        "options": [
+          "去垭口看看那面灰布旗。",
+          "先问老凯路上都遇到些什么。",
+          "叫上村里几户一起上垭口。",
+          "守到中午，等娘说的消息。"
+        ],
+        "confirmedEvents": [],
+        "receiptOnly": false,
+        "needsInput": false
+      }
+    }
+  }
+}

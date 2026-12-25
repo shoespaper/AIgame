@@ -1,0 +1,59 @@
+{
+  "index": 32,
+  "started": "2026-12-25T13:18:13.137456+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"draft\":\"# 晏京·灯禁初开\\n\\n晏京依漕渠而建，城中一百零八坊，坊墙夹出窄巷。旧制入夜即闭坊门，犯夜罚铜，鼓声一落街面就空。三年前漕渠改道，南城码头迁走，脚夫、牙行、船工散了小半，铺面空出大片。府尹奏请开夜市，意在「以灯养市」：自今春起，坊门不落锁，夜市戌时开至寅时三刻，摊贩按格交「灯钱」，一季一换签。\\n\\n灯钱与格子成了市井的新规矩。东西两市之外，沿渠石板街划出三百六十格，石灰粉打线，按季抽签定位。抽到当口格的人沾光，格在巷尾的多半赔本；有人把签私下转手，一签能顶半月饭钱。铺主把临街门面租给摊贩、自家搬去后院住，租金涨了，邻里的怨气也涨了。城北宅区的住户关门抵灯，凑钱请人劝散巷口卖汤饼的——这样的摩擦是本季新添的。\\n\\n营生在变。旧年更夫改做「巡灯」，夜里查火烛、看灯架、报时辰，靠饷米和各坊凑的份子过活；从前只在白天做活的成衣匠、补锅匠、糊灯匠，把活计挪到灯下，灯油钱成了新开销，官设油坊的凭签也变抢手。夜里吃食最盛：汤饼、羊杂、糖糕、烫酒，灶火熄得越来越晚。医馆添了夜诊，牙人把摊挪到灯下。渠边旧货摊混进了来路不明的物件，铺兵查夜比从前难，反倒更依赖摊贩之间传的闲话。\\n\\n坊里的日子也跟着改。夜里不再骤然死寂，孩子能就着灯看书，早起的人却要顶着散摊的动静睡。收摊有梆子，三声之后街面须扫净、泔水须倒进渠边汋桶，违者扣签。夜市开到寅时三刻，赶早市的车马就在巷口与收摊人争道。南城坊里聚着新来的人：退了船的船工挑灯卖干货，失了地的人支起煮汤的摊，交不起当口签的往巷子深处钻，和巡灯的人打游击。\\n\\n眼下：这一季的签将换，巷尾摊主正串联，想改抽签的分法；油坊凭签被人倒卖，火烛查得紧；城北住户递了书状，说夜里吵得睡不安稳。有人靠灯吃饭，有人被灯照得心烦；也有人只想在夜里走一走，看看从前不敢走的街。\",\"knownTypes\":[\"ash-candle-land\",\"coastal-town\",\"desert-well-road\",\"dream-market-city\",\"flooded-tower-city\",\"season-bird-plain\",\"venus-cloud-band\",\"water-cultivation\"]}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.07341,
+  "inputUtf8Bytes": 2913,
+  "response": {
+    "id": "85e298a3-b611-4b37-9513-f40d89a1d92c",
+    "object": "chat.completion",
+    "created": 1798204693,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"晏京\",\"type\":\"canal-night-market-city\"}",
+          "reasoning_content": "We need answer only JSON. Need extract world name and stable type ID. Draft title \"晏京·灯禁初开\". World name likely 晏京. Need type from knownTypes or custom. Known types include dream-market-city maybe market city? This is a historical Chinese city with night market opening, canal city. No exact suitable known? \"dream-market-city\" seems market city but not necessarily. We should prioritize same type known if suitable. World is city with night market regulations, could be \"night-market-canal-city\" custom. Need stable type ID format. Name: 晏京. Type: custom like \"canal-night-market-city\". Need only JSON.\n\nCheck knownTypes: ash-candle-land, coastal-town, desert-well-road, dream-market-city, flooded-tower-city, season-bird-plain, venus-cloud-band, water-cultivation. None suitable. \"dream-market-city\" maybe a market city, but this is realistic canal city. Better custom \"canal-night-market-city\" or \"canal-market-city\". Type must start lowercase, 2-64 chars. \"canal-night-market-city\" valid. World name maybe \"晏京·灯禁初开\" or \"晏京\"? Prompt: 使用草案中的世界名; if no named, draft short name. The title includes 晏京·灯禁初开. World name likely 晏京. Should use \"晏京\" as world name. Return {\"name\":\"晏京\",\"type\":\"canal-night-market-city\"}. Ensure JSON only."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 861,
+      "completion_tokens": 332,
+      "total_tokens": 1193,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 317,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 861
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 1.907,
+  "accountedUpperCny": 0.004378
+}

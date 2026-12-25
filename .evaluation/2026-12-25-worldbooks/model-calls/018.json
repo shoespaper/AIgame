@@ -1,0 +1,59 @@
+{
+  "index": 18,
+  "started": "2026-12-25T13:17:42.056239+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"draft\":\"# 维纳斯云带 · 浮空聚落\\n\\n## 天与地\\n在金星上方五十五至六十公里处，气压约等于地球海平面的一倍，气温三十来度，外面是浓硫酸云。真正的工程奇迹不是浮空，而是**舱内空气本身就是浮力**：氮氧混合气比外部的二氧化碳轻；舱壁一旦破裂，先失去的不是氧气，而是升力——城市会往下沉，进入更热、更密的层，直到被压垮。因此“补膜”是这里最受尊敬的工种，人们检查舱壁就像农民检查水坝。\\n\\n云顶的风带着整座城绕行星一圈只需约四个地球日，所以没有真正的日出纪年，只有四天一轮的“漂”。城市不会停留，只能靠改变高度来换风带。\\n\\n## 什么能自产，什么必须从地球来\\n这里阳光充足、能量廉价、二氧化碳近乎无限，碳纤维、塑料、硫酸、硫和玻璃类材料都能自产；**水与氮却无法自产**，主要靠从地球运来的挥发物配额。全城的水在闭环里被循环几百次，每户的水表读数比存款更受关切。“水票”成了本地计价单位，与地球信用并行，汇率看运送船期。\\n\\n## 两代人与一张船票\\n移民时代靠“船票债”启动：抵达者用若干年服务偿还运费。第一代人多是合同工、技师、或想摆脱地球某些处境的人；他们的子女则在密封舱与酸雨之间出生。云生代从未在露天的自然空气里呼吸过，接触过的微生物种类太少，回地球等于走进一个未经消毒的世界。他们也不持本位公民身份，于是形成一种奇特的社会：**在这里工作的人不拥有这里，拥有这里的人不在这里。**平台股份多在地球投资人手里，云生代只能在本地财产（作物、聚合物、维修技能）里积累。\\n\\n## 眼下的变动\\n三件互相牵连的事正在发生，对不同处境的人意义不同：\\n\\n1. **挥发物配额下调。**地球一侧削减了水与氮的出口，船期变长、水票升值。合同工手里的债没减，但按水价折算后等于变相加长；散户开始卖掉金属部件、改种耗水更少的作物。\\n2. **一份新的属地条例。**云生代被列为“常住外来劳工”，不享有平台使用权。少数地球来的一代移民凑钱买下旧平台的股份；本地工人则在维护队里自发互助，并试图让维修工时被正式记录、承认。\\n3. **下层酸蚀速率异常。**气象观测发现低层硫酸浓度上升，几处老平台的外膜更换周期被迫缩短。不致命，却把维护从按班排变成按人排——谁愿意多下几趟，谁在社群里的分量就重些。\\n\\n这些事都不急迫到必须立刻行动：有人去谈船期，有人去修膜，有人去追查浓度变化的源头，有人在自己舱里盘算还差多少水票。谁在意什么，取决于他是谁、欠着什么、还能往哪里去。\",\"knownTypes\":[\"ash-candle-land\",\"coastal-town\",\"desert-well-road\",\"water-cultivation\"]}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.07468,
+  "inputUtf8Bytes": 3548,
+  "response": {
+    "id": "1d6264a2-dd6d-4cf2-b4b2-9adfcf85b16c",
+    "object": "chat.completion",
+    "created": 1798204662,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"维纳斯云带 · 浮空聚落\",\"type\":\"venus-cloud-band\"}",
+          "reasoning_content": "We need answer only JSON. Need extract world name and stable type ID. Draft title \"维纳斯云带 · 浮空聚落\". World name likely \"维纳斯云带\" or title? Need use draft world name. \"维纳斯云带 · 浮空聚落\" could be name. User says extract world name and type ID. Use draft's world name; if正文没有命名，按草案拟定简短名称. Title is name perhaps \"维纳斯云带 · 浮空聚落\". Need type ID. knownTypes none match; custom lowercase starts letter, 2-64 chars. Something like \"venus-cloud-band\". Need only {\"name\":\"维纳斯云带 · 浮空聚落\",\"type\":\"venus-cloud-band\"}? Ensure JSON object. World name <=200. Type valid. Could use \"venus-cloud-band\" (letters hyphens). Need no extra."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 889,
+      "completion_tokens": 208,
+      "total_tokens": 1097,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 186,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 889
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 1.282,
+  "accountedUpperCny": 0.003442
+}

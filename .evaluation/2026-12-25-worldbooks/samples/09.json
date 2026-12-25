@@ -1,0 +1,26 @@
+{
+  "input": "我想在一座蒸汽动力的移动城市冒险。主角叫阿禾，是见习报务员，开场在车尾电报室。其他的我还没定。",
+  "start": {
+    "status": 200,
+    "requestId": "3927dbbd-47d4-4985-8f40-b9956be27e23",
+    "seconds": 0.015,
+    "body": {
+      "id": "b6c65f1d-527f-4b19-ae20-087725f37323",
+      "turn": {
+        "reply": "",
+        "draft": "",
+        "version": 0,
+        "done": false
+      }
+    }
+  },
+  "answer": {
+    "status": 422,
+    "requestId": "12431812-e80b-4721-b332-137754c68f27",
+    "body": {
+      "error": "五轮尝试后仍未得到通过验收的草案，已保留本轮输入。",
+      "code": "WORLD_DRAFT_ATTEMPTS_EXHAUSTED",
+      "requestId": "18d220a5-d32b-44f9-a00e-bb3f451df153"
+    }
+  }
+}

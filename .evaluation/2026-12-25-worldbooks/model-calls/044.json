@@ -1,0 +1,59 @@
+{
+  "index": 44,
+  "started": "2026-12-25T13:30:02.871567+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"knownTypes\":[\"ash-candle-land\",\"canal-night-market-city\",\"coastal-town\",\"desert-well-road\",\"dream-market-city\",\"flooded-tower-city\",\"sand-magic-saltmarsh\",\"season-bird-plain\",\"venus-cloud-band\",\"water-cultivation\"],\"draft\":\"# 九层之上\\n\\n## 水是怎么来的\\n\\n四十年前那场雨下了十九天。上游三座水库一座接一座溃开，正赶上那几年海岸的高潮异常偏大，澜城半个月内沉到了九层窗台。幸存的人按“落水那年”算日子，此后出生的人只说“那之前”。\\n\\n## 现在的水面\\n\\n城心的水位常年停在九层窗台下一点，暴雨过后多半涨一到两层，退水却要等七八天。地铁和海底隧道成了看不见的暗渠，把水从北边引向南边，又在几个旧施工口倒灌回来，楼与楼之间的水流说变就变。楼是岛，楼顶是地：楼顶平台、露台和高层的连廊撑起了全部的日常生活。\\n\\n## 楼里怎么活\\n\\n楼顶铺碎石、砌池子，雨季接水存进楼顶水塔；多余的水养浮筏上的鱼和蚌。谁管着塔，谁说话就有人听，所以每栋楼的水塔份额可以折算、可以转让，也能作为借钱的抵押。吃的东西大多靠雨季平台上的菜畦和楼间水域里的贝类，肉是稀罕物。\\n\\n打捞是另一条活路。旧世界的铜管、电线、轴承、工具和没失效的药都还在水下，能换钱。打捞队用改装的旧消防呼吸器下潜，最怕的是“水锈”——在水里磨了四十年的钢筋折断处、卡在门框里的铁皮——还有上浮太急伤人耳朵的病。楼越老，能捞的越多，也越不能碰。\\n\\n修楼的人被叫作敲骨人。他们沿着每栋楼的外墙敲打，听钢筋锈到什么程度，在桥索和承重墙上做记号。这一行既被需要，也不受欢迎：敲出毛病来的楼，住户要搬，租金要跌。\\n\\n## 谁靠谁\\n\\n几栋相邻的楼用索桥、浮桥和缆绳串成一排，排与排之间只能坐船。船夫认路，知道哪条水道今天能过、哪个口子会抽水倒灌。锂电、盐、焊好的铜件在排里能当交换的东西，但真正稳的是水塔份额和泊位。泊位就那么几个，船多的时候要排队，排里的人要照应排里的船。\\n\\n## 最近的变化\\n\\n近三年，雨季的最高水位每年比前一年高出一层多，退得也慢。观测的人说这不是海在涨，是城北地铁和管廊的回水口被淤泥和旧钢板堵死了，水只能从别的口子进来。要清就得有人下去，工程不小，而且先是哪几栋楼的低层被水泡着、后是哪几栋——排里已经为此争吵。\\n\\n另一件事是南边几栋老楼的墙皮大片剥落，敲骨人说要拆顶减重，不然雨季一来会歪。拆顶就少了一层住的地方，也少了屋顶的菜畦，那些楼里的人正在打听别处还收不收人、要什么价钱。\\n\\n水在涨，楼在旧，日子还得在九层上面照常过下去。\"}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.074548,
+  "inputUtf8Bytes": 3482,
+  "response": {
+    "id": "fa118880-8cc3-439d-bcad-1230c9745c8e",
+    "object": "chat.completion",
+    "created": 1798205403,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"九层之上\",\"type\":\"flooded-tower-city\"}",
+          "reasoning_content": "世界名：九层之上。类型：这明显是 flooded-tower-city，flooded tower city 被淹的楼城。使用 knownTypes 中的 \"flooded-tower-city\"。名称不超过200字符。返回 JSON。"
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 944,
+      "completion_tokens": 67,
+      "total_tokens": 1011,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 50,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 944
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 0.781,
+  "accountedUpperCny": 0.002424
+}

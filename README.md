@@ -166,7 +166,7 @@ aigame.templates.enabled=false
 | `data/scene-backgrounds/` | 场景图片、预览与背景绑定。 |
 | `logs/dev/` | 应用、HTTP、游戏、模型摘要与模型原文独立滚动。 |
 
-内置内容位于 `src/main/resources/`：世界书为 `world/worldbooks/cinder_continent.json`，世界模板为 `world/templates/isekai.json`，AP 预置规则为 `rulesets/ap/template-rules.json`。
+内置内容位于 `src/main/resources/`：正式包不预置世界书，新世界可通过对话构建。世界模板为 `world/templates/isekai.json`，AP 预置规则为 `rulesets/ap/template-rules.json`。
 
 模型密钥保存在本地设置文件中，不应随代码提交。模型调用日志包含实际发送的提示词、用户消息和回复原文，分享日志前请检查其中的个人内容与世界设定。
 
@@ -192,14 +192,16 @@ flowchart LR
     GM --> Intent[结构化行动意图]
     Intent --> Rules[服务端校验与规则结算]
     Rules --> Save[保存确认状态与事件]
-    Save --> Describe[GM 描写确认结果]
+    Save -->|纯叙事且更新原样确认| Web
+    Save -->|规则结算或需要纠正| Describe[GM 描写确认结果]
     Describe --> Web
 ```
 
 ### 状态与叙事的边界
 
 - **服务端状态是规则依据。** 客户端提交行动或选项标识，不能直接提交任意状态补丁。请求通过 `expectedRevision` 与当前存档修订号核对，避免按过期状态执行。
-- **同一回合只结算一次。** 结算后使用已确认的快照和事件生成描写。连接中断沿用原回合标识，描写失败只重试描写；最终失败时，系统回执说明行动已结算，玩家可以继续。
+- **开场和普通回合共用分支。** 纯叙事直接提交正文和选项。服务端原样确认更新且没有先前的拒绝时，直接展示这份正文。涉及规则行动时，GM 提交意图并将 `narration` 设为 `null`，等服务端确认结果后再写正文。更新被过滤或本轮有拒绝记录时，也按确认事实重新描写。
+- **同一回合只结算一次。** 连接中断沿用原回合标识，描写失败只重试描写。最终失败时，系统回执说明行动已结算，玩家可以继续。
 - **世界与引擎独立。** 世界书描述设定并提供通用初始化字段；引擎拥有专用字段、类型化状态、动作校验与结算。通用层通过 `ActionIntent` 传递意图，未选择引擎时拒绝引擎专属动作。
 - **直接操作与文本共用规则。** 按钮绑定服务端提供的结构化行动，提交时重新核对当前状态；自然语言提出的同类行动也进入相同的引擎结算流程。
 
@@ -228,7 +230,7 @@ AIgame/
 │   ├── src/stores/          # 游戏、世界构建与显示状态
 │   └── src/views/           # 首页、游戏、世界书与设置页面
 ├── src/main/java/           # 后端各模块
-├── src/main/resources/      # 内置世界书、模板与 AP 规则
+├── src/main/resources/      # 模板与 AP 规则
 ├── src/test/java/           # 规则、协议、存档与架构测试
 ├── docs/                   # 功能设计、交互原型与专项说明
 ├── evals/                  # 人工与模型链路评估脚本

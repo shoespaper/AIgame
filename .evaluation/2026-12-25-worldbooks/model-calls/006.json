@@ -1,0 +1,59 @@
+{
+  "index": 6,
+  "started": "2026-12-25T13:17:06.207983+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"draft\":\"# 菱川\\n\\n菱川是水网上的江南：湖连荡，荡连渠，渠从人家后门过。此地修行离岸就散——灵气不浮在云里，沉在淤泥、芦根与秧水底，当地人叫它「水息」。想在菱川有一点身手，就得有一份和水打交道的生活：种田、撑船、掏泥、守堰。\\n\\n## 水息从哪里来\\n\\n水息随水走，也随节气走。春水上来时水息最厚，秧门一开，田里那层薄水便是最好的修炼场；夏汛急，水息被冲散，只有把船身压稳的人才捞得住；秋冬水落，塘底淤泥里反倒积了沉息，挖塘的人比打坐的人更懂这个。\\n\\n因此菱川人修的是「水性」：身子记住水位、流势与节气的节奏，而不是记住口诀。撑船的人能借一船之力压住急流，田户能让一亩水按自己的心思涨落，掏泥的能在浑水里待得比常人久。做得好的人不必闭眼静坐，他伸手试一下水温就知道今年该什么时候放水。\\n\\n靠水久了，人会有一点异于常人的地方，多半很细：老船户看浪不看天，堰户让塘埂百年不塌，渔人能在暗水里摸到别人摸不到的东西。这是本事，不是威风。\\n\\n## 谁管着水\\n\\n菱川没有谁说了算，只有水权与堰闸。\\n\\n- **堰户**：守着一段堰、一道闸。闸门开半尺还是一条缝，就是一季田的收成。他们靠水权吃饭，也因水权招怨，所以格外看重规矩与脸面。\\n- **田户**：种菱、种稻、养鱼。田契上写的不只是亩数，还有每年能取多少水。水不够，田便不是田。\\n- **船户**：水路上的行会。运粮、运秧、运砖瓦，靠的是熟识的河汊和几处可泊的水口。他们与水路上的庙祝、堰户都有往来，欠的是人情，还的是水脚钱。\\n- **庙祝**：水神庙的香火不只为求平安。谁家何时放水、哪段渠该清淤，村里人常在庙里议定，庙祝记在簿上，成了凭据。\\n- **掏泥人**：最卑也最不可少。塘要清，渠要通，淤积无人清理，水息就薄了。他们的活计又脏又险，却握着菱川真正的底子。\\n\\n这几种人彼此依赖，也彼此牵制：堰户不放水，田户要饿；船户不肯走，渠里的淤泥便运不出去。\\n\\n## 水变了\\n\\n近二十来年，上游来水少而清。水清倒好，可水少、沙也少，渠底不再年年添新泥，老塘反而被洗得更深，水息跟着薄下去。老人们按旧节令放水，禾苗照旧长，收成也还行，但田户发现自己的身子没以前那么听使唤了。\\n\\n于是有了几种打算。有人想凿一条渠引上游活水，把水息重新灌回来；有人主张封田沉塘，让淤泥再有几年时间积攒回去，可封田意味着整整几年没有收成；船户们则嫌水浅，行船费时，想涨水脚钱，又怕田户不肯出。谁都有道理，谁都要别人先退一步。\\n\\n## 眼下\\n\\n眼下正是换季。田户在盘算自己还能等几年，堰户被催得紧，船户在清点哪个河汊还能走。有人照着父辈的老法子照旧过活，有人私下打听凿渠一事的门路，也有人在庙里听了一耳朵，没有说出口。\\n\\n水息只认活计，不认出身：撑得住船、养得好田、清得动渠，就有人听你说话。菱川的日子一向是慢的，可这十几年的水，慢得跟往年不一样了。\",\"knownTypes\":[]}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.07548,
+  "inputUtf8Bytes": 3948,
+  "response": {
+    "id": "5a437287-e9bb-4841-8b3d-e2bc28c7237b",
+    "object": "chat.completion",
+    "created": 1798204626,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"菱川\",\"type\":\"water-cultivation\"}",
+          "reasoning_content": "We need answer only JSON. Need identify world name from draft: 菱川. Type ID custom. Need stable type id lowercase start total 2-64. Subject is water-network Jiangnan cultivation, water息. Need choose type id. No knownTypes. Could be \"water-cultivation\" or \"jiangnan-water-cultivation\". Need likely generic. Since only return name and type. \"菱川\" and type id. Ensure valid. Maybe \"water-cultivation\". Starts lowercase, length 17? w a t e r (5) hyphen (6) cultivation 11 =>17. Good. Could be \"water-cultivation-world\". Better concise. Return JSON object."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 1121,
+      "completion_tokens": 156,
+      "total_tokens": 1277,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 142,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 1121
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 1.656,
+  "accountedUpperCny": 0.00349
+}

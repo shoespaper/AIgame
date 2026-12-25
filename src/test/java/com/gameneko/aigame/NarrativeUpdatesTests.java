@@ -64,9 +64,9 @@ class NarrativeUpdatesTests {
         repository.save(initial);
         assertEquals(List.of("石桥镇"), initial.worldState().visitedLocations());
         var responses = new ArrayDeque<>(List.of(
-                response(Map.of("location", text("古堡"), "region", text("雾谷废墟"), "name", text("新世界"))), response(Map.of()),
+                response(Map.of("location", text("古堡"), "region", text("雾谷废墟"), "name", text("新世界"))),
                 response(Map.of("location", text("石桥镇"), "region", new InitializationValue.Flag(false), "time", text("黄昏"))), response(Map.of()),
-                response(Map.of("visitedLocations", text("古堡"), "mainQuest", text("寻找钥匙"))), response(Map.of())));
+                response(Map.of("visitedLocations", text("古堡"), "mainQuest", text("寻找钥匙")))));
         var service = service(repository, responses);
         var first = service.narrate("travel", 0, "去古堡", "zh-CN");
         assertEquals(1, first.instance().revision());
@@ -91,9 +91,9 @@ class NarrativeUpdatesTests {
         WorldState world = new WorldInitializationService(catalog).initialize("isekai_grey");
         GameInstance<?> initial = GameInstance.narrativeOnly("opening", world);
         var responses = new ArrayDeque<>(List.of(
-                response(Map.of("location", text("石桥镇"), "region", text("town"))), response(Map.of()),
+                response(Map.of("location", text("石桥镇"), "region", text("town"))),
                 response(Map.of("region", new InitializationValue.IntegerNumber(1), "weather", text("雨"), "season", text("冬"),
-                        "unknown", text("无效")))));
+                        "unknown", text("无效"))), response(Map.of())));
         var service = service(repository, responses);
         NarrativeApplicationService.NarratedTurn opening = service.prepareOpening(initial, "zh-CN");
         assertEquals(1, opening.instance().revision());
@@ -130,7 +130,7 @@ class NarrativeUpdatesTests {
 
         repository.failNextSave = true;
         assertThrows(GamePersistenceException.class, () -> flow.confirm(started.id(), checked.version()));
-        assertEquals(3, openingCalls.get());
+        assertEquals(2, openingCalls.get());
         assertEquals(0, repository.writes);
         GameInstance<?> prepared = repository.lastAttempt;
         assertEquals(1, prepared.revision());
@@ -144,7 +144,7 @@ class NarrativeUpdatesTests {
             assertSame(first, flow.confirm(started.id(), checked.version()));
             assertSame(prepared, first.instance());
             assertEquals("石桥镇", repository.load(prepared.gameId()).orElseThrow().worldState().location());
-            assertEquals(3, openingCalls.get());
+            assertEquals(2, openingCalls.get());
             assertEquals(1, repository.writes);
         }
     }
@@ -222,7 +222,7 @@ class NarrativeUpdatesTests {
         assertEquals(saved.character(), disk.load(saved.gameId()).orElseThrow().character());
         assertEquals("冒险开始。", result.opening().narration());
         assertEquals(6, proposals.get());
-        assertEquals(3, openingCalls.get());
+        assertEquals(2, openingCalls.get());
         assertEquals(1, repository.writes);
         assertEquals("isekai", registry.world(saved.gameId()).path("template_id").asText());
     }
@@ -271,8 +271,7 @@ class NarrativeUpdatesTests {
                         "gender", text("未指定"), "archetype", text("swordsman"), "difficulty", text("adventure")));
         var repository = new CountingRepository(initial);
         var action = new ActionIntent("rest", "", List.of());
-        var responses = new ArrayDeque<>(List.of(new NarrativeResponse("你在古堡休息。", action, List.of("观察四周"),
-                Map.of("location", text("古堡"), "region", text("ruins"))),
+        var responses = new ArrayDeque<>(List.of(new NarrativeResponse(null, action, List.of(), Map.of("location", text("古堡"), "region", text("ruins"))),
                 new NarrativeResponse("你已经休息完毕。", null, List.of("观察四周"))));
         var turn = service(repository, responses).narrate("combined", 0, "休息", "zh-CN");
         assertEquals(1, turn.instance().revision());
@@ -293,8 +292,8 @@ class NarrativeUpdatesTests {
                 .applyNarrativeTurn("no-engine", 0, action, Map.of("location", text("错误地点"))));
         assertEquals(0, narrative.writes);
 
-        responses.add(new NarrativeResponse("你想休息。", action, List.of("观察四周")));
-        responses.add(new NarrativeResponse("你又休息了一次。", action, List.of("观察四周")));
+        responses.add(new NarrativeResponse(null, action, List.of()));
+        responses.add(new NarrativeResponse(null, action, List.of()));
         NarrativeApplicationService.NarratedTurn fallback = service(repository, responses)
                 .narrate("combined", 1, "再休息一会儿", "zh-CN");
         assertEquals(2, fallback.instance().revision());

@@ -1,0 +1,13 @@
+{
+  "world_setting": {
+    "template_id": "isekai",
+    "type": "isekai",
+    "world_desc_hint": "仅用于后端规则测试。",
+    "world_name_hint": "测试世界"
+  },
+  "_meta": {
+    "version": "1.0",
+    "world_name": "cinder_continent",
+    "template_id": "isekai"
+  }
+}

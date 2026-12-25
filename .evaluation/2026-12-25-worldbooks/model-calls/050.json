@@ -1,0 +1,59 @@
+{
+  "index": 50,
+  "started": "2026-12-25T13:32:18.007526+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"knownTypes\":[\"ash-candle-land\",\"canal-night-market-city\",\"coastal-town\",\"desert-well-road\",\"dream-market-city\",\"flooded-tower-city\",\"sand-magic-saltmarsh\",\"season-bird-plain\",\"venus-cloud-band\",\"water-cultivation\"],\"draft\":\"# 辘轳号\\n\\n## 轮上的城\\n\\n辘轳号的底下是两座主锅炉、一排铁轮和一整条城市：磨坊、铁作坊、布坊、商铺、成排的板房，全都钉在同一条铅灰色的底盘上。\\n\\n它非走不可，因为城底的煤仓与压水柜合起来只够走两百里。八代人前，这一带的地下煤脉挖尽，深井的水也退了，留给后人的只有一整套现成的东西：锅炉、齿轮、还有一条盘了六百里、闭合回环的旧铁路。于是城沿着它走，七十天一循环，在六处接水站停下，换煤换水。\\n\\n城停时，全城开工，开窑、开市、修轮；城行时，全城省火，连灯都要点小一号。城里人不说钟点，说“站钟”和“行钟”——现在是行钟上的哪一段，比现在是几点更要紧。\\n\\n## 谁靠谁吃饭\\n\\n车头是司炉、辙工、锅炉师的地盘，他们定城的节奏，也定城的脾气。城身里的作坊在停站日做买卖，货卖给沿路不随城走的散居户；散居户则以粮、皮子、从浅层掏来的碎煤，换城里的铁器、药和盐。\\n\\n车尾是电报室。天线只能在车尾，离锅炉的电磁噪声最远。报务员在城里不算体面人，却攥着最要紧的东西：下一站落在行钟的哪一段、还能换多少煤、前路哪段轨沉了、哪家货栈肯出价。城里人自己讲站钟、行钟，可电报要与各站上的钟对得上，所以站码簿里一律记钟点，报务员开口也是钟点——这是全城少数几个说点数的行当。\\n\\n## 车尾的震动\\n\\n越往车尾颠得越狠。报务室的桌脚下垫了三层旧毡，电键还是会在城行时跳。老报务员听得出行的时序：震动一沉，是爬坡；一散，是辙工换了道。城里人说，车尾的人最早知道坏事——因为报从车尾发出去，也从车尾收进来。\\n\\n## 眼下的风声\\n\\n这一轮有两桩事，一桩明，一桩不明。明的是第三接水站的井位比去年又落了一截，站上已经放出话来，水要加价。不明的是第三与第四站之间那一段老轨，去年冬天传是冻裂了，至今没人敢说修了没有。车头的人想省煤多停一天，城身的人怕货压在仓里烂掉，散居户则盯着城会不会干脆跳过他们那一段。\\n\\n## 阿禾\\n\\n阿禾是见习报务员，此刻守在车尾的电报室：一副电键、一本翻烂了的站码簿、半截铅笔、一盏点小一号的灯。门外的城正在行进或停着，桌上压着该发还没发的报。这里每天收到的字，比城里任何一间屋子都多，也都不归阿禾处置。\"}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.07433,
+  "inputUtf8Bytes": 3373,
+  "response": {
+    "id": "31d91c93-d240-4c23-b49e-44f833c70536",
+    "object": "chat.completion",
+    "created": 1798205538,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"辘轳号\",\"type\":\"rail-city\"}",
+          "reasoning_content": "We need answer only JSON object. Need extract world name and type ID. Draft title \"# 辘轳号\". World name likely 辘轳号. Stable type ID choose knownTypes? This is moving city on rails? Known types include maybe canal-night-market-city, flood etc no. Custom ID must lowercase start, length 2-64. Need concise. \"rail-city\"? Start lowercase, 8 chars, valid. Could use \"moving-rail-city\" maybe. Prefer no known exact. Name: 辘轳号. Type: \"rail-city\" or \"itinerant-rail-city\". Need only JSON."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 946,
+      "completion_tokens": 149,
+      "total_tokens": 1095,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 134,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 946
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 0.985,
+  "accountedUpperCny": 0.003084
+}

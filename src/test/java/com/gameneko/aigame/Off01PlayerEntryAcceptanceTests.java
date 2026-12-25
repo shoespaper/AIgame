@@ -316,7 +316,7 @@ class Off01PlayerEntryAcceptanceTests {
     /** 创建本组模拟提案。
      * @param action 模型桩提交的结构化动作
      */
-    private NarrativeResponse response(ActionIntent action) { return new NarrativeResponse("准备按玩家意图执行，效果以结算为准。", action, List.of("查看背包", "继续前进", "观察周围")); }
+    private NarrativeResponse response(ActionIntent action) { return new NarrativeResponse(null, action, List.of()); }
 
     /** 创建精确使用意图。
      * @param itemId 当前物品 ID

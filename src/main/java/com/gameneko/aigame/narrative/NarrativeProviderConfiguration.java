@@ -81,13 +81,13 @@ public class NarrativeProviderConfiguration {
     /** 期望模型输出的叙事 JSON 结构描述，供 json_object 模式下模型对齐字段。 */
     private static final String NARRATIVE_SCHEMA = """
             Respond with a single JSON object containing these four required fields (use [] for empty options and {} for empty updates):
-            1. "narration": a string of narrative text.
+            1. "narration": complete narrative text when action is null; JSON null for an engine action.
             2. "action": %s
             3. "options": an array of short strings, each a suggested next action for the player (each at most %d characters, including punctuation).
             4. "updates": %s
             Output length guidance and structural limits:
-            - narration: normally 300 to 600 Chinese characters, including opening scenes. Important dialogue or scene transitions may extend to 1000.
-            - options: at most 4 items.
+            - narration: normally 300 to 600 Chinese characters, opening scenes may use up to 1000. Important dialogue or scene transitions may extend to 1000.
+            - options: 1 to 4 items with text. For an engine action use [] and omit scene.
             Optional disposition: "propose" (default), or "needs_input" for clarification. needs_input requires action=null, updates={}, no scene field; do not narrate completed actions.
             Start the reply immediately with `{"narration":` and end with `}`. Output only the JSON object, with no Markdown or leading whitespace.
             """;

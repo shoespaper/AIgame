@@ -1,0 +1,59 @@
+{
+  "index": 9,
+  "started": "2026-12-25T13:17:13.788953+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"draft\":\"# 灰烛之地\\n\\n## 法术的价钱\\n\\n这里人人都知道魔法是真的，也都知道它贵。施法要烧“烛髓”：它是地脉深处凝成的一种琥珀色膏脂，只出在几座山根的矿脉里。采掘时，矿工要在闷热的坑道里凿，提纯时则要七天七夜不灭火。拇指大的一撮烛髓，够一间屋子暖上一整夜，也抵得上一名陶匠二十天的收入。所以它从来不是天赋的施展，更是货物：有市价，会涨，会跌。买不起，就施不了法。\\n\\n## 出得起钱的人\\n\\n领主在城门上挂一道护兽咒，一年要耗掉三百撮烛髓；教会用它施治伤与驱疫，按次收取香火钱；大商行的车队雇一位“带火的人”同行，路上野兽不近。施法的人身上常挂一串小琉璃瓶，人们见了会让路——那几只瓶子里装的，或许够普通人家吃三年。\\n\\n## 学徒\\n\\n想学施法，先得交得起练手用的烛髓。一位师傅带三个徒弟，两个是商行的儿子，一个是教会收养的孤儿；徒弟练废一撮，师傅的脸色就像丢了半年的进项。乡下的孩子只能拿土咒凑数：用牲畜的血和自身的冷热来抵，效力只有烛髓的十分之一，施完当夜发热打抖，只有硬骨头的老人才肯用。\\n\\n## 其他人的活法\\n\\n买不起的人就自己想办法。照明用羊油蜡烛和鲸油灯，一千支也不值一撮烛髓；治病找草药妇、接骨匠和剃头拔牙的师傅；契书不靠咒术担保，靠两个街坊当见证人，再加一道火漆。城里因此多了一门好生意：代写契书、代找证人。手艺人都信一句话：咒会失效，手上的活不会。陶匠的釉、绳匠的麻结、渡船人看水纹的眼力，都比符咒牢靠。邻里也由此亲密：谁家孩子半夜发热，请不起药师，就先抱去隔壁老妇人那里。\\n\\n## 眼下的变化\\n\\n北边的第三矿脉去年冬天塌了，死了四十来个矿工，出不来东西。三个月里烛髓涨了三成。\\n\\n各处受的影响并不一样。城门的护兽咒由领主掏钱，还撑得住；商行的护路咒减了一半，山道上的货车如今只肯结伴同行，行会抬高了护送费，脚夫和短工的活儿反倒多了些。教会的治伤香火钱跟着涨，乡下人更多去寻草药妇，草药妇的生意好了，心里却不踏实：她治不了的还是得往城里送。囤着烛髓的谷商闭门不出，只肯见熟人。也有人说，三十里外的旧矿坑还有没掘尽的余脉，只是那地方归谁，纠纷还没理清。\",\"knownTypes\":[\"coastal-town\",\"water-cultivation\"]}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.073892,
+  "inputUtf8Bytes": 3154,
+  "response": {
+    "id": "0dc7f883-3036-4c98-83b6-e67f71d8d1e9",
+    "object": "chat.completion",
+    "created": 1798204634,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"灰烛之地\",\"type\":\"ash-candle-land\"}",
+          "reasoning_content": "We need answer only JSON. Need extract world name and stable type ID. Draft named 灰烛之地. type likely custom, no known fit. Need lowercase English start total 2-64. Could use \"ash-candle-land\" or \"grey-candle-lands\". Need think stable type ID descriptive. \"candle-marrow-economy\"? We only return name and type. World name exactly 灰烛之地. Type ID custom. Maybe \"ash-candle-land\" fits. Ensure lowercase letters hyphens. Return JSON only."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 846,
+      "completion_tokens": 125,
+      "total_tokens": 971,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 110,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 846
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 0.828,
+  "accountedUpperCny": 0.002692
+}

@@ -15,7 +15,6 @@ import java.util.Map;
  * @param worldbook 可空的世界书叙事设定
  * @param templateMaterials 可空的创作素材
  * @param character 已确认的通用角色资料，世界模板提案阶段为空
- * @param sceneHints 可空的当前场景及素材类型参考
  * @param turnResult 可空，仅结果描写阶段提供的服务端本轮依据
  * @param agreements 玩家确认的本局叙事约定
  */
@@ -23,17 +22,16 @@ public record NarrativeSnapshot(WorldView world,
                                 List<ConfirmedEvent> confirmedEvents, Object engineProjection,
                                 WorldbookDefinition worldbook,
                                 @JsonInclude(JsonInclude.Include.NON_NULL) Object templateMaterials, CharacterProfile character,
-                                @JsonInclude(JsonInclude.Include.NON_NULL) SceneHints sceneHints,
                                 @JsonInclude(JsonInclude.Include.NON_NULL) TurnResult turnResult,
                                 @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> agreements) {
     /** 只附加玩家已经确认的约定，私聊内容不进入正式上下文。
      * @param rules 当前分支的有效约定
      */
     public NarrativeSnapshot withAgreements(List<String> rules) {
-        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, worldbook, templateMaterials, character, sceneHints, turnResult, rules);
+        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, worldbook, templateMaterials, character, turnResult, rules);
     }
 
-    /** 创建尚未附带场景类型的快照。
+    /** 创建尚未附带结算结果的快照。
      * @param world 世界动态视图
      * @param confirmedEvents 已确认事件
      * @param engineProjection 可空的引擎中立展示投影
@@ -43,7 +41,7 @@ public record NarrativeSnapshot(WorldView world,
      */
     public NarrativeSnapshot(WorldView world, List<ConfirmedEvent> confirmedEvents, Object engineProjection,
                              WorldbookDefinition worldbook, Object templateMaterials, CharacterProfile character) {
-        this(world, confirmedEvents, engineProjection, worldbook, templateMaterials, character, null, null, List.of());
+        this(world, confirmedEvents, engineProjection, worldbook, templateMaterials, character, null, List.of());
     }
     /** 创建不附带世界书资料的快照。
      * @param world 世界动态视图
@@ -72,36 +70,22 @@ public record NarrativeSnapshot(WorldView world,
      * @return 附带叙事设定的新快照
      */
     public NarrativeSnapshot withWorldbook(WorldbookDefinition setting) {
-        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, setting, templateMaterials, character, sceneHints, turnResult, agreements);
+        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, setting, templateMaterials, character, turnResult, agreements);
     }
 
     /** 补充确认阶段登记的世界创作素材。
      * @param materials 世界类型对应的叙事素材
      */
     public NarrativeSnapshot withMaterials(Object materials) {
-        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, worldbook, materials, character, sceneHints, turnResult, agreements);
-    }
-
-    /** 附加背景匹配类型供 GM 在同类场景复用。
-     * @param hints 当前场景和可复用类型，可为空
-     */
-    public NarrativeSnapshot withSceneHints(SceneHints hints) {
-        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, worldbook, templateMaterials, character, hints, turnResult, agreements);
+        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, worldbook, materials, character, turnResult, agreements);
     }
 
     /** 附加服务端本轮结果，只用于正式描写。
      * @param result 本轮确认事实和未执行原因
      */
     public NarrativeSnapshot withTurnResult(TurnResult result) {
-        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, worldbook, templateMaterials, character, sceneHints, result, agreements);
+        return new NarrativeSnapshot(world, confirmedEvents, engineProjection, worldbook, templateMaterials, character, result, agreements);
     }
-
-    /** 供 GM 选用的场景类型参考。
-     * @param currentType 可空的当前类型 ID
-     * @param availableTypes 当前世界可复用的类型 ID
-     * @param typeLabels 当前及可复用类型已登记的中文名
-     */
-    public record SceneHints(String currentType, List<String> availableTypes, Map<String, String> typeLabels) {}
 
     public record WorldView(long day, String time,
                             String location, String region,

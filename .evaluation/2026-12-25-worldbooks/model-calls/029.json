@@ -1,0 +1,59 @@
+{
+  "index": 29,
+  "started": "2026-12-25T13:18:03.386182+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"draft\":\"# 长鸣原\\n\\n## 四季由羽定\\n长鸣原没有历书。四季的长短，由经过「长鸣渡」的候鸟群决定：一群鸟的头鸟飞过渡口那道石梁，一季便算开始；这群鸟的末尾一只飞过，这一季才算完。鸟群走得慢，季节就长；走得快，季节就短。没人能改这个规矩，鸟自己也不觉得是在行使权力——它们只是按自己的理由走：北边的浆果熟没熟、风向如何、雏鸟的翅膀硬不硬、队伍里那只老得掉毛的雁跟不跟得上。\\n\\n## 四季的颜色\\n**归羽季**由雁群起头。归羽季长，泥土就暖得透，农人能多育一茬苗；短了，霜还没退，就得靠草棚和火塘护苗。\\n**长鸣季**由鸣禽群定。这季长，山路干爽，山那边的盐和铁能多运两趟，渡口边的集市就随鸟群撑着不收摊。\\n**南引季**由燕群定。长，果子能在枝上多挂几天，酿酒的人高兴；短，就得连夜抢收。\\n**静枝季**由鸦群定。长，柴和蜜果就成了天大的事，家家得提前跟松鼠、河狸换储藏。\\n\\n## 说话这件事\\n原上所有动物都会说话，所以礼节很重。渡口下方一带立着「静声之约」：候鸟过境时，捕猎者不许在那片坡地上动手，连念头也要压着——一只猫头鹰若在迁徙道上叼走雏鸟，来年就没有一只鸟肯为这片山坡报时。人靠鸟报时，鸟靠人留灯、留食、留没被砍过的树。渡口两旁的村子有「送行宴」的旧俗：队伍启程前一夜，把熟果子、谷酒、温水摆在坡上，那不是贿赂，是送人远行。有孩子问，让鸟走快些不是更好吗？老人说，问不得。\\n\\n## 眼下的迟滞\\n今年的归羽季已经拖了十一天。雁群停在渡口中游的沙洲上不肯起飞——一只叫小满的年轻雁伤了右翅，飞不到山那边去，整个雁群便等它。头鸟老翎说，等它。于是春天也等它。\\n\\n下游的菜农在门口晒着苗，拿不准该不该下第二茬；渡口的盐商支着空摊，一脸不耐；几个村子已经推出「请羽人」，要他们去劝雁群「为大局着想」，可谁开口谁就要落个坏名声。田鼠和河狸在一旁静静看热闹——静枝季若变短，它们的储藏就没人来换。\\n\\n人们惦记的事各不相同，却都盯着同一片沙洲。\",\"knownTypes\":[\"ash-candle-land\",\"coastal-town\",\"desert-well-road\",\"dream-market-city\",\"flooded-tower-city\",\"venus-cloud-band\",\"water-cultivation\"]}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.073656,
+  "inputUtf8Bytes": 3036,
+  "response": {
+    "id": "4a8c7b68-782b-49b6-a855-7419e607a829",
+    "object": "chat.completion",
+    "created": 1798204684,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"长鸣原\",\"type\":\"season-bird-plain\"}",
+          "reasoning_content": "The user wants a JSON object with name and type. World name: \"长鸣原\". Type: no known type fits well. Custom ID: \"bird-migration-plains\" or similar. Length 2-64, lowercase letters, digits, underscores, hyphens. Maybe \"seasonal-bird-plains\".\n\nI'll pick \"bird-calendar-plains\" or \"migration-plains\". Let's do \"bird-calls-season-land\"? Simpler: \"season-bird-plain\"."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 856,
+      "completion_tokens": 118,
+      "total_tokens": 974,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 102,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 856
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 0.829,
+  "accountedUpperCny": 0.002656
+}

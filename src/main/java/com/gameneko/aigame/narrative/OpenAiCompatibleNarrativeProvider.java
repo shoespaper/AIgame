@@ -85,7 +85,7 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
         String schema = prompt.confirmedOnly() ? NarrativeProviderConfiguration.CONFIRMED_SCHEMA_DESCRIPTION
                 : NarrativeProviderConfiguration.SCHEMA_DESCRIPTION;
         String system = prompt.systemInstruction() + "\n\n" + schema;
-        UserInput input = new UserInput(prompt.userInput(), prompt.locale(), prompt.snapshot(), prompt.history());
+        UserInput input = new UserInput(prompt.locale(), prompt.snapshot(), prompt.history(), prompt.userInput());
         try {
             return requestNarration("narration", system, input, prompt.repairOutput(),
                     null, prompt.singleAttempt());
@@ -412,7 +412,7 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
      */
     private static void verifyCorrection(JsonNode original, JsonNode corrected) {
         JsonNode narration = original.path("narration");
-        if (narration.isTextual() && !narration.equals(corrected.path("narration"))) {
+        if ((narration.isTextual() || narration.isNull()) && !narration.equals(corrected.path("narration"))) {
             throw new IllegalArgumentException("narration 被改写，请保留原叙事文本");
         }
         JsonNode options = original.path("options");
@@ -567,9 +567,14 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
         }
     }
 
-    /** 模型调用中的用户文本与只读世界快照。 */
-    private record UserInput(String playerInput, String locale, NarrativeSnapshot confirmedSnapshot,
-                             List<NarrativeRequest.ConversationMessage> history) {}
+    /** 先提供只读事实和历史，最后呈现本次请求。
+     * @param locale 叙事语言
+     * @param confirmedSnapshot 已确认的世界和角色状态
+     * @param history 此前对话
+     * @param playerInput 玩家本轮原文或开场请求
+     */
+    private record UserInput(String locale, NarrativeSnapshot confirmedSnapshot,
+                             List<NarrativeRequest.ConversationMessage> history, String playerInput) {}
     /** 交给纠错模型的原始回复、可空的上一版纠错结果和最新错误。 */
     private record CorrectionInput(String originalReply, String previousCorrection, String latestError) {}
 

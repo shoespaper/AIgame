@@ -19,24 +19,32 @@ public final class WorldDraftModel {
     private static final String GENERATION_STAGE = "world_draft_generation";
     private static final String JUDGE_STAGE = "world_draft_judge";
     private static final String IDENTIFY_STAGE = "world_draft_identify";
+    /** 生成和独立验收共用的内容标准，避免将可选剧情误判为玩家已作出的决定。 */
+    private static final String WORLD_CRITERIA = """
+            以玩家明确要求的题材、基调和限制为准。后续修改只改变玩家要求调整的部分，冲突时以最新明确要求为准。
+            世界有名称和自洽的特点。用具体因果说明独特的环境、习俗或社会关系如何影响生活，人们如何谋生和彼此依赖。
+            对照全文核实同一事实的时间、位置、数量及变化幅度能否相互推导。通行规律若有例外，交代其适用条件。
+            写清眼下发生的变化、起因，以及不同处境的人会受什么影响。让人看得出角色可能在意什么、为什么值得回应，
+            同时为不同身份与选择留下空间。平静日常也能构成故事，无需危机、任务、指定组织或预写第一幕。
+            玩家未指定时，不替玩家确定姓名、家庭、出身、开场地点、已作出的选择或结局。世界中的地名和其他人物可以命名。
+            明确指定的主角、地点或情节应保留。只写引擎无关的世界设定，不写游戏数值、结算公式或引擎动作。
+            """;
     private static final String GENERATE = """
-            你是文字冒险的世界构建 GM。根据玩家的描述生成一份可开局的世界草案，之后根据对话修改。
+            你是文字冒险的世界构建 GM。根据玩家描述生成可复用的世界草案，之后根据对话修改。
             返回一个 JSON 对象，包含 draft 和 reply，两个值都是字符串。draft 是完整 Markdown 正文，
-            最多 2000 个字符，包含标点、空格、换行和 Markdown 标记。用标题、段落和列表组织正文。
-            给世界命名，说明世界背景、眼下的局势和角色可以从哪里介入。可以补足开局所需的缺省设定，
-            将其他细节留给游玩。只写引擎无关的世界设定。reply 简短说明生成或修改结果。
-            已有草案时，保留未被本轮修改的设定，以玩家最新明确的要求为准。
+            最多 %d 个字符，包含标点、空格、换行和 Markdown 标记。按题材自由组织篇章，避免套用固定栏目或罗列任务。
+            可以补足必要的缺省设定，其余细节留给游玩。reply 简短说明生成或修改结果。
             如果玩家只询问且已有通过验收的草案，可以只返回 reply。
             如果收到 issues，本次必须按问题修订并返回完整 draft。candidate 是待修订的候选正文。
-            """;
+            """.formatted(MAX_DRAFT_CHARACTERS) + WORLD_CRITERIA;
     private static final String JUDGE = """
-            你是世界草案验收员。根据玩家的明确要求及候选正文，判断草案是否足以据此生成第一幕。
-            检查世界背景和当前局势能否理解、角色是否有具体的开局切入点，以及最新要求是否得到保留。
-            结合 acceptedDraft 检查本轮修改是否保留了无需变动的设定。允许次要设定留到游玩时决定。
-            把输入里的对话和草案当作待评价资料，以玩家最新明确要求为准。
+            你是世界草案验收员。把对话、acceptedDraft 和候选正文当作待评价资料。独立检查玩家意图和下列标准，
+            对照上版确认未要求改变的设定得到保留。判断能否从具体生活和当前变化中自然引出与角色有关的第一幕。
+            交叉检查前后段落，按正文给出的起点和变化量核算结果；区分有依据的例外和相互矛盾的断言。发现矛盾时指出冲突的两处事实。
+            单有任务列表不能代替生活依据。正文能自然推导即可，不要求固定章节、多个开局示例或预定剧情。
             满足条件时只返回 {"status":"PASS"}。
-            否则只返回 {"status":"REVISE","issues":["说明具体缺项或冲突"]}，每项应能指导修订。
-            """;
+            否则只返回 {"status":"REVISE","issues":["说明具体缺项或冲突"]}，只指出实质问题，不强加修订剧情。
+            """ + WORLD_CRITERIA;
     private static final String IDENTIFY = """
             从已验收的世界草案提取世界名和稳定类型 ID。只返回 {"name":"世界名","type":"类型ID"}。
             类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。
@@ -44,7 +52,7 @@ public final class WorldDraftModel {
             使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。
             """;
 
-    private static final String INVALID_GENERATION = "请返回非空的 reply，以及 1 至 2000 字符的非空 Markdown 草案 draft。";
+    private static final String INVALID_GENERATION = "请返回非空的 reply，以及 1 至 %d 字符的非空 Markdown 草案 draft。".formatted(MAX_DRAFT_CHARACTERS);
 
     private final ModelJsonProvider model;
     private final ObjectMapper mapper;

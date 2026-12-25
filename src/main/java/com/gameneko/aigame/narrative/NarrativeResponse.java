@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /** GM 输出的叙事、引擎意图、建议选项与确定字段值。
- * @param narration 叙事正文，空值转为空字符串
+ * @param narration 正式正文，等待引擎结算时为 null
  * @param action 可空的引擎调用意图
  * @param options 玩家下一步建议，空值转为空列表
  * @param updates 本轮声明的类型化字段值，空值转为空对象
@@ -25,7 +25,6 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
 
     /** 复制集合并规范化缺失的可选输出。 */
     public NarrativeResponse {
-        narration = narration == null ? "" : narration;
         options = options == null ? List.of() : List.copyOf(options);
         updates = updates == null ? Map.of() : Map.copyOf(updates);
         disposition = disposition == null ? "propose" : disposition;
@@ -83,8 +82,11 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
 
     /** 校验叙事、选项、世界更新与行动意图的通用协议，具体动作规则由引擎校验。 */
     void validateProtocol() {
-        if (narration.isBlank() || narration.length() > MAX_NARRATION_LENGTH) throw NarrativeProviderException.invalidOutput("叙述文本长度无效", null);
-        if (options.isEmpty()) throw NarrativeProviderException.invalidOutput("叙事响应缺少候选行动", null);
+        if (action != null && (narration != null || !options.isEmpty() || scene != null)) {
+            throw NarrativeProviderException.invalidOutput("规则动作须使用 narration:null、options:[] 并省略 scene", null);
+        }
+        if (action == null && (narration == null || narration.isBlank() || narration.length() > MAX_NARRATION_LENGTH)) throw NarrativeProviderException.invalidOutput("叙述文本长度无效", null);
+        if (action == null && options.isEmpty()) throw NarrativeProviderException.invalidOutput("叙事响应缺少候选行动", null);
         if (options.size() > 4 || options.stream().anyMatch(option -> option.isBlank() || option.length() > MAX_OPTION_LENGTH)) {
             throw NarrativeProviderException.invalidOutput("候选行动字段无效", null);
         }

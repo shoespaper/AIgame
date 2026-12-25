@@ -209,8 +209,7 @@ class SceneBackgroundTests {
             SceneDescription corridor = new SceneDescription("dungeon_corridor", "地下城走廊", "潮湿的石砌通道", false);
             service.observe(records.get("first"), corridor);
             assertEquals("地下城走廊", service.view("first").typeLabels().get("dungeon_corridor"));
-            assertEquals(List.of("dungeon_corridor"), service.hints(records.get("second")).availableTypes());
-            assertEquals("地下城走廊", service.hints(records.get("second")).typeLabels().get("dungeon_corridor"));
+            assertEquals("地下城走廊", service.view("second").typeLabels().get("dungeon_corridor"));
             assertTrue(service.view("other").typeLabels().isEmpty());
             UUID firstScene = service.view("first").sceneContextId();
             Generate request = new Generate(UUID.randomUUID(), firstScene, "宽幅地下城走廊背景", Period.BASE, false);

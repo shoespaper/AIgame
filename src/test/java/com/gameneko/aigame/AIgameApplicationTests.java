@@ -317,7 +317,7 @@ class AIgameApplicationTests {
                 .anyMatch(item -> action.equals(item.path("id").asText())));
         narrativeApplication.choose(id, 2, action, "zh-CN", List.of());
         ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
-        verify(narrativeProvider, times(3)).respond(prompts.capture());
+        verify(narrativeProvider, times(2)).respond(prompts.capture());
         for (NarrativePrompt prompt : prompts.getAllValues()) {
             assertEquals(List.of(rule.after()), prompt.snapshot().agreements());
             assertTrue(prompt.history().stream().noneMatch(message -> message.text().contains(rule.after())));
@@ -342,7 +342,7 @@ class AIgameApplicationTests {
                 new ActionIntent.Argument("name", new InitializationValue.Text("雾刃")),
                 new ActionIntent.Argument("template_id", new InitializationValue.Text("skill_single_target_strike"))));
         when(narrativeProvider.respond(any())).thenReturn(
-                new NarrativeResponse("你试着领会这一式。", created, List.of("继续前进")),
+                new NarrativeResponse(null, created, List.of()),
                 new NarrativeResponse("你已经学会雾刃。", null, List.of("继续前进")));
         mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON)
                         .content("{\"expectedRevision\":0,\"playerInput\":\"领会雾刃\",\"locale\":\"zh-CN\"}"))
@@ -419,10 +419,10 @@ class AIgameApplicationTests {
         performAction(gameId, 4, "accept_quest", Map.of("questId", "caravan_job")).andExpect(status().isOk());
         assertRejected(gameId, 5, "complete_quest", Map.of("questId", "caravan_job", "npcId", "guide"), "GM 的叙事提案");
         NarrativeResponse declined = new NarrativeResponse("向导请你再问问幸存者。", null, List.of("去找幸存者"));
-        NarrativeResponse accepted = new NarrativeResponse("向导核对了你的汇报。", new ActionIntent("complete_quest", "",
+        NarrativeResponse accepted = new NarrativeResponse(null, new ActionIntent("complete_quest", "",
                 List.of(new ActionIntent.Argument("questId", new InitializationValue.Text("caravan_job")),
-                        new ActionIntent.Argument("npcId", new InitializationValue.Text("guide")))), List.of("听向导回应"));
-        when(narrativeProvider.respond(any())).thenReturn(declined, declined, accepted)
+                        new ActionIntent.Argument("npcId", new InitializationValue.Text("guide")))), List.of());
+        when(narrativeProvider.respond(any())).thenReturn(declined, accepted)
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
         mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON)
                         .content("{\"expectedRevision\":5,\"playerInput\":\"我只找到了车辙。\"}"))
@@ -586,7 +586,7 @@ class AIgameApplicationTests {
         arguments.add(new ActionIntent.Argument("npcId", new InitializationValue.Text("horn")));
         ActionIntent exchange = new ActionIntent("exchange_with_npc", "", arguments);
         when(narrativeProvider.respond(any())).thenReturn(
-                new NarrativeResponse("霍恩同意这些条件。", exchange, List.of("查看交易条件")),
+                new NarrativeResponse(null, exchange, List.of()),
                 new NarrativeResponse("霍恩在柜台旁等你。", null, List.of("看看周围")));
         List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), Map.of("expectedRevision", revision, "playerInput", "和霍恩谈交易"));
         assertEquals(List.of("started", "committed", "complete"), eventTypes(events));
@@ -616,8 +616,7 @@ class AIgameApplicationTests {
                 .entrySet().stream()
                 .map(entry -> new ActionIntent.Argument(entry.getKey(), new InitializationValue.Text(entry.getValue())))
                 .toList();
-        NarrativeResponse proposal = new NarrativeResponse("记录员拿出两张委托。", new ActionIntent("offer_quests", "", offers),
-                List.of("问问详情"));
+        NarrativeResponse proposal = new NarrativeResponse(null, new ActionIntent("offer_quests", "", offers), List.of());
         NarrativeResponse description = new NarrativeResponse("记录员把委托贴上墙。", null, List.of("问问详情"));
         when(narrativeProvider.respond(any())).thenReturn(proposal, description);
         mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON)
@@ -657,8 +656,7 @@ class AIgameApplicationTests {
         List<ActionIntent.Argument> arguments = fields.entrySet().stream()
                 .map(entry -> new ActionIntent.Argument(entry.getKey(), new InitializationValue.Text(entry.getValue())))
                 .toList();
-        NarrativeResponse proposal = new NarrativeResponse("你请记录员办理接取。",
-                new ActionIntent("offer_and_accept_quest", "", arguments), List.of("查看委托"));
+        NarrativeResponse proposal = new NarrativeResponse(null, new ActionIntent("offer_and_accept_quest", "", arguments), List.of());
         NarrativeResponse description = new NarrativeResponse("记录员把办好的委托单递给你。", null, List.of("打听路线"));
         when(narrativeProvider.respond(any())).thenReturn(proposal)
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null))
@@ -705,7 +703,7 @@ class AIgameApplicationTests {
         performAction(gameId, 0, "exchange_with_npc", Map.of("npcId", "horn", "giveCopper", "2"))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("ENGINE_REQUIRED"));
         when(narrativeProvider.respond(any())).thenReturn(
-                new NarrativeResponse("你想休息。", new ActionIntent("rest", "", List.of()), List.of("稍作停留")));
+                new NarrativeResponse(null, new ActionIntent("rest", "", List.of()), List.of()));
         mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON)
                         .content("{\"expectedRevision\":0,\"playerInput\":\"休息\",\"locale\":\"zh-CN\"}"))
                 .andExpect(status().isUnprocessableEntity())
@@ -752,7 +750,7 @@ class AIgameApplicationTests {
         when(narrativeProvider.respond(any()))
                 .thenReturn(new NarrativeResponse("你望向林道。", null, List.of("查看状态"), Map.of("time", new InitializationValue.Text("深夜"))))
                 .thenReturn(confirmed)
-                .thenReturn(new NarrativeResponse("你继续赶路。", new ActionIntent("advance_time", "", List.of()), List.of("继续行动")))
+                .thenReturn(new NarrativeResponse(null, new ActionIntent("advance_time", "", List.of()), List.of()))
                 .thenReturn(confirmed);
         JsonNode unchanged = stream(mockMvc, gameId, UUID.randomUUID(), "看看天色").getLast().path("result");
         assertEquals("morning", unchanged.at("/game/world/period").asText());
@@ -792,7 +790,7 @@ class AIgameApplicationTests {
         assertTrue(opening.confirmedEvents().isEmpty());
         assertEquals(opening, initialization.confirm(session.id(), form.version()));
         ArgumentCaptor<NarrativePrompt> prompt = ArgumentCaptor.forClass(NarrativePrompt.class);
-        verify(narrativeProvider, times(2)).respond(prompt.capture());
+        verify(narrativeProvider, times(1)).respond(prompt.capture());
         assertEquals("上午", prompt.getValue().snapshot().world().time());
         assertTrue(prompt.getValue().snapshot().confirmedEvents().isEmpty());
     }
@@ -811,10 +809,6 @@ class AIgameApplicationTests {
                 {"narration":"你来到镇口。","action":null,"options":["进镇看看"],
                  "updates":{"location":{"type":"text","value":"长灯镇"},"region":{"type":"text","value":"北境"},
                             "scene":{"type":"town","description":"雨中的石街"}}}
-                """), APPLICATION_JSON));
-        upstream.expect(requestTo(modelUrl + "/chat/completions")).andRespond(withSuccess(openingModelReply("""
-                {"narration":"你来到长灯镇。","action":null,"options":["进镇看看"],"updates":{},
-                 "scene":{"type":"town","name":"长灯镇","description":"雨中的石街"}}
                 """), APPLICATION_JSON));
         OpenAiCompatibleNarrativeProvider wireProvider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-opening");
         when(narrativeProvider.respond(any())).thenAnswer(call -> wireProvider.respond(call.getArgument(0)));
@@ -837,7 +831,7 @@ class AIgameApplicationTests {
         mockMvc.perform(get("/api/games/{gameId}/scene-background", gameId))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.sceneType").value("town"));
         ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
-        verify(narrativeProvider, times(3)).respond(prompts.capture());
+        verify(narrativeProvider, times(2)).respond(prompts.capture());
         assertEquals(prompts.getAllValues().getFirst().snapshot(), prompts.getAllValues().get(1).snapshot());
         assertTrue(prompts.getAllValues().get(1).systemInstruction().contains("updates.location"));
         assertTrue(prompts.getAllValues().get(1).systemInstruction().contains("JSON 对象顶层"));
@@ -867,7 +861,7 @@ class AIgameApplicationTests {
         NarrativeApplicationService.NarratedTurn openedGame = initialization.confirm(session.id(), form.version());
         assertEquals("城门打开了。", openedGame.narration());
         ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
-        verify(narrativeProvider, times(NarrativeApplicationService.MAX_MODEL_ATTEMPTS + 2)).respond(prompts.capture());
+        verify(narrativeProvider, times(NarrativeApplicationService.MAX_MODEL_ATTEMPTS + 1)).respond(prompts.capture());
         assertEquals(prompts.getAllValues().getFirst().snapshot(), prompts.getAllValues().get(NarrativeApplicationService.MAX_MODEL_ATTEMPTS).snapshot());
         verify(gameRepository).saveOpening(any(), any());
     }
@@ -894,9 +888,8 @@ class AIgameApplicationTests {
                 new ActionIntent.Argument("npcId", new InitializationValue.Text("mara")),
                 new ActionIntent.Argument("npcType", new InitializationValue.Text("merchant")),
                 new ActionIntent.Argument("name", new InitializationValue.Text("玛拉"))));
-        NarrativeResponse proposal = new NarrativeResponse("柜台后有人抬头。", register, List.of("上前问候"));
-        NarrativeResponse invalid = new NarrativeResponse("玛拉推过登记簿。",
-                new ActionIntent("npc_registered", "mara", List.of()), List.of("查看登记簿"));
+        NarrativeResponse proposal = new NarrativeResponse(null, register, List.of());
+        NarrativeResponse invalid = new NarrativeResponse(null, new ActionIntent("npc_registered", "mara", List.of()), List.of());
         NarrativeResponse story = new NarrativeResponse("玛拉推过登记簿，问你要不要看看北墙的告示。",
                 null, List.of("查看告示"));
         when(narrativeProvider.respond(any())).thenThrow(NarrativeProviderException.invalidOutput("首次开场提案格式有误", null))
@@ -1003,19 +996,17 @@ class AIgameApplicationTests {
                 String materialId = lowOnResources ? "town_message" : "lost_caravan";
                 JsonNode materials = snapshot.at("/templateMaterials/quest_templates");
                 assertTrue(materials.valueStream().anyMatch(node -> materialId.equals(node.path("id").asText())));
-                return new NarrativeResponse("委托人介绍了一项新委托。", new ActionIntent("offer_quest", "", List.of(
+                return new NarrativeResponse(null, new ActionIntent("offer_quest", "", List.of(
                         new ActionIntent.Argument("questId", new InitializationValue.Text("new_job")),
                         new ActionIntent.Argument("questTemplateId", new InitializationValue.Text(materialId)),
                         new ActionIntent.Argument("questGiverNpcId", new InitializationValue.Text("clerk")),
                         new ActionIntent.Argument("questGoal", new InitializationValue.Text(
-                                lowOnResources ? "到镇内谷仓带口信" : "沿城外商路查找商队")))),
-                        List.of("查看委托"));
+                                lowOnResources ? "到镇内谷仓带口信" : "沿城外商路查找商队")))), List.of());
             }
             assertEquals(encounterInput, prompt.userInput());
             assertTrue(prompt.history().stream().anyMatch(entry -> entry.text().contains("灰背狼")));
-            return new NarrativeResponse("你来到留下灰背狼足迹的林缘。", new ActionIntent("start_battle", "", List.of(
-                    new ActionIntent.Argument("monsterId", new InitializationValue.Text("greyback_wolf")))),
-                    List.of("观察灰背狼"));
+            return new NarrativeResponse(null, new ActionIntent("start_battle", "", List.of(
+                    new ActionIntent.Argument("monsterId", new InitializationValue.Text("greyback_wolf")))), List.of());
         }).when(narrativeProvider).respond(any());
 
         JsonNode readyBoard = stream(mockMvc, ready, UUID.randomUUID(),
@@ -1067,9 +1058,8 @@ class AIgameApplicationTests {
         mockMvc.perform(post("/api/games/{gameId}/initialize", gameId).contentType(APPLICATION_JSON).content(setup))
                 .andExpect(status().isOk());
         when(narrativeProvider.respond(any()))
-                .thenReturn(new NarrativeResponse("灰背狼挡住了林道。", new ActionIntent("start_battle", "", List.of(
-                        new ActionIntent.Argument("monsterId", new InitializationValue.Text("greyback_wolf")))),
-                        List.of("观察灰背狼")))
+                .thenReturn(new NarrativeResponse(null, new ActionIntent("start_battle", "", List.of(
+                        new ActionIntent.Argument("monsterId", new InitializationValue.Text("greyback_wolf")))), List.of()))
                 .thenReturn(new NarrativeResponse("灰背狼在林道上向你逼近。", null, List.of("观察灰背狼")));
         JsonNode enemy = stream(mockMvc, gameId, UUID.randomUUID(), "沿着灰背狼的足迹追过去")
                 .getLast().at("/result/game/rulesetState/systems/battle/combatants/1");
@@ -1087,14 +1077,11 @@ class AIgameApplicationTests {
         List<ActionIntent.Argument> selection = List.of(
                 new ActionIntent.Argument("monsterId", new InitializationValue.Text("lone_greyback_wolf")));
         when(narrativeProvider.respond(any()))
-                .thenReturn(new NarrativeResponse("你接近林缘。", new ActionIntent("start_battle", "", List.of(
-                        selection.getFirst(), new ActionIntent.Argument("maxHp", new InitializationValue.IntegerNumber(1)))),
-                        List.of("继续前进")))
-                .thenReturn(new NarrativeResponse("你接近林缘。", new ActionIntent("start_battle", "", List.of(
-                        new ActionIntent.Argument("monsterId", new InitializationValue.Text("unknown_wolf")))),
-                        List.of("继续前进")))
-                .thenReturn(new NarrativeResponse("一只独行灰背狼迎面扑来。", new ActionIntent("start_battle", "", selection),
-                        List.of("尝试防御")))
+                .thenReturn(new NarrativeResponse(null, new ActionIntent("start_battle", "", List.of(
+                        selection.getFirst(), new ActionIntent.Argument("maxHp", new InitializationValue.IntegerNumber(1)))), List.of()))
+                .thenReturn(new NarrativeResponse(null, new ActionIntent("start_battle", "", List.of(
+                        new ActionIntent.Argument("monsterId", new InitializationValue.Text("unknown_wolf")))), List.of()))
+                .thenReturn(new NarrativeResponse(null, new ActionIntent("start_battle", "", selection), List.of()))
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
         UUID turnId = UUID.randomUUID();
         List<JsonNode> events = stream(mockMvc, gameId, turnId, "靠近那只有脚印的林缘");
@@ -1218,13 +1205,12 @@ class AIgameApplicationTests {
                 Map.of("expectedRevision", 3, "playerInput", "我先检查商路。")).getLast().path("type").asText());
         GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
 
-        NarrativeResponse complete = new NarrativeResponse("你向向导交付了线索。", new ActionIntent("complete_quest", "", List.of(
+        NarrativeResponse complete = new NarrativeResponse(null, new ActionIntent("complete_quest", "", List.of(
                 new ActionIntent.Argument("questId", new InitializationValue.Text("caravan_job")),
-                new ActionIntent.Argument("npcId", new InitializationValue.Text("guide")))), List.of("去码头"),
-                Map.of("location", new InitializationValue.Text("北岸码头"), "region", new InitializationValue.Text("渡口")));
-        NarrativeResponse talk = new NarrativeResponse("你和向导攀谈。", new ActionIntent("talk_npc", "", List.of(
-                new ActionIntent.Argument("npcId", new InitializationValue.Text("guide")))), List.of("等到下午"));
-        NarrativeResponse time = new NarrativeResponse("天色转为下午。", new ActionIntent("advance_time", "", List.of()), List.of("继续"));
+                new ActionIntent.Argument("npcId", new InitializationValue.Text("guide")))), List.of(), Map.of("location", new InitializationValue.Text("北岸码头"), "region", new InitializationValue.Text("渡口")));
+        NarrativeResponse talk = new NarrativeResponse(null, new ActionIntent("talk_npc", "", List.of(
+                new ActionIntent.Argument("npcId", new InitializationValue.Text("guide")))), List.of());
+        NarrativeResponse time = new NarrativeResponse(null, new ActionIntent("advance_time", "", List.of()), List.of());
         NarrativeResponse description = new NarrativeResponse("已确认的未来叙事。", null, List.of("继续"));
         when(narrativeProvider.respond(any())).thenReturn(complete, description, talk, description, time, description);
 
@@ -1294,19 +1280,19 @@ class AIgameApplicationTests {
 
         NarrativeResponse arrive = new NarrativeResponse("你到了北岸码头。", null, List.of("四处看看"),
                 Map.of("location", new InitializationValue.Text("北岸码头"), "region", new InitializationValue.Text("渡口")));
-        NarrativeResponse meet = new NarrativeResponse("伊娜向你走来。", new ActionIntent("register_npc", "", List.of(
+        NarrativeResponse meet = new NarrativeResponse(null, new ActionIntent("register_npc", "", List.of(
                 new ActionIntent.Argument("npcId", new InitializationValue.Text("ina")),
                 new ActionIntent.Argument("npcType", new InitializationValue.Text("merchant")),
-                new ActionIntent.Argument("name", new InitializationValue.Text("伊娜")))), List.of("打听委托"));
-        NarrativeResponse accept = new NarrativeResponse("你接下了伊娜的委托。", new ActionIntent("offer_and_accept_quest", "", List.of(
+                new ActionIntent.Argument("name", new InitializationValue.Text("伊娜")))), List.of());
+        NarrativeResponse accept = new NarrativeResponse(null, new ActionIntent("offer_and_accept_quest", "", List.of(
                 new ActionIntent.Argument("questId", new InitializationValue.Text("dock_caravan")),
                 new ActionIntent.Argument("questTemplateId", new InitializationValue.Text("lost_caravan")),
                 new ActionIntent.Argument("questGiverNpcId", new InitializationValue.Text("ina")),
-                new ActionIntent.Argument("questGoal", new InitializationValue.Text("寻找失踪的商队")))), List.of("前往瞭望塔"));
+                new ActionIntent.Argument("questGoal", new InitializationValue.Text("寻找失踪的商队")))), List.of());
         NarrativeResponse travel = new NarrativeResponse("你走到瞭望塔。", null, List.of("观察四周"),
                 Map.of("location", new InitializationValue.Text("山坡瞭望塔"), "region", new InitializationValue.Text("北岭")));
         NarrativeResponse idle = new NarrativeResponse("你查看着周围。", null, List.of("继续观察"));
-        when(narrativeProvider.respond(any())).thenReturn(arrive, idle, meet, idle, accept, idle, travel, idle);
+        when(narrativeProvider.respond(any())).thenReturn(arrive, meet, idle, accept, idle, travel);
 
         UUID target = UUID.randomUUID();
         String original = "我离开石桥镇，去北岸码头。";
@@ -1384,7 +1370,7 @@ class AIgameApplicationTests {
                 assertTrue(finishDescription.await(5, TimeUnit.SECONDS));
                 return new NarrativeResponse("这段未来描写已作废。", null, List.of("继续"));
             }
-            return new NarrativeResponse("行动推进到下午。", new ActionIntent("advance_time", "", List.of()), List.of("继续"));
+            return new NarrativeResponse(null, new ActionIntent("advance_time", "", List.of()), List.of());
         }).when(narrativeProvider).respond(any());
 
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -1420,8 +1406,7 @@ class AIgameApplicationTests {
     void streamedNarrationRetriesWithCorrectionAndKeepsOriginalInput() throws Exception {
         String gameId = "retry-correction-" + UUID.randomUUID();
         openApInTown(gameId);
-        NarrativeResponse badQuest = new NarrativeResponse("我接单。", new ActionIntent("accept_quest", "missing", List.of()),
-                List.of("询问委托"));
+        NarrativeResponse badQuest = new NarrativeResponse(null, new ActionIntent("accept_quest", "missing", List.of()), List.of());
         when(narrativeProvider.respond(any()))
                 .thenThrow(NarrativeProviderException.invalidOutput("无效格式", null))
                 .thenReturn(badQuest, new NarrativeResponse("记录员请你先向守备官咨询。", null, List.of("去问守备官")));
@@ -1443,8 +1428,8 @@ class AIgameApplicationTests {
     void preservesQuestCorrectionAcrossTransientFailures() throws Exception {
         String gameId = "retry-deadline-" + UUID.randomUUID();
         openApInTown(gameId);
-        NarrativeResponse rejected = new NarrativeResponse("公告。", new ActionIntent("offer_quest", "", List.of(
-                new ActionIntent.Argument("dueDay", new InitializationValue.IntegerNumber(2)))), List.of("询问期限"));
+        NarrativeResponse rejected = new NarrativeResponse(null, new ActionIntent("offer_quest", "", List.of(
+                new ActionIntent.Argument("dueDay", new InitializationValue.IntegerNumber(2)))), List.of());
         when(narrativeProvider.respond(any())).thenReturn(rejected)
                 .thenThrow(new NarrativeProviderException("连接中断", true))
                 .thenThrow(NarrativeProviderException.invalidOutput("无效格式", null))
@@ -1485,9 +1470,7 @@ class AIgameApplicationTests {
         openApInTown(gameId);
         UUID turnId = UUID.randomUUID();
         when(narrativeProvider.respond(any()))
-                .thenReturn(new NarrativeResponse("你一直走到下午。", new ActionIntent("advance_time", "", List.of()),
-                        List.of("继续赶路"), Map.of(),
-                        new SceneDescription("unconfirmed_dungeon", "尚未确认的地宫", "石砌地宫", false)))
+                .thenReturn(new NarrativeResponse(null, new ActionIntent("advance_time", "", List.of()), List.of()))
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
         List<JsonNode> first = stream(mockMvc, gameId, turnId, "继续走到下午");
         assertEquals(List.of("started", "committed"), eventTypes(first.subList(0, 2)));
@@ -1537,7 +1520,7 @@ class AIgameApplicationTests {
         GameInstance<?> beforeAction = gameRepository.load(gameId).orElseThrow();
         when(narrativeProvider.respond(any()))
                 .thenReturn(new NarrativeResponse(description, null, List.of("判断局势")))
-                .thenReturn(new NarrativeResponse(description, new ActionIntent("narrative_battle_action", "", List.of()), List.of("判断局势")))
+                .thenReturn(new NarrativeResponse(null, new ActionIntent("narrative_battle_action", "", List.of()), List.of()))
                 .thenReturn(new NarrativeResponse(description, null, List.of("判断局势")))
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
         UUID narrativeTurn = UUID.randomUUID();
@@ -1590,8 +1573,7 @@ class AIgameApplicationTests {
 
         NarrativeResponse inspected = new NarrativeResponse("灰背狼腹侧露出了破绽。", null, List.of("利用破绽攻击"));
         when(narrativeProvider.respond(any()))
-                .thenReturn(new NarrativeResponse("你观察灰背狼的弱点。", new ActionIntent("inspect_enemy", "enemy-1", List.of()),
-                                List.of("查看它的下一步")),
+                .thenReturn(new NarrativeResponse(null, new ActionIntent("inspect_enemy", "enemy-1", List.of()), List.of()),
                         inspected)
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
         JsonNode observed = stream(mockMvc, gameId, UUID.randomUUID(),
@@ -1687,7 +1669,7 @@ class AIgameApplicationTests {
                 .andExpect(status().isOk());
         NarrativeResponse description = new NarrativeResponse("你完成了行动。", null, List.of("观察局势"));
         when(narrativeProvider.respond(any()))
-                .thenReturn(new NarrativeResponse("灰背狼靠近。", openWolfEncounter(), List.of("观察局势")), description);
+                .thenReturn(new NarrativeResponse(null, openWolfEncounter(), List.of()), description);
         assertTrue(stream(mockMvc, gameId, UUID.randomUUID(), Map.of("expectedRevision", 2, "playerInput", "沿路前进"))
                 .getLast().at("/result/game/rulesetState/systems/battle/retreatOpen").asBoolean());
         performAction(gameId, 3, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk());
@@ -1759,8 +1741,8 @@ class AIgameApplicationTests {
         performAction(gameId, 0, "start_battle", Map.of("monsterId", "greyback_wolf")).andExpect(status().isOk());
         performAction(gameId, 1, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk());
         when(narrativeProvider.respond(any())).thenReturn(
-                new NarrativeResponse("尝试离开", new ActionIntent("retreat", "", List.of()), List.of("继续")),
-                new NarrativeResponse("先休息", new ActionIntent("battle_rest", "", List.of()), List.of("继续")),
+                new NarrativeResponse(null, new ActionIntent("retreat", "", List.of()), List.of()),
+                new NarrativeResponse(null, new ActionIntent("battle_rest", "", List.of()), List.of()),
                 new NarrativeResponse("退路未确认，下一步怎么做？", null, List.of("观察"), Map.of(), null, "needs_input"));
         List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(),
                 Map.of("expectedRevision", 2, "playerInput", "现在能撤退吗？"));
@@ -1794,7 +1776,7 @@ class AIgameApplicationTests {
         String openGame = "retreat-open-" + UUID.randomUUID();
         openApInTown(openGame);
         when(narrativeProvider.respond(any()))
-                .thenReturn(new NarrativeResponse("灰背狼挡在前方。", openWolfEncounter(), List.of("观察弱点")),
+                .thenReturn(new NarrativeResponse(null, openWolfEncounter(), List.of()),
                         new NarrativeResponse("灰背狼逼近，但身后的道路仍然畅通。", null, List.of("观察弱点")))
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
         JsonNode opened = stream(mockMvc, openGame, UUID.randomUUID(), "走向林边").getLast().path("result");
@@ -1887,8 +1869,7 @@ class AIgameApplicationTests {
         NarrativeProviderException invalid = NarrativeProviderException.invalidOutput("格式错误", null);
         when(narrativeProvider.respond(any()))
                 .thenThrow(Collections.nCopies(9, invalid).toArray(NarrativeProviderException[]::new))
-                .thenReturn(new NarrativeResponse("你一直走到下午。", new ActionIntent("advance_time", "", List.of()),
-                        List.of("继续赶路")));
+                .thenReturn(new NarrativeResponse(null, new ActionIntent("advance_time", "", List.of()), List.of()));
         List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "继续走到下午");
         assertEquals("started", events.getFirst().path("type").asText());
         assertFailedAttempts(events.subList(1, events.size() - 2), 1, 9);
@@ -1898,35 +1879,25 @@ class AIgameApplicationTests {
         verify(narrativeProvider, times(10)).respond(any());
     }
 
-    /** 空动作提案只作临时材料，正式归档先保存无变化回执再更新结果正文。 */
+    /** 验证纯叙事只调用一次，正文、选项与场景来自同一响应。 */
     @Test
-    void off03ActionlessDraftNeverBecomesHistoryOrScene() throws Exception {
-        String gameId = "off03-draft-" + UUID.randomUUID();
+    void actionlessTurnArchivesTextAndSceneOnce() throws Exception {
+        String gameId = "story-" + UUID.randomUUID();
         openApInTown(gameId);
         GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
-        when(narrativeProvider.respond(any())).thenAnswer(invocation -> {
-            NarrativePrompt prompt = invocation.getArgument(0);
-            if (!prompt.confirmedOnly()) return new NarrativeResponse("药已喝完，还收了十文。", null, List.of("收钱"), Map.of(),
-                    new SceneDescription("fake_scene", "虚构地点", "已经交药的柜台", true));
-            assertEquals("none", prompt.snapshot().turnResult().ruleResult());
-            assertTrue(prompt.snapshot().turnResult().worldChanges().isEmpty());
-            assertTrue(gameRepository.history(gameId).turns().getLast().display().receiptOnly());
-            assertFalse(mapper.writeValueAsString(gameRepository.history(gameId)).contains("药已喝完"));
-            return new NarrativeResponse("本次还没有交药或收钱，可以继续商量。", null, List.of("继续商量"));
-        });
-        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "我想先问一问。");
+        when(narrativeProvider.respond(any())).thenReturn(new NarrativeResponse("商人抬头问好。", null,
+                List.of("继续商量"), Map.of(), new SceneDescription("shop", "商铺", "木柜台", true)));
+        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "和商人打招呼。");
         assertEquals(List.of("started", "committed", "complete"), eventTypes(events));
-        assertTrue(events.get(1).at("/result/receiptOnly").asBoolean());
-        assertTrue(events.get(1).at("/result/narration").asText().contains("没有确认新的规则变化"));
-        assertEquals("本次还没有交药或收钱，可以继续商量。", events.getLast().at("/result/narration").asText());
+        assertEquals("商人抬头问好。", events.getLast().at("/result/narration").asText());
+        assertEquals("商人抬头问好。", gameRepository.history(gameId).turns().getLast().display().narration());
         assertEquals(before.rulesetState(), gameRepository.load(gameId).orElseThrow().rulesetState());
-        assertFalse(mapper.writeValueAsString(gameRepository.history(gameId)).contains("药已喝完"));
-        mockMvc.perform(get("/api/games/{gameId}/scene-background", gameId)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.typeLabels.fake_scene").doesNotExist());
-        verify(narrativeProvider, times(2)).respond(any());
+        mockMvc.perform(get("/api/games/{gameId}/scene-background", gameId))
+                .andExpect(jsonPath("$.sceneType").value("shop"));
+        verify(narrativeProvider).respond(any());
     }
 
-    /** 动作拒绝后回退空动作时，把未执行事实提供给结果描写，不发布回退草稿。 */
+    /** 被拒绝后按确认事实描写。 */
     @Test
     void off03RejectedActionThenNullRetainsFailureFacts() throws Exception {
         String gameId = "off03-reject-" + UUID.randomUUID();
@@ -1936,7 +1907,7 @@ class AIgameApplicationTests {
         when(narrativeProvider.respond(any())).thenAnswer(invocation -> {
             NarrativePrompt prompt = invocation.getArgument(0);
             if (!prompt.confirmedOnly()) return proposals.getAndIncrement() == 0
-                    ? new NarrativeResponse("已用药。", new ActionIntent("use_item", "", List.of(new ActionIntent.Argument("itemId", new InitializationValue.Text("missing-item")))), List.of("继续"))
+                    ? new NarrativeResponse(null, new ActionIntent("use_item", "", List.of(new ActionIntent.Argument("itemId", new InitializationValue.Text("missing-item")))), List.of())
                     : new NarrativeResponse("交易成功，钱药已经交接。", null, List.of("把新药收好"));
             assertEquals("none", prompt.snapshot().turnResult().ruleResult());
             assertTrue(prompt.snapshot().turnResult().lastRejection().explanation().contains("missing-item"));
@@ -1950,65 +1921,34 @@ class AIgameApplicationTests {
         verify(narrativeProvider, times(3)).respond(any());
     }
 
-    /** 只有世界字段变化时也根据实际结果描写，不因引擎事件为空直接发布初稿。 */
+    /** 仅地点更新时直接归档，断线重连不会再次调用。 */
     @Test
-    void off03WorldOnlyChangeGetsConfirmedDescription() throws Exception {
-        String gameId = "off03-world-" + UUID.randomUUID();
+    void worldOnlyTurnReplaysWithoutSecondCall() throws Exception {
+        String gameId = "bridge-" + UUID.randomUUID();
         openApInTown(gameId);
         GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
-        when(narrativeProvider.respond(any())).thenAnswer(invocation -> {
-            NarrativePrompt prompt = invocation.getArgument(0);
-            if (!prompt.confirmedOnly()) return new NarrativeResponse("已经到桥头，还拿了新药。", null, List.of("服新药"), Map.of(
-                    "location", new InitializationValue.Text("镇东木桥"), "unknown", new InitializationValue.Text("不会生效")));
-            assertEquals("none", prompt.snapshot().turnResult().ruleResult());
-            assertTrue(prompt.snapshot().turnResult().worldChanges().stream().anyMatch(change -> change.field().equals("location") && change.after().equals("镇东木桥")));
-            assertFalse(prompt.snapshot().turnResult().worldChanges().stream().anyMatch(change -> change.field().equals("unknown")));
-            return new NarrativeResponse("你走到镇东木桥，没有交接物品。", null, List.of("观察木桥"));
-        });
-        JsonNode response = mapper.readTree(mockMvc.perform(post("/api/games/{gameId}/narration", gameId).contentType(APPLICATION_JSON)
-                .content(mapper.writeValueAsString(Map.of("expectedRevision", 0, "playerInput", "走到镇东木桥"))))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
-        assertEquals("你走到镇东木桥，没有交接物品。", response.path("narration").asText());
-        assertEquals("镇东木桥", response.at("/game/world/location").asText());
-        assertEquals(before.rulesetState(), gameRepository.load(gameId).orElseThrow().rulesetState());
-        verify(narrativeProvider, times(2)).respond(any());
-    }
-
-    /** 无规则变化回合的描写耗尽时保留可信回执，重连不得重算或重调模型。 */
-    @Test
-    void off03NoChangeDescriptionExhaustionRecoversReceipt() throws Exception {
-        String gameId = "off03-empty-" + UUID.randomUUID();
-        openApInTown(gameId);
-        GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
-        when(narrativeProvider.respond(any())).thenReturn(new NarrativeResponse("十文已经到账。", null, List.of("收好钱")))
-                .thenThrow(NarrativeProviderException.invalidOutput("模拟描写失败", null));
+        when(narrativeProvider.respond(any())).thenReturn(new NarrativeResponse("你走到镇东木桥。", null,
+                List.of("观察木桥"), Map.of("location", new InitializationValue.Text("镇东木桥"))));
         UUID turnId = UUID.randomUUID();
-        Map<String, Object> payload = Map.of("expectedRevision", 0, "playerInput", "问一下价格。");
+        Map<String, Object> payload = Map.of("expectedRevision", 0, "playerInput", "走到镇东木桥");
         List<JsonNode> events = stream(mockMvc, gameId, turnId, payload);
-        assertFailedAttempts(events.subList(2, events.size() - 1), 2, 10);
-        assertTrue(events.getLast().at("/result/receiptOnly").asBoolean());
-        assertTrue(events.getLast().at("/result/narration").asText().contains("没有确认新的规则变化"));
-        assertFalse(mapper.writeValueAsString(gameRepository.history(gameId)).contains("十文已经到账"));
+        assertEquals("你走到镇东木桥。", events.getLast().at("/result/narration").asText());
+        assertEquals("镇东木桥", events.getLast().at("/result/game/world/location").asText());
         assertEquals(before.rulesetState(), gameRepository.load(gameId).orElseThrow().rulesetState());
         MockMvc fresh = MockMvcBuilders.standaloneSetup(new NarrationStreamController(narrativeApplication)).build();
         assertEquals(events.getLast().path("result"), stream(fresh, gameId, turnId, payload).getLast().path("result"));
-        verify(narrativeProvider, times(10)).respond(any());
+        verify(narrativeProvider).respond(any());
     }
 
-    /** 无动作开场仍需正式描写，建档之前不发布候选正文。 */
+    /** 无动作开场使用一次通过校验的完整回复。 */
     @Test
-    void off03OpeningNeverReturnsUnconfirmedDraft() throws Exception {
-        String gameId = "off03-opening-" + UUID.randomUUID();
+    void openingReturnsCompletedStoryOnce() throws Exception {
+        String gameId = "opening-" + UUID.randomUUID();
         openApInTown(gameId);
         GameInstance<?> initial = gameRepository.load(gameId).orElseThrow();
-        when(narrativeProvider.respond(any())).thenAnswer(invocation -> {
-            NarrativePrompt prompt = invocation.getArgument(0);
-            if (!prompt.confirmedOnly()) return new NarrativeResponse("开场已送出十枚。", null, List.of("收钱"));
-            assertTrue(prompt.snapshot().turnResult() != null);
-            return new NarrativeResponse("你站在镇中，尚未交接钱款。", null, List.of("观察四周"));
-        });
-        assertEquals("你站在镇中，尚未交接钱款。", narrativeApplication.prepareOpening(initial, "zh-CN").narration());
-        verify(narrativeProvider, times(2)).respond(any());
+        when(narrativeProvider.respond(any())).thenReturn(new NarrativeResponse("你站在镇中。", null, List.of("观察四周")));
+        assertEquals("你站在镇中。", narrativeApplication.prepareOpening(initial, "zh-CN").narration());
+        verify(narrativeProvider).respond(any());
         assertEquals(initial, gameRepository.load(gameId).orElseThrow());
     }
 
@@ -2024,16 +1964,16 @@ class AIgameApplicationTests {
         AtomicInteger descriptions = new AtomicInteger();
         when(narrativeProvider.respond(any())).thenAnswer(invocation -> {
             NarrativePrompt prompt = invocation.getArgument(0);
-            if (!prompt.confirmedOnly()) return new NarrativeResponse("准备对话。", null, List.of("继续"));
+            if (!prompt.confirmedOnly()) return new NarrativeResponse(null, new ActionIntent("advance_time", "", List.of()), List.of());
             if (descriptions.getAndIncrement() == 0) return new NarrativeResponse("结果中再次修改。",
                     invalidKind.equals("action") ? new ActionIntent("rest", "", List.of()) : null, List.of("继续"),
                     invalidKind.equals("updates") ? Map.of("location", new InitializationValue.Text("非法地点")) : Map.of(),
                     null, invalidKind.equals("needs_input") ? "needs_input" : "propose");
             return new NarrativeResponse("没有交接，仍在原地。", null, List.of("继续对话"));
         });
-        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "问一句话。");
+        List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "等到下午。");
         assertEquals(List.of("started", "committed", "attempt_failed", "complete"), eventTypes(events));
-        assertEquals(before.rulesetState(), gameRepository.load(gameId).orElseThrow().rulesetState());
+        assertEquals("afternoon", gameRepository.load(gameId).orElseThrow().worldState().period().id());
         assertEquals(before.worldState().location(), gameRepository.load(gameId).orElseThrow().worldState().location());
         assertEquals(1, gameRepository.load(gameId).orElseThrow().revision());
         verify(narrativeProvider, times(3)).respond(any());

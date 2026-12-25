@@ -1,0 +1,59 @@
+{
+  "index": 16,
+  "started": "2026-12-25T13:17:40.755206+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"draft\":\"# 旱海井道\\n\\n旱海是一片砾石与盐壳铺成的荒原，人走在里面，靠的全是井。一条商道横穿其间，沿途每隔三五日脚程就有一口能喝的井，于是这条路被叫作井道。在这里，地名就是水源，里程就是性命。\\n\\n井多半不是天赐的。它们挖到沙下的旧河道或石缝里才出水，井壁要年年掏沙、加板、加固，一场大风就能把井口掩成一道沙丘。掏井是拿命换水的活计：人得下到井底，蹲在凉水里，用肩顶住木板，靠上面的人一点一点往上拉。出得起劳力的人，才养得住井。井户、驼队和货栈围着水过日子——喝水按份算；驼队买水，散户以工抵水钱，帮井户掏沙、推沙、补板，换一日两饮。井上井下之间是一份约定，不只是一桩买卖。\\n\\n这一带的武艺都很实在：短刀、摔跤、弓箭、骑术，还有耐渴和挨饿。没有人能隔空伤人，也没有心法神兵。杀人得贴身，打一场架两边都落伤，所以动刀前先看名头、先算水债。江湖就长在井上：井户有井户的规矩，驼队有驼队的交情，镖局靠认得路、有面子吃饭，沙匪靠断水逼人让道。\\n\\n最硬的一条规矩是井边不流血。毁一口井就是断一条路，谁在井边杀人，所有吃这条井道的人都会合起来收拾他。要分生死，就约到无水地——一片没有井、走半天才能回头路的砾滩。这条规矩撑了很多年，如今有些松了。\\n\\n事情正从上游起。泽口那边围沙堵水、引河灌田，甜水井的水位一日比一日浅，黑石井干脆干成了一口沙窖。剩下的井照旧收水钱，可排队的人多了，水价一涨，旧约定就不作数了。有人出钱要买断红柳井，有人提议把井道改成逐井设卡收税的驿站网；靠黑石井吃饭的井户、驼队、货栈，正在商量要不要去挖那口被沙埋了十来年的老井。据说沙下还有水，可谁挖出来，就算是谁的。\\n\\n各人心里惦记的事并不一样。井户怕井干、怕欠债；牵驼人记得沙下每一口废井，这件本事值钱也招祸；沙匪断水不杀人，断水却也能逼死人；跑镖的算着水钱，一趟下来剩不下几个银子；而偷偷藏着一口小井的人，最怕的就是别人知道它还在。\",\"knownTypes\":[\"ash-candle-land\",\"coastal-town\",\"water-cultivation\"]}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.073498,
+  "inputUtf8Bytes": 2957,
+  "response": {
+    "id": "8891a096-3b1b-4ccd-8450-825eb8a7fe67",
+    "object": "chat.completion",
+    "created": 1798204661,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"旱海井道\",\"type\":\"desert-well-road\"}",
+          "reasoning_content": "We need output JSON with name and type ID. Need infer world name \"旱海井道\" maybe title. Type none known suitable. Choose custom ID lower alpha etc. Maybe \"desert-well-road\" or \"dry-sea-well-road\". Need stable type ID. Since knownTypes include ash-candle-land, coastal-town, water-cultivation. No suitable. Use \"desert-well-road\" length okay starts lowercase. Return only JSON."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 818,
+      "completion_tokens": 106,
+      "total_tokens": 924,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 90,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 818
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 1.125,
+  "accountedUpperCny": 0.002484
+}

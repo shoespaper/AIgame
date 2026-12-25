@@ -1,0 +1,59 @@
+{
+  "index": 26,
+  "started": "2026-12-25T13:17:56.593284+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"draft\":\"# 泠港\\n\\n## 潮与霓虹\\n泠港建在三道海堤之间的淤积地上，一年有七个月在下雨。雨水顺着旧排水渠灌进地下三层——那里曾是港务仓库，如今是最大的梦集散市场，人称「水下街」。空气里有湿铁、消毒雾和糖浆味。糖浆是梦的防腐剂，也是许多人对这座城市的第一印象。\\n\\n## 梦怎么变成钱\\n二十年前有人做出「枕带」：贴在太阳穴，睡时录下梦境的全感信号。信号能压缩、剪辑、打标签，然后卖；买主插上另一条枕带，在睡眠中把别人的梦当作自己的过一遍。湿身的海滩、被人追赶的走廊、无痛的童年午后，都明码标价。\\n\\n## 谁在卖\\n卖梦的人叫「梦工」。他们按订单在指定时段睡、做指定题材的梦，由平台评级，评级决定单价。长期卖梦的人自传记忆变薄：不少人记得自己租过的梦，胜过记得自己的童年。再也做不出清晰梦的人被叫作「空枕」，价格跌到只够换一顿饭。梦工聚集在城南的耳巷，白天补觉、夜里交货，靠房东、梦铺中介和互相看价的群维生。这片街区因此衍生出一整个寄生生态：代睡的人、修改梦的「剪辑手」、收梦的柜台的老板娘。\\n\\n## 谁在买\\n缺时间的人买：夜班护士、长途司机、赶工的设计师。缺情绪的人买：有人在厨房里叫自己名字的梦，有人买被人爱着的感觉。但梦也有别的用途——律师买对方的梦做证据，骗子买一场梦去模仿某个人的初恋细节，好接近他。一夜梦可以是证词、情书，也可以是勒索信。\\n\\n## 此刻的变化\\n上月两家最大的平台合并，新算法重新给「真实度」定价：越像自然生成的梦越贵，经过剪辑的整段梦被判为「编造」，收购价一夜跌了四成。梦工们于是学着自己把梦做乱。同时，一批精细得不自然的伪造梦在黑市流通，据说出自早已不卖梦的人。水下街的铺子开始要求「验梦」，验梦师按件收费，而验梦本身也能造假。\\n\\n## 在意什么\\n被录进枕带的梦是隐私、财产，还是证词？一个梦工要养家就得继续卖，卖得越多，剩下的自己越少。租梦者的记忆与卖梦者的记忆，究竟谁拥有那个下午？\\n\\n这些问题在泠港的雨里没有干净答案。有人只想知道明天的收购价，有人想弄清自己童年里那场雨到底是谁的。\",\"knownTypes\":[\"ash-candle-land\",\"coastal-town\",\"desert-well-road\",\"flooded-tower-city\",\"venus-cloud-band\",\"water-cultivation\"]}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.073876,
+  "inputUtf8Bytes": 3146,
+  "response": {
+    "id": "388660e5-837a-4ef5-a386-0799031acd5c",
+    "object": "chat.completion",
+    "created": 1798204677,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"泠港\",\"type\":\"dream-market-city\"}",
+          "reasoning_content": "We need answer only JSON. Need infer world name 泠港. Type ID from knownTypes if suitable. World is coastal city with rain/flooding, dream market. Known types include coastal-town, flooded-tower-city. Which best? 泠港 built on silt between seawalls, rain seven months, underground. Could be coastal-town? More city than town. flooded-tower-city mismatched tower. No exact. Custom ID allowed. Should we use coastal-town? \"同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\" Is it similar to coastal-town? It's a city, coastal/flooded, but \"coastal-town\" maybe general. However flooded-tower-city not. A custom type like rain-city or dream-market-city. Need stable type ID. Likely \"dream-market-city\" or \"rainy-coastal-city\". The instruction prioritize knownTypes only if same class. This is a cyberpunk-ish dream economy coastal city. Known \"coastal-town\" could be too generic and \"town\" mismatch. Use custom \"dream-market-city\". Total length okay. World name \"泠港\". Ensure JSON only."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 811,
+      "completion_tokens": 253,
+      "total_tokens": 1064,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 240,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 811
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 1.671,
+  "accountedUpperCny": 0.003646
+}

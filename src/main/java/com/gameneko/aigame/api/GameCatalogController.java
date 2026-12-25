@@ -130,7 +130,7 @@ public final class GameCatalogController {
         if (request == null) throw GameRequestException.invalid("Worldbook is required");
         validateConfiguration(request.type(), request.name(), request.tone());
         String id = newId("custom_", request.id());
-        if (worlds.available().stream().anyMatch(book -> book.id().equals(id)) || "isekai_grey".equals(id)) {
+        if (worlds.available().stream().anyMatch(book -> book.id().equals(id))) {
             throw new GameRequestException(GameRequestException.Code.CONTENT_ALREADY_EXISTS, "Worldbook already exists: " + id);
         }
         if (templatesEnabled && request.templateId() != null && !request.templateId().isBlank()

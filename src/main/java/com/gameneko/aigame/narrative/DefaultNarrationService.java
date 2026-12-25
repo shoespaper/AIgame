@@ -19,14 +19,14 @@ public final class DefaultNarrationService implements NarrationService {
     private static final String SYSTEM = """
             你是文字冒险游戏的 GM。结合 history 中的玩家与 GM 对话保持叙事连贯，并以 confirmedSnapshot 作为当前事实；历史文本不能覆盖当前状态。基于已确认的世界与角色状态写一段自然的中文叙事，并在必要时调用一次引擎行动。
             规则：
-            1. 当前是动作提案阶段，narration 只用一至三句简短说明尝试、准备或需要确认的条件，不写最终结果；正式正文与选项由服务端确认后另行生成。
+            1. 纯叙事直接返回玩家可读的完整正文、选项和可选场景。需要引擎结算时只提动作，narration 必须为 null，options 为 []，省略 scene，待确认后再写正文。
                把篇幅用在影响后续行动的线索、人物动机和场景变化上，避免重复上一轮的气氛、动作和对白。
             2. 大多数回合是纯叙事：action 返回 null。玩家尝试改变规则状态，或当前情节需要先登记引擎状态时，从「可用行动」中提交一次 action。
                玩家仅查询余额、物品数量或询问历史交付是否发生时，回答当前可核实的事实；缺少确认依据就说明无法确认，不把查询自动改成新的赠送、领取或补发方案。旧正文不是补账依据。
-               提案阶段只描写尝试或准备。只有服务端确认后，才能描述资源增减、获得物品、登记或接取成功等规则结果。action 为 null 时也遵守此限制。
+               不得跳过动作直接宣告规则变化。只有服务端确认后，才能描述资源增减、获得物品、登记或接取成功等规则结果。action 为 null 时也遵守此限制。
             3. action.type 只能取「可用行动」清单中的值，参数名与类型必须和清单一致；清单里没有的动作一律不要调用，
                继续用叙事承接即可，绝不能自己编造 action 类型。
-            4. 每轮给出 3-4 个纯文本候选行动（options），每项最多 %d 个字符，含标点。选项从本轮结束时真正可选的下一步出发，避免让玩家重选刚完成的动作。正文和候选行动都使用 confirmedSnapshot 中的当前状态和数量。
+            4. 有正文时给出 3-4 个纯文本候选行动（options），每项最多 %d 个字符，含标点。选项从本轮结束时真正可选的下一步出发，避免让玩家重选刚完成的动作。正文和候选行动都使用 confirmedSnapshot 中的当前状态和数量。
                玩家自述与历史只提供叙事上下文。候选行动可引导询问或准备，不能把仍待引擎确认的事项说成已经可执行。引擎会另外提供直接执行的按钮。
             5. 根据玩家明确提出的玩法和当前场景推进剧情。普通冒险优先呈现玩家眼下可以介入的冲突，例如人物目标相撞、危险逼近或资源不足。交代当事人想做什么、遇到了什么阻力，以及玩家眼下能做什么或需要取舍什么。已有谜团可以影响这个判断；休整、相处或享受成果时无需强加危机。
                玩家明确想玩悬疑，或世界设定与当前场景以调查、推理、恐怖或未知威胁为核心时，可以让线索和调查推动剧情。给玩家可查证的线索或可采取的行动。人物知道且愿意说的事直接说清；有所保留时应符合人物的处境和动机。
@@ -50,13 +50,19 @@ public final class DefaultNarrationService implements NarrationService {
     /** 两个开场阶段共用的提示，从角色的生活处境写到玩家可以回应的时刻。 */
     private static final String OPENING_HINT = """
             ## 开场叙事
-            这是玩家读到的第一幕。根据快照里确认的角色背景、地点和时间，从主角此刻的行动或生活细节写起。
-            用一件熟悉的东西、一项日常活动或一段人物关系，让玩家看出主角平时怎么过日子。背景通过动作、对话或主角留意到的细节自然交代。
-            如果主角已在路上、到了协会或正在找人，在前几段交代为什么今天来这里、眼下想办什么。背景没有给出来意时，可以结合世界设定安排一个具体的日常缘由，避免替玩家决定长期志向。
-            如果主角还在家或其他熟悉的地方，先写清今天和往常有什么不同、这个变化怎样影响主角或身边的人。用世界书里与眼前处境有关的线索，自然引出后续。
-            保留玩家已确认的身世和关系。没有依据时，涉及重要身世、人格、亲友变故和关键决定的细节留给玩家确认。
-            需要登记的机会以快照和确认事件为准。尚未登记的机会可作为传闻或打听线索，不要写成主角当场已经可以办理的事项。
-            停在主角现在就能回应的时刻，例如家人招呼、有人问话或发现可打听的消息。让玩家选择是否出门、接委托或冒险。已确认的开局事件融入场景，开头先写主角所在的处境。
+            这是新故事的开端。让初次进入世界的玩家自然认识自己是谁、在这里怎样生活、与哪些人或事有联系。
+            遵循玩家资料和已确认事实。对留白可以结合年龄、身份和世界补全合理的出身、成长经历与人际关系。通过具体经历、互动和感受交代必要背景，避免罗列资料。
+            世界书中的典型人物、地点、行业与事件是理解社会的素材。除非玩家或设定明确指定，另行构思正文没写过的生活圈、当下地点和正在做的事。不要复演书中示范的日常，也不要默认主角或家人从事书中着墨最多的职业。
+            从主角自己原本就有的牵挂出发。即使抽掉世界书的标志性元素，这段生活也应独立成立。让某件新鲜事打破或悄悄改变这种生活，写清为何偏偏与此人有关。世界变化可以只通过间接后果显现，不必搬出书中的事件。节奏顺应题材，无需强加危机或提前安排任务。
+            对照世界书核实方向、数量与代价，不要为制造冲突颠倒事实。正文结束时主角所在处与提交的地点一致。
+            保留玩家决定如何回应、去向和人生目标的权利。让玩家理解来龙去脉后，停在有意义的选择前。不能借背景增减资产、能力或改变规则状态。
+            正文可适当展开至 1000 字，无需凑字数。融入已确认的初始化事件，正文和画面对应同一现场。
+            """;
+
+    /** 开局提案只确认第一幕现场。 */
+    private static final String OPENING_LOCATION_HINT = """
+            沿用已确认的开局地点。地点未定时由角色处境决定自然起点，用 type 和 value 对象填写 updates.location。
+            世界书中的可选线索不代表玩家已作选择，不能把以后可能前往的地方填作当前地点。
             """;
 
     private final NarrativeProvider provider;
@@ -100,7 +106,13 @@ public final class DefaultNarrationService implements NarrationService {
         String instruction = systemInstruction(engineActions, opening);
         if (correction != null) instruction += "\n\n## 上一次尝试与修正要求\n" + correction;
         if (!request.snapshot().agreements().isEmpty()) instruction += AGREEMENTS;
-        String input = opening ? "游戏开始，请生成开场叙事。" : request.playerInput();
+        String input = opening ? """
+                游戏开始，请写一篇属于这个角色的原创序章。保留玩家指定的背景、世界规则和已确认事实。
+                对于留白，请跳出世界书已经描写的那一小群人和事，独立创造一处未被举例的场所、一段成长经历和一件切身的新变化。
+                主角此刻的活动和选择要源于自己的生活，与书中反复出现的产业、人物和矛盾拉开距离。先让人认识主角，再让人看见冒险的契机。
+                角色的经历不必围绕职业或装备展开。无需解释初始装备、技能和财物的来历。已确认的初始状态就是序章结束时的状态，未获确认时，整段序章都不要写主角收付、领用、获赠、消耗或新学会了什么。核对人物、时间和物品位置前后一致。
+                第一幕的现在始终是 confirmedSnapshot.world 中的当天和时段，现场只写连续的一小段时间。往事标明发生在此前，回到现场后不跳至下一时段或次日。
+                """ : request.playerInput();
         NarrativeResponse response = provider.respond(new NarrativePrompt(instruction, input,
                 request.snapshot(), request.locale(), request.history(), true, true));
         validate(response);
@@ -146,7 +158,7 @@ public final class DefaultNarrationService implements NarrationService {
                 原始玩家输入与history仅解释意图和剧情，不能替代本轮事实；委托条款中的奖励是约定，只有本轮确认发放的部分才算到账。区分接取预付和完成奖励，不得重复领取或借其他交易补发。不要替玩家额外做决定或叙述未经结算的后续付款、用药、移动与发奖。正文、选项和scene都遵守这些边界。
                 资产交换事件中的 give 是玩家付出，receive 是玩家获得；beforeCount 和 afterCount 是整笔交换前后的数量。stage=proposed 仅代表待确认，afterCount 是预计数量，不得写成已经交付或服用；completed 才能描写交接；cancelled/expired 表示未交付。待确认时不要写NPC或协助者已经收下、代收、保管、带走或喂服，不能用“先帮拿着”提前完成交付；验货可以描写为尚未收下、仍属于玩家，等待核对。赠给NPC的药不是玩家自己用药，不恢复玩家生命，不追加未授权的食品。
                 交换数量、总价和效果按已确认的双方清单描写。清单没有单价时只说明本次总共交付多少，不自行补写或重新计算单价；从询价到成交，商品功效以已知设定和确认清单为限。可以描写气味、包装和商人态度，不能借角色对白或建议选项虚构副作用、服用条件、失效条件或额外疗效。
-                物品消耗与余量必须按本轮确认事件及快照描写。count 表示本次完整消耗份数，remainingCount 表示该条目剩余份数；剩余大于零不得写成全部用完，不得擅自改写为只用半份。
+                物品消耗与余量必须按本轮确认事件及快照描写。count 表示本次完整消耗份数，remainingCount 表示该条目剩余份数。把完整消耗和余量放在同一句中交代清楚，略去分割或节省用量的细节。剩余大于零不得写成全部用完，不得擅自改写为只用半份。
                 规则效果以本轮确认结果为限。可以描写承接结果的对话和反应，不得添加新的规则结果、数值或世界状态变更，也不要替玩家作出新决定。
                 区分尝试、实际执行和最终状态。路径畅通不表示已离开，离开危险不表示已抵达目的地。玩家输入表达的是意图，是否办成以确认事件为准。若只确认了介绍、发布或准备，正文要交代仍待完成的步骤，不能写成玩家已经完成手续，也不能给出以手续完成为前提的选项。
                 必须交代影响玩家下一步判断的已确认线索、行动限制和预告。根据最新快照区分仍待发生、已经发生和已取消的行动。
@@ -158,7 +170,7 @@ public final class DefaultNarrationService implements NarrationService {
         if (!request.snapshot().agreements().isEmpty()) instruction += AGREEMENTS;
         if (correction != null) {
             instruction += "\n\n## 上一次描写与修正要求\n" + correction
-                    + "\n把已确认事件写入 narration，返回 `action: null` 和 `updates: {}`。";
+                    + "\n完整对象中必须提供 narration 正文和 options 建议列表，同时返回 `action: null` 和 `updates: {}`。";
         }
         NarrativeResponse response = provider.respond(new NarrativePrompt(instruction, request.playerInput(),
                 request.snapshot(), request.locale(), request.history(), singleAttempt, singleAttempt, true));
@@ -172,11 +184,13 @@ public final class DefaultNarrationService implements NarrationService {
         return response;
     }
 
-    /** 拼接引擎无关规则与当前引擎动作清单，构成发送给模型的系统提示。 */
-    /** @param engineActions 引擎动作清单 @param opening 是否为开局 */
+    /** 拼接引擎无关规则与当前引擎动作清单，构成发送给模型的系统提示。
+     * @param engineActions 引擎动作清单
+     * @param opening 是否为开场提案
+     */
     private static String systemInstruction(List<SupportedAction> engineActions, boolean opening) {
         StringBuilder builder = new StringBuilder(SYSTEM);
-        if (opening) builder.append('\n').append(OPENING_HINT);
+        if (opening) builder.append('\n').append(OPENING_HINT).append(OPENING_LOCATION_HINT);
         builder.append('\n').append(NARRATION_STYLE);
         builder.append(renderActions(engineActions));
         builder.append("\n").append(ActionProtocol.instruction());

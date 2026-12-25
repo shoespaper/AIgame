@@ -1,0 +1,648 @@
+{
+  "limitCny": 10,
+  "dispatchCeilingCny": 9.25,
+  "maxCalls": 105,
+  "maxOutputTokens": 8192,
+  "maxInputUtf8Bytes": 60000,
+  "pricingSource": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+  "peakCnyPerMillion": {
+    "inputMiss": 2,
+    "inputHit": 0.04,
+    "output": 8
+  },
+  "calls": [
+    {
+      "index": 1,
+      "reservedCny": 0.07106,
+      "status": "finished",
+      "accountedUpperCny": 0.021156
+    },
+    {
+      "index": 2,
+      "reservedCny": 0.07109,
+      "status": "finished",
+      "accountedUpperCny": 0.016314
+    },
+    {
+      "index": 3,
+      "reservedCny": 0.07106,
+      "status": "finished",
+      "accountedUpperCny": 0.01434
+    },
+    {
+      "index": 4,
+      "reservedCny": 0.07773,
+      "status": "finished",
+      "accountedUpperCny": 0.0047
+    },
+    {
+      "index": 5,
+      "reservedCny": 0.077084,
+      "status": "finished",
+      "accountedUpperCny": 0.006632
+    },
+    {
+      "index": 6,
+      "reservedCny": 0.07548,
+      "status": "finished",
+      "accountedUpperCny": 0.00349
+    },
+    {
+      "index": 7,
+      "reservedCny": 0.076272,
+      "status": "finished",
+      "accountedUpperCny": 0.00956
+    },
+    {
+      "index": 8,
+      "reservedCny": 0.074842,
+      "status": "finished",
+      "accountedUpperCny": 0.002746
+    },
+    {
+      "index": 9,
+      "reservedCny": 0.073892,
+      "status": "finished",
+      "accountedUpperCny": 0.002692
+    },
+    {
+      "index": 10,
+      "reservedCny": 0.071072,
+      "status": "finished",
+      "accountedUpperCny": 0.024392
+    },
+    {
+      "index": 11,
+      "reservedCny": 0.071084,
+      "status": "finished",
+      "accountedUpperCny": 0.019152
+    },
+    {
+      "index": 12,
+      "reservedCny": 0.07106,
+      "status": "finished",
+      "accountedUpperCny": 0.023518
+    },
+    {
+      "index": 13,
+      "reservedCny": 0.077194,
+      "status": "finished",
+      "accountedUpperCny": 0.013416
+    },
+    {
+      "index": 14,
+      "reservedCny": 0.075842,
+      "status": "finished",
+      "accountedUpperCny": 0.005648
+    },
+    {
+      "index": 15,
+      "reservedCny": 0.076998,
+      "status": "finished",
+      "accountedUpperCny": 0.004318
+    },
+    {
+      "index": 16,
+      "reservedCny": 0.073498,
+      "status": "finished",
+      "accountedUpperCny": 0.002484
+    },
+    {
+      "index": 17,
+      "reservedCny": 0.071072,
+      "status": "finished",
+      "accountedUpperCny": 0.02173
+    },
+    {
+      "index": 18,
+      "reservedCny": 0.07468,
+      "status": "finished",
+      "accountedUpperCny": 0.003442
+    },
+    {
+      "index": 19,
+      "reservedCny": 0.071078,
+      "status": "finished",
+      "accountedUpperCny": 0.01358
+    },
+    {
+      "index": 20,
+      "reservedCny": 0.07626,
+      "status": "finished",
+      "accountedUpperCny": 0.005174
+    },
+    {
+      "index": 21,
+      "reservedCny": 0.073968,
+      "status": "finished",
+      "accountedUpperCny": 0.002844
+    },
+    {
+      "index": 22,
+      "reservedCny": 0.071156,
+      "status": "finished",
+      "accountedUpperCny": 0.02204
+    },
+    {
+      "index": 23,
+      "reservedCny": 0.083354,
+      "status": "finished",
+      "accountedUpperCny": 0.009162
+    },
+    {
+      "index": 24,
+      "reservedCny": 0.075192,
+      "status": "finished",
+      "accountedUpperCny": 0.002466
+    },
+    {
+      "index": 25,
+      "reservedCny": 0.07612,
+      "status": "finished",
+      "accountedUpperCny": 0.006974
+    },
+    {
+      "index": 26,
+      "reservedCny": 0.073876,
+      "status": "finished",
+      "accountedUpperCny": 0.003646
+    },
+    {
+      "index": 27,
+      "reservedCny": 0.075854,
+      "status": "finished",
+      "accountedUpperCny": 0.01115
+    },
+    {
+      "index": 28,
+      "reservedCny": 0.071066,
+      "status": "finished",
+      "accountedUpperCny": 0.016842
+    },
+    {
+      "index": 29,
+      "reservedCny": 0.073656,
+      "status": "finished",
+      "accountedUpperCny": 0.002656
+    },
+    {
+      "index": 30,
+      "reservedCny": 0.076896,
+      "status": "finished",
+      "accountedUpperCny": 0.027386
+    },
+    {
+      "index": 31,
+      "reservedCny": 0.075562,
+      "status": "finished",
+      "accountedUpperCny": 0.005244
+    },
+    {
+      "index": 32,
+      "reservedCny": 0.07341,
+      "status": "finished",
+      "accountedUpperCny": 0.004378
+    },
+    {
+      "index": 33,
+      "reservedCny": 0.078728,
+      "status": "finished",
+      "accountedUpperCny": 0.028184
+    },
+    {
+      "index": 34,
+      "reservedCny": 0.076622,
+      "status": "finished",
+      "accountedUpperCny": 0.022928
+    },
+    {
+      "index": 35,
+      "reservedCny": 0.076938,
+      "status": "finished",
+      "accountedUpperCny": 0.011444
+    },
+    {
+      "index": 36,
+      "reservedCny": 0.07135,
+      "status": "finished",
+      "accountedUpperCny": 0.019978
+    },
+    {
+      "index": 37,
+      "reservedCny": 0.071374,
+      "status": "finished",
+      "accountedUpperCny": 0.016454
+    },
+    {
+      "index": 38,
+      "reservedCny": 0.071446,
+      "status": "finished",
+      "accountedUpperCny": 0.011806
+    },
+    {
+      "index": 39,
+      "reservedCny": 0.075944,
+      "status": "finished",
+      "accountedUpperCny": 0.029556
+    },
+    {
+      "index": 40,
+      "reservedCny": 0.076418,
+      "status": "finished",
+      "accountedUpperCny": 0.02512
+    },
+    {
+      "index": 41,
+      "reservedCny": 0.077062,
+      "status": "finished",
+      "accountedUpperCny": 0.03505
+    },
+    {
+      "index": 42,
+      "reservedCny": 0.07591,
+      "status": "finished",
+      "accountedUpperCny": 0.018812
+    },
+    {
+      "index": 43,
+      "reservedCny": 0.073882,
+      "status": "finished",
+      "accountedUpperCny": 0.00321
+    },
+    {
+      "index": 44,
+      "reservedCny": 0.074548,
+      "status": "finished",
+      "accountedUpperCny": 0.002424
+    },
+    {
+      "index": 45,
+      "reservedCny": 0.076664,
+      "status": "finished",
+      "accountedUpperCny": 0.022204
+    },
+    {
+      "index": 46,
+      "reservedCny": 0.071446,
+      "status": "finished",
+      "accountedUpperCny": 0.01723
+    },
+    {
+      "index": 47,
+      "reservedCny": 0.076746,
+      "status": "finished",
+      "accountedUpperCny": 0.038432
+    },
+    {
+      "index": 48,
+      "reservedCny": 0.077166,
+      "status": "finished",
+      "accountedUpperCny": 0.013116
+    },
+    {
+      "index": 49,
+      "reservedCny": 0.076916,
+      "status": "finished",
+      "accountedUpperCny": 0.04699
+    },
+    {
+      "index": 50,
+      "reservedCny": 0.07433,
+      "status": "finished",
+      "accountedUpperCny": 0.003084
+    },
+    {
+      "index": 51,
+      "reservedCny": 0.13876,
+      "status": "finished",
+      "accountedUpperCny": 0.026636
+    },
+    {
+      "index": 52,
+      "reservedCny": 0.13876,
+      "status": "finished",
+      "accountedUpperCny": 0.028782
+    },
+    {
+      "index": 53,
+      "reservedCny": 0.13876,
+      "status": "finished",
+      "accountedUpperCny": 0.03031
+    },
+    {
+      "index": 54,
+      "reservedCny": 0.13876,
+      "status": "finished",
+      "accountedUpperCny": 0.028286
+    },
+    {
+      "index": 55,
+      "reservedCny": 0.13876,
+      "status": "finished",
+      "accountedUpperCny": 0.033174
+    },
+    {
+      "index": 56,
+      "reservedCny": 0.13876,
+      "status": "finished",
+      "accountedUpperCny": 0.02435
+    },
+    {
+      "index": 57,
+      "reservedCny": 0.13876,
+      "status": "finished",
+      "accountedUpperCny": 0.040454
+    },
+    {
+      "index": 58,
+      "reservedCny": 0.13876,
+      "status": "finished",
+      "accountedUpperCny": 0.030594
+    },
+    {
+      "index": 59,
+      "reservedCny": 0.140918,
+      "status": "finished",
+      "accountedUpperCny": 0.02253
+    },
+    {
+      "index": 60,
+      "reservedCny": 0.13876,
+      "status": "finished",
+      "accountedUpperCny": 0.042928
+    },
+    {
+      "index": 61,
+      "reservedCny": 0.13876,
+      "status": "finished",
+      "accountedUpperCny": 0.044532
+    },
+    {
+      "index": 62,
+      "reservedCny": 0.143954,
+      "status": "finished",
+      "accountedUpperCny": 0.020074
+    },
+    {
+      "index": 63,
+      "reservedCny": 0.102992,
+      "status": "finished",
+      "accountedUpperCny": 0.012486
+    },
+    {
+      "index": 64,
+      "reservedCny": 0.103562,
+      "status": "finished",
+      "accountedUpperCny": 0.012788
+    },
+    {
+      "index": 65,
+      "reservedCny": 0.103562,
+      "status": "finished",
+      "accountedUpperCny": 0.016532
+    },
+    {
+      "index": 66,
+      "reservedCny": 0.13994,
+      "status": "finished",
+      "accountedUpperCny": 0.033506
+    },
+    {
+      "index": 67,
+      "reservedCny": 0.13994,
+      "status": "finished",
+      "accountedUpperCny": 0.058144
+    },
+    {
+      "index": 68,
+      "reservedCny": 0.13994,
+      "status": "finished",
+      "accountedUpperCny": 0.040322
+    },
+    {
+      "index": 69,
+      "reservedCny": 0.13994,
+      "status": "finished",
+      "accountedUpperCny": 0.036354
+    },
+    {
+      "index": 70,
+      "reservedCny": 0.13994,
+      "status": "finished",
+      "accountedUpperCny": 0.031616
+    },
+    {
+      "index": 71,
+      "reservedCny": 0.13994,
+      "status": "finished",
+      "accountedUpperCny": 0.040802
+    },
+    {
+      "index": 72,
+      "reservedCny": 0.14035,
+      "status": "finished",
+      "accountedUpperCny": 0.03313
+    },
+    {
+      "index": 73,
+      "reservedCny": 0.13994,
+      "status": "finished",
+      "accountedUpperCny": 0.031256
+    },
+    {
+      "index": 74,
+      "reservedCny": 0.13994,
+      "status": "finished",
+      "accountedUpperCny": 0.037036
+    },
+    {
+      "index": 75,
+      "reservedCny": 0.13994,
+      "status": "finished",
+      "accountedUpperCny": 0.03191
+    },
+    {
+      "index": 76,
+      "reservedCny": 0.13994,
+      "status": "finished",
+      "accountedUpperCny": 0.036042
+    },
+    {
+      "index": 77,
+      "reservedCny": 0.140804,
+      "status": "finished",
+      "accountedUpperCny": 0.057636
+    },
+    {
+      "index": 78,
+      "reservedCny": 0.140804,
+      "status": "finished",
+      "accountedUpperCny": 0.031262
+    },
+    {
+      "index": 79,
+      "reservedCny": 0.140804,
+      "status": "finished",
+      "accountedUpperCny": 0.04404
+    },
+    {
+      "index": 80,
+      "reservedCny": 0.140804,
+      "status": "finished",
+      "accountedUpperCny": 0.037202
+    },
+    {
+      "index": 81,
+      "reservedCny": 0.140804,
+      "status": "finished",
+      "accountedUpperCny": 0.0448
+    },
+    {
+      "index": 82,
+      "reservedCny": 0.140546,
+      "status": "finished",
+      "accountedUpperCny": 0.023262
+    },
+    {
+      "index": 83,
+      "reservedCny": 0.140804,
+      "status": "finished",
+      "accountedUpperCny": 0.033592
+    },
+    {
+      "index": 84,
+      "reservedCny": 0.140804,
+      "status": "finished",
+      "accountedUpperCny": 0.0314
+    },
+    {
+      "index": 85,
+      "reservedCny": 0.140804,
+      "status": "finished",
+      "accountedUpperCny": 0.03299
+    },
+    {
+      "index": 86,
+      "reservedCny": 0.14322,
+      "status": "finished",
+      "accountedUpperCny": 0.019794
+    },
+    {
+      "index": 87,
+      "reservedCny": 0.102258,
+      "status": "finished",
+      "accountedUpperCny": 0.014162
+    },
+    {
+      "index": 88,
+      "reservedCny": 0.140804,
+      "status": "finished",
+      "accountedUpperCny": 0.03403
+    },
+    {
+      "index": 89,
+      "reservedCny": 0.140804,
+      "status": "finished",
+      "accountedUpperCny": 0.037316
+    },
+    {
+      "index": 90,
+      "reservedCny": 0.141444,
+      "status": "finished",
+      "accountedUpperCny": 0.054238
+    },
+    {
+      "index": 91,
+      "reservedCny": 0.141444,
+      "status": "finished",
+      "accountedUpperCny": 0.048028
+    },
+    {
+      "index": 92,
+      "reservedCny": 0.141444,
+      "status": "finished",
+      "accountedUpperCny": 0.061366
+    },
+    {
+      "index": 93,
+      "reservedCny": 0.141444,
+      "status": "finished",
+      "accountedUpperCny": 0.05712
+    },
+    {
+      "index": 94,
+      "reservedCny": 0.141444,
+      "status": "finished",
+      "accountedUpperCny": 0.04457
+    },
+    {
+      "index": 95,
+      "reservedCny": 0.141444,
+      "status": "finished",
+      "accountedUpperCny": 0.031834
+    },
+    {
+      "index": 96,
+      "reservedCny": 0.141012,
+      "status": "finished",
+      "accountedUpperCny": 0.01916
+    },
+    {
+      "index": 97,
+      "reservedCny": 0.100242,
+      "status": "finished",
+      "accountedUpperCny": 0.012926
+    },
+    {
+      "index": 98,
+      "reservedCny": 0.141854,
+      "status": "finished",
+      "accountedUpperCny": 0.04286
+    },
+    {
+      "index": 99,
+      "reservedCny": 0.141444,
+      "status": "finished",
+      "accountedUpperCny": 0.028182
+    },
+    {
+      "index": 100,
+      "reservedCny": 0.141444,
+      "status": "finished",
+      "accountedUpperCny": 0.041994
+    },
+    {
+      "index": 101,
+      "reservedCny": 0.141444,
+      "status": "finished",
+      "accountedUpperCny": 0.052856
+    },
+    {
+      "index": 102,
+      "reservedCny": 0.141444,
+      "status": "finished",
+      "accountedUpperCny": 0.047756
+    },
+    {
+      "index": 103,
+      "reservedCny": 0.142082,
+      "status": "finished",
+      "accountedUpperCny": 0.0329
+    },
+    {
+      "index": 104,
+      "reservedCny": 0.142082,
+      "status": "finished",
+      "accountedUpperCny": 0.047514
+    },
+    {
+      "index": 105,
+      "reservedCny": 0.142082,
+      "status": "finished",
+      "accountedUpperCny": 0.059654
+    }
+  ],
+  "inFlightReserveCny": 1.6653345369377348e-16,
+  "accountedUpperCny": 2.648312,
+  "expandedScope": "新增开场与回合验收，仍按9.25元逐次派发上限，实时累计，输入为此前的世界生成及新增游戏长上下文。"
+}

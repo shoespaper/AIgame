@@ -222,7 +222,7 @@ public final class NarrativeApplicationService {
                     correction = businessCorrection;
                     continue;
                 }
-                NarratedTurn result = finishRetriedTurn(applied, request, lastRejection, attempt, onFailure, onCommit);
+                NarratedTurn result = finishRetriedTurn(applied, response, request, lastRejection, attempt, onFailure, onCommit);
                 return Optional.of(recordDescription(turnId, result));
             }
             return Optional.empty();
@@ -322,15 +322,27 @@ public final class NarrativeApplicationService {
     /** 非权威澄清上下文。@param revision 关联修订号 @param messages 有界的原文与问题 */
     private record Clarification(long revision, List<NarrativeRequest.ConversationMessage> messages) {}
 
+    /** 仅直接发布没有被拒绝或过滤的纯叙事，防止把未生效的变化写入历史。
+     * @param response 协议已校验的 GM 回复
+     * @param instance 结算后的实例，用于确定时钟规则
+     * @param lastRejection 本轮最近一次业务拒绝，可为空
+     */
+    private static boolean canPublish(NarrativeResponse response, GameInstance<?> instance, Rejection lastRejection) {
+        return response.narration() != null && lastRejection == null
+                && WorldUpdatePolicy.accepted(response.updates(), instance.worldState().period() != null)
+                        .equals(response.updates());
+    }
+
     /** 保存完成后统一发布可信回执，剩余预算只生成正式描写。
      * @param applied 本轮已保存的权威实例及事件
      * @param request 原始玩家请求与此前正式对话
      * @param lastRejection 本轮最近一次拒绝，可为空
      * @param attempt 提案成功时已使用的调用次数
      * @param onFailure 单次描写失败的通知
+     * @param response 已校验的首次回复，纯叙事直接采用其正文
      * @param onCommit 单次权威提交的通知
      */
-    private NarratedTurn finishRetriedTurn(GameActionService.AppliedAction applied, NarrativeRequest request,
+    private NarratedTurn finishRetriedTurn(GameActionService.AppliedAction applied, NarrativeResponse response, NarrativeRequest request,
                                            Rejection lastRejection, int attempt, Consumer<AttemptFailure> onFailure,
                                            Consumer<NarratedTurn> onCommit) {
         GameInstance<?> instance = applied.instance();
@@ -339,6 +351,7 @@ public final class NarrativeApplicationService {
                 .withAgreements(request.snapshot().agreements());
         NarratedTurn receipt = confirmedOnly(instance, snapshot.confirmedEvents(), result);
         onCommit.accept(receipt);
+        if (canPublish(response, instance, lastRejection)) return turn(instance, response, snapshot.confirmedEvents());
         if (attempt >= MAX_MODEL_ATTEMPTS) return receipt;
         return retryDescription(snapshot, request.playerInput(), request.locale(), request.history(),
                 attempt + 1, receipt, onFailure, false);
@@ -399,7 +412,7 @@ public final class NarrativeApplicationService {
      */
     private static RetryReason retryReason(NarrativeProviderException failure) {
         return switch (failure.reasonCode()) {
-            case "empty_output" -> new RetryReason("GM 回复为空", "上一次回复只有空白。请返回完整 JSON 对象，包含叙事和有效选项。", true);
+            case "empty_output" -> new RetryReason("GM 回复为空", "上一次回复只有空白。请按动作和正文的组合要求返回完整 JSON。", true);
             case "output_parse_failed", "invalid_model_output", "response_decoding_failed", "missing_choice" ->
                     new RetryReason("GM 回复格式有误",
                             "上一次回复不符合协议。" + failure.formatFieldHint()
@@ -551,7 +564,7 @@ public final class NarrativeApplicationService {
                 correction = businessCorrection;
                 continue;
             }
-            return finishOpening(applied, initialEvents, locale, lastRejection, attempt, progress);
+            return finishOpening(applied, response, initialEvents, locale, lastRejection, attempt, progress);
         }
         throw new GameRequestException(GameRequestException.Code.OPENING_ATTEMPTS_EXHAUSTED,
                 "多次尝试后仍未得到可用的开场，已保留开局资料。");
@@ -563,9 +576,10 @@ public final class NarrativeApplicationService {
      * @param locale 叙事语言
      * @param lastRejection 本轮最近一次业务拒绝，可为空
      * @param attempt 已使用的模型调用次数
+     * @param response 已校验的首次回复，纯叙事直接采用其正文
      * @param progress 开场描写进度通知
      */
-    private NarratedTurn finishOpening(GameActionService.AppliedAction applied,
+    private NarratedTurn finishOpening(GameActionService.AppliedAction applied, NarrativeResponse response,
                                        List<com.gameneko.aigame.engine.ConfirmedEvent> initialEvents,
                                        String locale, Rejection lastRejection, int attempt, Consumer<CreationProgress> progress) {
         List<com.gameneko.aigame.engine.ConfirmedEvent> events = new ArrayList<>(initialEvents);
@@ -574,6 +588,7 @@ public final class NarrativeApplicationService {
         TurnTrace.resolved(result);
         NarrativeSnapshot confirmed = confirmedSnapshot(
                 new GameActionService.AppliedAction(applied.instance(), events, applied.worldEvents(), result));
+        if (canPublish(response, applied.instance(), lastRejection)) return turn(applied.instance(), response, confirmed.confirmedEvents());
         NarratedTurn receipt = confirmedOnly(applied.instance(), confirmed.confirmedEvents(), result);
         if (attempt >= MAX_MODEL_ATTEMPTS) return receipt;
         progress.accept(new CreationProgress("opening", attempt + 1, MAX_MODEL_ATTEMPTS, false, "正在描写已确认的开场"));
@@ -596,8 +611,7 @@ public final class NarrativeApplicationService {
     private NarrativeSnapshot snapshot(GameInstance<?> instance, List<com.gameneko.aigame.engine.ConfirmedEvent> events) {
         return NarrativeSnapshotFactory.from(instance, events, instance.worldState().worldEvents(), projection(instance))
                 .withWorldbook(contentCatalog.worldBook(instance.worldId()).narrative())
-                .withMaterials(templates == null ? null : templates.world(instance.gameId()))
-                .withSceneHints(sceneHints(instance));
+                .withMaterials(templates == null ? null : templates.world(instance.gameId()));
     }
 
     /** 生成确认事件和当前状态组成的描写快照。
@@ -607,20 +621,7 @@ public final class NarrativeApplicationService {
         GameInstance<?> instance = applied.instance();
         return NarrativeSnapshotFactory.fromConfirmed(instance, applied.events(), applied.worldEvents(), projection(instance))
                 .withWorldbook(contentCatalog.worldBook(instance.worldId()).narrative())
-                .withMaterials(templates == null ? null : templates.world(instance.gameId()))
-                .withSceneHints(sceneHints(instance)).withTurnResult(applied.turnResult());
-    }
-
-    /** 读取可选的视觉分类参考，背景存储异常时叙事仍可继续。
-     * @param instance 当前叙事所依据的权威实例
-     */
-    private NarrativeSnapshot.SceneHints sceneHints(GameInstance<?> instance) {
-        if (sceneBackgrounds == null) return null;
-        try {
-            return sceneBackgrounds.hints(instance);
-        } catch (GamePersistenceException exception) {
-            return null;
-        }
+                .withMaterials(templates == null ? null : templates.world(instance.gameId())).withTurnResult(applied.turnResult());
     }
 
     /** 在模型无法描写时直接展示已确认的事实，避免客户端误以为结算失败。

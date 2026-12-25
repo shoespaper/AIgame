@@ -1,0 +1,59 @@
+{
+  "index": 24,
+  "started": "2026-12-25T13:17:53.040314+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"draft\":\"# 灰烛之地\\n\\n## 法术的价钱\\n\\n这里人人都知道魔法是真的，也都知道它贵。施法要烧“烛髓”：它是地脉深处凝成的一种琥珀色膏脂，只出在几座山根的矿脉里。采掘时，矿工要在闷热的坑道里凿，提纯时则要七天七夜不灭火。拇指大的一撮烛髓，够一间屋子暖上一整夜，也抵得上一名陶匠二十天的收入。咒式谁都能念，缺的是烧得起的那一口燃料。所以它从来不只是天赋的施展，更是货物：有市价，会涨，会跌。买不起烛髓，就施不了正经的咒——这是所有人默认的规矩，也是灰烛之地最硬的界线。\\n\\n## 出得起钱的人\\n\\n领主在城门上挂一道护兽咒，一年要耗掉三百撮烛髓；教会用它施治伤与驱疫，按次收取香火钱；大商行的车队雇一位“带火的人”同行，路上野兽不近。施法的人身上常挂一串小琉璃瓶，人们见了会让路——那几只瓶子里装的，或许够普通人家吃三年。\\n\\n## 学徒\\n\\n想学施法，先得交得起练手用的烛髓。一位师傅带三个徒弟，两个是商行的儿子，一个是教会收养的孤儿；徒弟练废一撮，师傅的脸色就像丢了半年的进项。乡下的孩子没有烛髓，只好退一步用土咒。土咒并不另成一派，它只是拿血肉顶替烛髓：把咒式硬压在身上，用牲畜的血和自身的冷热来烧，事后当夜发热打抖。效力只有烛髓的十分之一，重活、治病、防兽这类事它顶不住，也只有硬骨头的老人才肯用。乡间管它叫“穷人的咒”，师傅们根本不承认那是法术。凡是能兑出烛髓的，没人愿意用土咒；但它确实让买不起的人也能动一点咒。\\n\\n## 其他人的活法\\n\\n买不起烛髓的人就自己想办法。照明用羊油蜡烛和鲸油灯，一千支也不值一撮烛髓；治病找草药妇、接骨匠和剃头拔牙的师傅；契书不靠咒术担保，靠两个街坊当见证人，再加一道火漆。城里因此多了一门好生意：代写契书、代找证人。手艺人都信一句话：咒会失效，手上的活不会。陶匠的釉、绳匠的麻结、渡船人看水纹的眼力，都比符咒牢靠。邻里也由此亲密：谁家孩子半夜发热，请不起药师，就先抱去隔壁老妇人那里。\\n\\n## 眼下的变化\\n\\n北边的第三矿脉去年冬天塌了，死了四十来个矿工，出不来东西。三个月里烛髓涨了三成。\\n\\n各处受的影响并不一样。城门的护兽咒由领主掏钱，还撑得住；商行的护路咒减了一半，山道上的货车如今只肯结伴同行，行会抬高了护送费，脚夫和短工的活儿反倒多了些。教会的治伤香火钱跟着涨，乡下人更多去寻草药妇，草药妇的生意好了，心里却不踏实：她治不了的还是得往城里送。也有人在此时重新提起土咒——发烧也要试，顶得一时是一时。囤着烛髓的谷商闭门不出，只肯见熟人。也有人说，三十里外的旧矿坑还有没掘尽的余脉，只是那地方归谁，纠纷还没理清。\",\"knownTypes\":[\"ash-candle-land\",\"coastal-town\",\"desert-well-road\",\"flooded-tower-city\",\"venus-cloud-band\",\"water-cultivation\"]}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.075192,
+  "inputUtf8Bytes": 3804,
+  "response": {
+    "id": "30b0156a-7efc-4a62-bb78-dd6baca23584",
+    "object": "chat.completion",
+    "created": 1798204673,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"灰烛之地\",\"type\":\"ash-candle-land\"}",
+          "reasoning_content": "The draft names the world \"灰烛之地\". Known types include \"ash-candle-land\" which matches literally (灰烛之地 = ash candle land). So use that.\n\nWorld name: 灰烛之地."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 1001,
+      "completion_tokens": 58,
+      "total_tokens": 1059,
+      "prompt_tokens_details": {
+        "cached_tokens": 128
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 43,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 128,
+      "prompt_cache_miss_tokens": 873
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 0.547,
+  "accountedUpperCny": 0.002466
+}

@@ -1,0 +1,59 @@
+{
+  "index": 8,
+  "started": "2026-12-25T13:17:08.951088+00:00",
+  "request": {
+    "model": "deepseek-flash",
+    "messages": [
+      {
+        "role": "system",
+        "content": "从已验收的世界草案提取世界名和稳定类型 ID。只返回 {\"name\":\"世界名\",\"type\":\"类型ID\"}。\n类型 ID 以小写英文字母开头，总长 2 至 64 字符，其余字符可为小写字母、数字、下划线或连字符。\n同类世界优先沿用 knownTypes 中的 ID。没有合适的类型时使用符合格式的自定义 ID。\n使用草案中的世界名；如果正文没有命名，按草案拟定一个简短名称。世界名不超过 200 字符。\n\n\n只返回一个 JSON 对象。"
+      },
+      {
+        "role": "user",
+        "content": "{\"draft\":\"# 屿湾\\n\\n屿湾是半岛东端一座几万人的小城，一条主街从车站通到老码头，走完二十分钟。城后是矮山，山脚下种着几片防风林；城前是湾，湾里泊着百来条小渔船，退潮时露出半个滩涂，牡蛎、蛏子、紫菜都养在那里。这里没有大事，日子被潮水、风向和渡轮的班次推着走。\\n\\n## 潮水与街面\\n老码头一带的房子大多是两三层，一楼卷帘门后是仓库和小铺，二楼住人——大潮顶到街面时，水会漫过门槛，堆着的渔筐和冰柜得垫高。早市跟着潮走，退潮时船靠岸，筐子才抬上岸，卖冰的、卖绳的、修秤的都蹲在边上。当地人说话常用“今天几点潮”来约会面时间，比钟点管用。\\n\\n## 靠海吃饭\\n近海捕捞、滩涂养殖、修船和轮机这几样，养活了大半个城。鱼获上岸就往冷库送，冷库这几年扩建了，鱼能多存两天，价钱却由外地来的收购商定，谁都拿不准这一船能落多少。船不出海的时候——约莫十一月到二月，北风刮得紧——男人去冷库分拣、去修船厂打杂，女人在家织网、晒鱼鲞，巷子里一整排竹匾，风一过都是咸味。\\n\\n有种老规矩叫“搭手”：谁家起网、修屋、办白事，邻里来帮工，工钱不现结，记在纸上或记在心里，年底一顿饭了账。这规矩现在还在，只是搭手的人少了，多数时候换成雇人，一天一结。\\n\\n东沙屿上有几十户人家，靠渡轮和城里连着。孩子上学、老人看病、买米买肉都得坐船，每天往返。渡轮班次从六班减到四班之后，赶不上末班的人就在城里的亲戚家住一晚。\\n\\n## 眼下的事\\n- 市里修了滨海步道，从栈桥绕到北岬。周末的游客换了路线，不再从老码头下，摆摊的、卖凉茶的、开小饭馆的都觉出了冷清，也有人把屋子腾出一间做民宿，专接步道上下来的步行客。\\n- 镇上的中学去年起把初二以上的学生送去市里，每天两趟校车。走的学生多，空出来的房子在巷子里挂牌，来租房的人却不全是渔民。\\n- 闲置的制冰厂被外地人租下，说要改作小铺和作坊，进门的人多了，附近杂货铺和面馆的生意跟着变了。\\n- 两家小冷库在按新规停机改造，鱼获得送去城里或另一头的大冷库，运一趟多花半天。\\n\\n## 各人的心思\\n老渔民在意船还能不能下海、孩子肯不肯接手；渔民家的年轻一代里有不少跑带客钓鱼、开快艇的，收入不稳，风大的月份就闲着。做民宿和开小铺的人盼着步道再热闹些，又怕房租跟着涨。学校里老师和陪读的家长两头跑。也有人什么都不图，就守着自家的小院子，午后在墙根晒晒被子和咸鱼。\\n\\n城里人彼此都认得，谁家有事，一条街都会知道。来个人，做什么活、住哪条巷子，不出半个月全城都心里有数——这里容得下慢的人，也容得下想换个活法的人。\",\"knownTypes\":[\"water-cultivation\"]}"
+      }
+    ],
+    "max_tokens": 8192,
+    "response_format": {
+      "type": "json_object"
+    }
+  },
+  "reservedCny": 0.074842,
+  "inputUtf8Bytes": 3629,
+  "response": {
+    "id": "eddda181-3b2a-4d00-b451-3b151872194f",
+    "object": "chat.completion",
+    "created": 1798204629,
+    "model": "deepseek-flash",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "{\"name\":\"屿湾\",\"type\":\"coastal-town\"}",
+          "reasoning_content": "We need answer only JSON. Need extract world name and stable type ID. Draft title 屿湾. Type? Small coastal town, fishery, tidal, maybe \"coastal-town\" or \"fishing-town\". KnownTypes water-cultivation not suitable? It's not cultivation world. Custom ID valid lowercase start 2-64. Need choose type. Could use \"coastal-town\". Return JSON."
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 993,
+      "completion_tokens": 95,
+      "total_tokens": 1088,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 82,
+        "safety_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 993
+    },
+    "system_fingerprint": "73542ed2c8053d571c85d712aa4ac397"
+  },
+  "httpStatus": 200,
+  "seconds": 0.828,
+  "accountedUpperCny": 0.002746
+}

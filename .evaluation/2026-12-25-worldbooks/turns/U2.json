@@ -1,0 +1,1040 @@
+{
+  "id": "9c1b18db-b75f-4a2c-ac26-a7d75279f3a0",
+  "input": {
+    "expectedRevision": 2,
+    "playerInput": "我在旁边坐下，拿出背包里的一份干粮吃掉，先把早饭解决了。",
+    "locale": "zh-CN"
+  },
+  "before": {
+    "gameId": "game-066b35ac-40f2-4977-8573-5171da4af987",
+    "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+    "contentVersion": "1.0",
+    "rulesetId": "ap",
+    "rulesetVersion": "baseline-1",
+    "lifecycle": "ACTIVE",
+    "revision": 2,
+    "world": {
+      "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+      "contentVersion": "1.0",
+      "revision": 2,
+      "setting": null,
+      "settingDescription": null,
+      "location": "灰窑屯炭窑场",
+      "currentRegion": "潮南县",
+      "mainQuest": null,
+      "day": 1,
+      "time": "上午",
+      "period": "morning",
+      "flags": {},
+      "originScene": "",
+      "deadlineEvents": [],
+      "worldEvents": [],
+      "activePriceModifiers": {}
+    },
+    "character": {
+      "name": "格雷",
+      "age": 16,
+      "gender": "男",
+      "background": ""
+    },
+    "rulesetState": {
+      "player": {
+        "characterName": "格雷",
+        "age": 16,
+        "gender": "男",
+        "archetype": "swordsman",
+        "difficulty": "adventure",
+        "level": 1,
+        "xp": 0,
+        "xpToNext": 100,
+        "strength": 14,
+        "dexterity": 12,
+        "constitution": 12,
+        "intelligence": 8,
+        "wisdom": 9,
+        "charisma": 9,
+        "hpCurrent": 34,
+        "hpMax": 34,
+        "spCurrent": 10,
+        "spMax": 10,
+        "inventory": [
+          {
+            "id": "9612e6c9-11e7-47f1-b66d-ec59164166ba",
+            "name": "铜币",
+            "type": "currency",
+            "count": 15,
+            "effects": {},
+            "damage": "",
+            "weaponDamageBonus": 0,
+            "armorMitigationBonus": 0
+          },
+          {
+            "id": "df8711fa-5d3a-4a81-a557-3c70ac329914",
+            "name": "干粮",
+            "type": "food",
+            "count": 3,
+            "effects": {
+              "supplyUnits": 1
+            },
+            "damage": "",
+            "weaponDamageBonus": 0,
+            "armorMitigationBonus": 0
+          },
+          {
+            "id": "680b8540-0bf2-45e9-80b0-267058de3e0a",
+            "name": "基础药水",
+            "type": "consumable",
+            "count": 2,
+            "effects": {
+              "hpRecovery": 10,
+              "requiresMissingHp": true
+            },
+            "damage": "",
+            "weaponDamageBonus": 0,
+            "armorMitigationBonus": 0
+          },
+          {
+            "id": "b71310bf-d95a-4058-8fc6-a7104751aa76",
+            "name": "短剑",
+            "type": "weapon",
+            "count": 1,
+            "effects": {},
+            "damage": "+2",
+            "weaponDamageBonus": 0,
+            "armorMitigationBonus": 0
+          },
+          {
+            "id": "78a7a1c3-13c1-4352-b336-d10dcacc2ccd",
+            "name": "皮背心",
+            "type": "armor",
+            "count": 1,
+            "effects": {},
+            "damage": "",
+            "weaponDamageBonus": 0,
+            "armorMitigationBonus": 1
+          }
+        ],
+        "equipment": {
+          "weaponId": "b71310bf-d95a-4058-8fc6-a7104751aa76",
+          "armorId": "78a7a1c3-13c1-4352-b336-d10dcacc2ccd"
+        },
+        "uniqueTalent": {
+          "type": "increase_max_hp",
+          "name": "强健体魄",
+          "description": "提高生命上限。",
+          "awakened": false
+        },
+        "statusEffects": [],
+        "skills": [],
+        "spells": []
+      },
+      "systems": {
+        "questLog": [],
+        "npcs": [],
+        "battle": null,
+        "pendingExchange": null,
+        "hungerLevel": 0,
+        "mealWindowId": "1:daylight",
+        "mealSatisfied": false
+      },
+      "baseBattleAp": 8
+    },
+    "confirmedEvents": [],
+    "actionChoices": [
+      {
+        "id": "use_item:680b8540-0bf2-45e9-80b0-267058de3e0a",
+        "label": "使用「基础药水」（恢复HP 10，SP 0）",
+        "confirmation": null,
+        "presentation": {
+          "secondary": true,
+          "unavailableReason": "生命已满，不能使用该物品"
+        }
+      }
+    ],
+    "history": {
+      "opening": {
+        "narration": "天还没亮透，炭窑的白烟就沿着湿漉漉的柳柳坡扯出老远。格雷把最后一批荆条塞进窑口，听见里头闷烧的噼啪声，那种声音他听了十几年了，比雨声还熟。他父亲佩尔靠在窑边打盹，脸上熏得像块旧砖，眼窝底下积着煤灰印子。母亲去世得早，佩尔把他和比他大四岁的姐姐艾林拉扯大，家里的活计都是围着这两孔窑转。\n\n格雷从小就比同龄人壮实，十来岁就能一个人搬动别人两人抬的炭筐。真正让他觉得“这身力气总得有个去处”的，是住在坡下的奥列克。那个瘸了一条腿的退伍老兵，早年在王都卫队里学过正经的剑法，如今就靠编筐和养两箱蜂过日子。格雷十四岁那年，奥列克扔给他一根木棍，说他握得住，就让他在晒场上挥了一整个夏天。去年冬天，老人把一把旧短剑塞到他手里——皮柄缠过的，刃上有两道磨不平的缺口，配上一件父亲换来的旧皮背心，倒像是给他这个年纪量身定做的。\n\n窑火这行当虽比不得盐沼里那一趟趟刮霜的苦活，却也是一年比一年难。荆条要挑干的，柳坡地带这几年被水泡得不成样子，能割的上等枝条日渐稀少。今年开春，连镇上收炭的商人都来得缩手缩脚，说白塔的砂价又涨了，连带着谁家的柴炭都跟着紧巴。\n\n今儿一早，牧羊人堤姆就从坡上跑下来，喘得直不起腰。他家圈里的羊半夜被什么东西撞开了栅栏，两只小羊羔没了影，泥地里拖曳的痕迹一路朝沼泽那头去。他边擦汗边说：“格雷，村里几个后生都去割柳条了，你要是腾得出手，能不能陪我再顺着痕迹看一眼？我这腿，一进烂泥就拔不出来。”\n\n窑口那边，佩尔翻了个身，嘟囔着说今天要把新出的一窑炭装上板车，赶在午后送到邻近的梢场去。",
+        "options": [
+          "随堤姆去查看羊圈外的痕迹。",
+          "先替父亲装好这一车炭。",
+          "去坡下问问奥列克的看法。",
+          "打听镇上收炭的行情。"
+        ],
+        "receiptOnly": false
+      },
+      "turns": [
+        {
+          "id": "08089207-4c0f-4161-bfe9-b9209fd007c7",
+          "text": "我先问问堤姆，羊圈附近还有没有别的痕迹？我还没决定去不去。",
+          "editable": true,
+          "display": {
+            "narration": "堤姆把汗湿的帽子往脑后一推，蹲下去拿手指在窑场边的湿泥上比划。“栅栏是叫东西整根撞折的，三根横木齐着断，断口毛糙，不像斧劈。”他抬头看格雷，“圈门石槽边挂着一撮湿毛，灰扑扑的，摸着还滑，凑近了一股咸腥味。我媳妇说是狗，狗哪有这力气？”\n\n他往坡下方向指了指：“拖痕有一掌宽，压得深，一路都没散开。旁边还跟了串印子，三个趾头，每回踩下去都陷进半个指尖,从圈里一直跟到烂泥沟。两只小的骨头都没剩，只有几片沾泥的羊毛。”堤姆搓了搓手，“昨夜我听见响动，闷闷的一声，像什么东西贴着地蹭过去，不像狼嚎，也不像野狗乱吠。我这腿一进烂泥就拔不出，昨早去沟边看过一回，硬泥上只留了那串印子，再往前全是软水，我不敢跟。”\n\n窑口那边佩尔咳了一声，翻身坐起来，朝这边望了望，没急着叫。\n\n堤姆看着格雷：“你要是肯搭把手，我就在沟口硬地上等着，不往泥里拖你。不过说句实在话，那东西能撞开我圈的横木，进了烂泥塘，未必只叼一只羊。”",
+            "options": [
+              "去羊圈看看断口和那撮毛。",
+              "问堤姆沟口往哪个方向。",
+              "先回去帮父亲装炭车。",
+              "去坡下找奥列克问问。"
+            ],
+            "receiptOnly": false
+          },
+          "confirmedEvents": []
+        }
+      ]
+    }
+  },
+  "result": {
+    "status": 200,
+    "requestId": "573ba570-972e-46ed-a756-6463ee51438f",
+    "seconds": 5.578,
+    "body": [
+      {
+        "type": "started",
+        "attempt": null,
+        "message": null,
+        "code": null,
+        "result": null
+      },
+      {
+        "type": "committed",
+        "attempt": null,
+        "message": null,
+        "code": null,
+        "result": {
+          "game": {
+            "gameId": "game-066b35ac-40f2-4977-8573-5171da4af987",
+            "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+            "contentVersion": "1.0",
+            "rulesetId": "ap",
+            "rulesetVersion": "baseline-1",
+            "lifecycle": "ACTIVE",
+            "revision": 3,
+            "world": {
+              "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+              "contentVersion": "1.0",
+              "revision": 3,
+              "setting": null,
+              "settingDescription": null,
+              "location": "灰窑屯炭窑场",
+              "currentRegion": "潮南县",
+              "mainQuest": null,
+              "day": 1,
+              "time": "上午",
+              "period": "morning",
+              "flags": {},
+              "originScene": "",
+              "deadlineEvents": [],
+              "worldEvents": [],
+              "activePriceModifiers": {}
+            },
+            "character": {
+              "name": "格雷",
+              "age": 16,
+              "gender": "男",
+              "background": ""
+            },
+            "rulesetState": {
+              "player": {
+                "characterName": "格雷",
+                "age": 16,
+                "gender": "男",
+                "archetype": "swordsman",
+                "difficulty": "adventure",
+                "level": 1,
+                "xp": 0,
+                "xpToNext": 100,
+                "strength": 14,
+                "dexterity": 12,
+                "constitution": 12,
+                "intelligence": 8,
+                "wisdom": 9,
+                "charisma": 9,
+                "hpCurrent": 34,
+                "hpMax": 34,
+                "spCurrent": 10,
+                "spMax": 10,
+                "inventory": [
+                  {
+                    "id": "9612e6c9-11e7-47f1-b66d-ec59164166ba",
+                    "name": "铜币",
+                    "type": "currency",
+                    "count": 15,
+                    "effects": {},
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "df8711fa-5d3a-4a81-a557-3c70ac329914",
+                    "name": "干粮",
+                    "type": "food",
+                    "count": 2,
+                    "effects": {
+                      "supplyUnits": 1
+                    },
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "680b8540-0bf2-45e9-80b0-267058de3e0a",
+                    "name": "基础药水",
+                    "type": "consumable",
+                    "count": 2,
+                    "effects": {
+                      "hpRecovery": 10,
+                      "requiresMissingHp": true
+                    },
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "b71310bf-d95a-4058-8fc6-a7104751aa76",
+                    "name": "短剑",
+                    "type": "weapon",
+                    "count": 1,
+                    "effects": {},
+                    "damage": "+2",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "78a7a1c3-13c1-4352-b336-d10dcacc2ccd",
+                    "name": "皮背心",
+                    "type": "armor",
+                    "count": 1,
+                    "effects": {},
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 1
+                  }
+                ],
+                "equipment": {
+                  "weaponId": "b71310bf-d95a-4058-8fc6-a7104751aa76",
+                  "armorId": "78a7a1c3-13c1-4352-b336-d10dcacc2ccd"
+                },
+                "uniqueTalent": {
+                  "type": "increase_max_hp",
+                  "name": "强健体魄",
+                  "description": "提高生命上限。",
+                  "awakened": false
+                },
+                "statusEffects": [],
+                "skills": [],
+                "spells": []
+              },
+              "systems": {
+                "questLog": [],
+                "npcs": [],
+                "battle": null,
+                "pendingExchange": null,
+                "hungerLevel": 0,
+                "mealWindowId": "1:daylight",
+                "mealSatisfied": true
+              },
+              "baseBattleAp": 8
+            },
+            "confirmedEvents": [],
+            "actionChoices": [
+              {
+                "id": "use_item:680b8540-0bf2-45e9-80b0-267058de3e0a",
+                "label": "使用「基础药水」（恢复HP 10，SP 0）",
+                "confirmation": null,
+                "presentation": {
+                  "secondary": true,
+                  "unavailableReason": "生命已满，不能使用该物品"
+                }
+              }
+            ]
+          },
+          "narration": "食用「干粮」（ID：df8711fa-5d3a-4a81-a557-3c70ac329914）×1，该条目本次完整消耗一份，当前背包剩余 2 份，其他物品未消耗。完成本餐进食，饥饿lv0→lv0；不预支下一餐，也不补满当前AP。",
+          "options": [
+            "继续行动",
+            "观察四周",
+            "查看状态"
+          ],
+          "confirmedEvents": [
+            {
+              "domain": "ap",
+              "type": "use_item",
+              "subject": "player",
+              "target": "df8711fa-5d3a-4a81-a557-3c70ac329914",
+              "amount": 0,
+              "outcome": "食用「干粮」（ID：df8711fa-5d3a-4a81-a557-3c70ac329914）×1，该条目本次完整消耗一份，当前背包剩余 2 份，其他物品未消耗。完成本餐进食，饥饿lv0→lv0；不预支下一餐，也不补满当前AP。",
+              "details": {
+                "itemId": {
+                  "type": "text",
+                  "value": "df8711fa-5d3a-4a81-a557-3c70ac329914"
+                },
+                "count": {
+                  "type": "integer",
+                  "value": 1
+                },
+                "spRecovery": {
+                  "type": "integer",
+                  "value": 0
+                },
+                "hpRecovery": {
+                  "type": "integer",
+                  "value": 0
+                },
+                "remainingCount": {
+                  "type": "integer",
+                  "value": 2
+                },
+                "itemName": {
+                  "type": "text",
+                  "value": "干粮"
+                }
+              }
+            }
+          ],
+          "receiptOnly": true,
+          "needsInput": false
+        }
+      },
+      {
+        "type": "complete",
+        "attempt": null,
+        "message": null,
+        "code": null,
+        "result": {
+          "game": {
+            "gameId": "game-066b35ac-40f2-4977-8573-5171da4af987",
+            "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+            "contentVersion": "1.0",
+            "rulesetId": "ap",
+            "rulesetVersion": "baseline-1",
+            "lifecycle": "ACTIVE",
+            "revision": 3,
+            "world": {
+              "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+              "contentVersion": "1.0",
+              "revision": 3,
+              "setting": null,
+              "settingDescription": null,
+              "location": "灰窑屯炭窑场",
+              "currentRegion": "潮南县",
+              "mainQuest": null,
+              "day": 1,
+              "time": "上午",
+              "period": "morning",
+              "flags": {},
+              "originScene": "",
+              "deadlineEvents": [],
+              "worldEvents": [],
+              "activePriceModifiers": {}
+            },
+            "character": {
+              "name": "格雷",
+              "age": 16,
+              "gender": "男",
+              "background": ""
+            },
+            "rulesetState": {
+              "player": {
+                "characterName": "格雷",
+                "age": 16,
+                "gender": "男",
+                "archetype": "swordsman",
+                "difficulty": "adventure",
+                "level": 1,
+                "xp": 0,
+                "xpToNext": 100,
+                "strength": 14,
+                "dexterity": 12,
+                "constitution": 12,
+                "intelligence": 8,
+                "wisdom": 9,
+                "charisma": 9,
+                "hpCurrent": 34,
+                "hpMax": 34,
+                "spCurrent": 10,
+                "spMax": 10,
+                "inventory": [
+                  {
+                    "id": "9612e6c9-11e7-47f1-b66d-ec59164166ba",
+                    "name": "铜币",
+                    "type": "currency",
+                    "count": 15,
+                    "effects": {},
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "df8711fa-5d3a-4a81-a557-3c70ac329914",
+                    "name": "干粮",
+                    "type": "food",
+                    "count": 2,
+                    "effects": {
+                      "supplyUnits": 1
+                    },
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "680b8540-0bf2-45e9-80b0-267058de3e0a",
+                    "name": "基础药水",
+                    "type": "consumable",
+                    "count": 2,
+                    "effects": {
+                      "hpRecovery": 10,
+                      "requiresMissingHp": true
+                    },
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "b71310bf-d95a-4058-8fc6-a7104751aa76",
+                    "name": "短剑",
+                    "type": "weapon",
+                    "count": 1,
+                    "effects": {},
+                    "damage": "+2",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "78a7a1c3-13c1-4352-b336-d10dcacc2ccd",
+                    "name": "皮背心",
+                    "type": "armor",
+                    "count": 1,
+                    "effects": {},
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 1
+                  }
+                ],
+                "equipment": {
+                  "weaponId": "b71310bf-d95a-4058-8fc6-a7104751aa76",
+                  "armorId": "78a7a1c3-13c1-4352-b336-d10dcacc2ccd"
+                },
+                "uniqueTalent": {
+                  "type": "increase_max_hp",
+                  "name": "强健体魄",
+                  "description": "提高生命上限。",
+                  "awakened": false
+                },
+                "statusEffects": [],
+                "skills": [],
+                "spells": []
+              },
+              "systems": {
+                "questLog": [],
+                "npcs": [],
+                "battle": null,
+                "pendingExchange": null,
+                "hungerLevel": 0,
+                "mealWindowId": "1:daylight",
+                "mealSatisfied": true
+              },
+              "baseBattleAp": 8
+            },
+            "confirmedEvents": [],
+            "actionChoices": [
+              {
+                "id": "use_item:680b8540-0bf2-45e9-80b0-267058de3e0a",
+                "label": "使用「基础药水」（恢复HP 10，SP 0）",
+                "confirmation": null,
+                "presentation": {
+                  "secondary": true,
+                  "unavailableReason": "生命已满，不能使用该物品"
+                }
+              }
+            ]
+          },
+          "narration": "格雷在窑边的石墩上坐下，把干粮从包里摸出来。粗布裹着的麦饼已经发硬，掰开时掉下几粒碎屑，就着凉水嚼了半块，省着点。剩下两份整整齐齐留在背包里，他拍了拍包，心里有数。\n\n堤姆还在那儿搓手，看着他吃，话头没断：“我知道这事不该压在你身上。可村里那几个后生天没亮就上坡割柳条去了，回来也得晌午。你要是不去，我今晚就得把剩下的羊全赶进屋里，跟人挤着睡。”\n\n佩尔已经站起来了，把窑口的灰扒了扒，火舌从里头卷出来，照得他半边脸发红。他拿眼扫了扫儿子：“炭今午后照旧要送梢场，这桩事不能耽误。你去不去，自己拿主意，别因为人家开口就揽下，也别因为怕就躲。”说完他咳了一口，转过身，把炭筐往板车那边拖了两步，没再往下说。\n\n堤姆往坡下那条沟道的方向抬了抬下巴：“那串三趾的印子还在硬泥上，昨早我看的时候没被雨冲掉。你若要瞧，趁上午光好，我陪到沟口，绝不往软泥里走。”\n\n窑火烧得正旺，坡下湿地上的雾气还没散尽。板车空着等炭，沟口就在柳坡底下的硬地边，两件事都落在今天上午。",
+          "options": [
+            "先去沟口看那串三趾印子",
+            "问堤姆那怪物的毛还有没有留着",
+            "先把炭装上板车，再议旁的",
+            "把剩下的干粮也吃了，再想"
+          ],
+          "confirmedEvents": [
+            {
+              "domain": "ap",
+              "type": "use_item",
+              "subject": "player",
+              "target": "df8711fa-5d3a-4a81-a557-3c70ac329914",
+              "amount": 0,
+              "outcome": "食用「干粮」（ID：df8711fa-5d3a-4a81-a557-3c70ac329914）×1，该条目本次完整消耗一份，当前背包剩余 2 份，其他物品未消耗。完成本餐进食，饥饿lv0→lv0；不预支下一餐，也不补满当前AP。",
+              "details": {
+                "itemId": {
+                  "type": "text",
+                  "value": "df8711fa-5d3a-4a81-a557-3c70ac329914"
+                },
+                "count": {
+                  "type": "integer",
+                  "value": 1
+                },
+                "spRecovery": {
+                  "type": "integer",
+                  "value": 0
+                },
+                "hpRecovery": {
+                  "type": "integer",
+                  "value": 0
+                },
+                "remainingCount": {
+                  "type": "integer",
+                  "value": 2
+                },
+                "itemName": {
+                  "type": "text",
+                  "value": "干粮"
+                }
+              }
+            }
+          ],
+          "receiptOnly": false,
+          "needsInput": false
+        }
+      }
+    ]
+  },
+  "after": {
+    "gameId": "game-066b35ac-40f2-4977-8573-5171da4af987",
+    "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+    "contentVersion": "1.0",
+    "rulesetId": "ap",
+    "rulesetVersion": "baseline-1",
+    "lifecycle": "ACTIVE",
+    "revision": 3,
+    "world": {
+      "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+      "contentVersion": "1.0",
+      "revision": 3,
+      "setting": null,
+      "settingDescription": null,
+      "location": "灰窑屯炭窑场",
+      "currentRegion": "潮南县",
+      "mainQuest": null,
+      "day": 1,
+      "time": "上午",
+      "period": "morning",
+      "flags": {},
+      "originScene": "",
+      "deadlineEvents": [],
+      "worldEvents": [],
+      "activePriceModifiers": {}
+    },
+    "character": {
+      "name": "格雷",
+      "age": 16,
+      "gender": "男",
+      "background": ""
+    },
+    "rulesetState": {
+      "player": {
+        "characterName": "格雷",
+        "age": 16,
+        "gender": "男",
+        "archetype": "swordsman",
+        "difficulty": "adventure",
+        "level": 1,
+        "xp": 0,
+        "xpToNext": 100,
+        "strength": 14,
+        "dexterity": 12,
+        "constitution": 12,
+        "intelligence": 8,
+        "wisdom": 9,
+        "charisma": 9,
+        "hpCurrent": 34,
+        "hpMax": 34,
+        "spCurrent": 10,
+        "spMax": 10,
+        "inventory": [
+          {
+            "id": "9612e6c9-11e7-47f1-b66d-ec59164166ba",
+            "name": "铜币",
+            "type": "currency",
+            "count": 15,
+            "effects": {},
+            "damage": "",
+            "weaponDamageBonus": 0,
+            "armorMitigationBonus": 0
+          },
+          {
+            "id": "df8711fa-5d3a-4a81-a557-3c70ac329914",
+            "name": "干粮",
+            "type": "food",
+            "count": 2,
+            "effects": {
+              "supplyUnits": 1
+            },
+            "damage": "",
+            "weaponDamageBonus": 0,
+            "armorMitigationBonus": 0
+          },
+          {
+            "id": "680b8540-0bf2-45e9-80b0-267058de3e0a",
+            "name": "基础药水",
+            "type": "consumable",
+            "count": 2,
+            "effects": {
+              "hpRecovery": 10,
+              "requiresMissingHp": true
+            },
+            "damage": "",
+            "weaponDamageBonus": 0,
+            "armorMitigationBonus": 0
+          },
+          {
+            "id": "b71310bf-d95a-4058-8fc6-a7104751aa76",
+            "name": "短剑",
+            "type": "weapon",
+            "count": 1,
+            "effects": {},
+            "damage": "+2",
+            "weaponDamageBonus": 0,
+            "armorMitigationBonus": 0
+          },
+          {
+            "id": "78a7a1c3-13c1-4352-b336-d10dcacc2ccd",
+            "name": "皮背心",
+            "type": "armor",
+            "count": 1,
+            "effects": {},
+            "damage": "",
+            "weaponDamageBonus": 0,
+            "armorMitigationBonus": 1
+          }
+        ],
+        "equipment": {
+          "weaponId": "b71310bf-d95a-4058-8fc6-a7104751aa76",
+          "armorId": "78a7a1c3-13c1-4352-b336-d10dcacc2ccd"
+        },
+        "uniqueTalent": {
+          "type": "increase_max_hp",
+          "name": "强健体魄",
+          "description": "提高生命上限。",
+          "awakened": false
+        },
+        "statusEffects": [],
+        "skills": [],
+        "spells": []
+      },
+      "systems": {
+        "questLog": [],
+        "npcs": [],
+        "battle": null,
+        "pendingExchange": null,
+        "hungerLevel": 0,
+        "mealWindowId": "1:daylight",
+        "mealSatisfied": true
+      },
+      "baseBattleAp": 8
+    },
+    "confirmedEvents": [],
+    "actionChoices": [
+      {
+        "id": "use_item:680b8540-0bf2-45e9-80b0-267058de3e0a",
+        "label": "使用「基础药水」（恢复HP 10，SP 0）",
+        "confirmation": null,
+        "presentation": {
+          "secondary": true,
+          "unavailableReason": "生命已满，不能使用该物品"
+        }
+      }
+    ],
+    "history": {
+      "opening": {
+        "narration": "天还没亮透，炭窑的白烟就沿着湿漉漉的柳柳坡扯出老远。格雷把最后一批荆条塞进窑口，听见里头闷烧的噼啪声，那种声音他听了十几年了，比雨声还熟。他父亲佩尔靠在窑边打盹，脸上熏得像块旧砖，眼窝底下积着煤灰印子。母亲去世得早，佩尔把他和比他大四岁的姐姐艾林拉扯大，家里的活计都是围着这两孔窑转。\n\n格雷从小就比同龄人壮实，十来岁就能一个人搬动别人两人抬的炭筐。真正让他觉得“这身力气总得有个去处”的，是住在坡下的奥列克。那个瘸了一条腿的退伍老兵，早年在王都卫队里学过正经的剑法，如今就靠编筐和养两箱蜂过日子。格雷十四岁那年，奥列克扔给他一根木棍，说他握得住，就让他在晒场上挥了一整个夏天。去年冬天，老人把一把旧短剑塞到他手里——皮柄缠过的，刃上有两道磨不平的缺口，配上一件父亲换来的旧皮背心，倒像是给他这个年纪量身定做的。\n\n窑火这行当虽比不得盐沼里那一趟趟刮霜的苦活，却也是一年比一年难。荆条要挑干的，柳坡地带这几年被水泡得不成样子，能割的上等枝条日渐稀少。今年开春，连镇上收炭的商人都来得缩手缩脚，说白塔的砂价又涨了，连带着谁家的柴炭都跟着紧巴。\n\n今儿一早，牧羊人堤姆就从坡上跑下来，喘得直不起腰。他家圈里的羊半夜被什么东西撞开了栅栏，两只小羊羔没了影，泥地里拖曳的痕迹一路朝沼泽那头去。他边擦汗边说：“格雷，村里几个后生都去割柳条了，你要是腾得出手，能不能陪我再顺着痕迹看一眼？我这腿，一进烂泥就拔不出来。”\n\n窑口那边，佩尔翻了个身，嘟囔着说今天要把新出的一窑炭装上板车，赶在午后送到邻近的梢场去。",
+        "options": [
+          "随堤姆去查看羊圈外的痕迹。",
+          "先替父亲装好这一车炭。",
+          "去坡下问问奥列克的看法。",
+          "打听镇上收炭的行情。"
+        ],
+        "receiptOnly": false
+      },
+      "turns": [
+        {
+          "id": "08089207-4c0f-4161-bfe9-b9209fd007c7",
+          "text": "我先问问堤姆，羊圈附近还有没有别的痕迹？我还没决定去不去。",
+          "editable": true,
+          "display": {
+            "narration": "堤姆把汗湿的帽子往脑后一推，蹲下去拿手指在窑场边的湿泥上比划。“栅栏是叫东西整根撞折的，三根横木齐着断，断口毛糙，不像斧劈。”他抬头看格雷，“圈门石槽边挂着一撮湿毛，灰扑扑的，摸着还滑，凑近了一股咸腥味。我媳妇说是狗，狗哪有这力气？”\n\n他往坡下方向指了指：“拖痕有一掌宽，压得深，一路都没散开。旁边还跟了串印子，三个趾头，每回踩下去都陷进半个指尖,从圈里一直跟到烂泥沟。两只小的骨头都没剩，只有几片沾泥的羊毛。”堤姆搓了搓手，“昨夜我听见响动，闷闷的一声，像什么东西贴着地蹭过去，不像狼嚎，也不像野狗乱吠。我这腿一进烂泥就拔不出，昨早去沟边看过一回，硬泥上只留了那串印子，再往前全是软水，我不敢跟。”\n\n窑口那边佩尔咳了一声，翻身坐起来，朝这边望了望，没急着叫。\n\n堤姆看着格雷：“你要是肯搭把手，我就在沟口硬地上等着，不往泥里拖你。不过说句实在话，那东西能撞开我圈的横木，进了烂泥塘，未必只叼一只羊。”",
+            "options": [
+              "去羊圈看看断口和那撮毛。",
+              "问堤姆沟口往哪个方向。",
+              "先回去帮父亲装炭车。",
+              "去坡下找奥列克问问。"
+            ],
+            "receiptOnly": false
+          },
+          "confirmedEvents": []
+        },
+        {
+          "id": "9c1b18db-b75f-4a2c-ac26-a7d75279f3a0",
+          "text": "我在旁边坐下，拿出背包里的一份干粮吃掉，先把早饭解决了。",
+          "editable": true,
+          "display": {
+            "narration": "格雷在窑边的石墩上坐下，把干粮从包里摸出来。粗布裹着的麦饼已经发硬，掰开时掉下几粒碎屑，就着凉水嚼了半块，省着点。剩下两份整整齐齐留在背包里，他拍了拍包，心里有数。\n\n堤姆还在那儿搓手，看着他吃，话头没断：“我知道这事不该压在你身上。可村里那几个后生天没亮就上坡割柳条去了，回来也得晌午。你要是不去，我今晚就得把剩下的羊全赶进屋里，跟人挤着睡。”\n\n佩尔已经站起来了，把窑口的灰扒了扒，火舌从里头卷出来，照得他半边脸发红。他拿眼扫了扫儿子：“炭今午后照旧要送梢场，这桩事不能耽误。你去不去，自己拿主意，别因为人家开口就揽下，也别因为怕就躲。”说完他咳了一口，转过身，把炭筐往板车那边拖了两步，没再往下说。\n\n堤姆往坡下那条沟道的方向抬了抬下巴：“那串三趾的印子还在硬泥上，昨早我看的时候没被雨冲掉。你若要瞧，趁上午光好，我陪到沟口，绝不往软泥里走。”\n\n窑火烧得正旺，坡下湿地上的雾气还没散尽。板车空着等炭，沟口就在柳坡底下的硬地边，两件事都落在今天上午。",
+            "options": [
+              "先去沟口看那串三趾印子",
+              "问堤姆那怪物的毛还有没有留着",
+              "先把炭装上板车，再议旁的",
+              "把剩下的干粮也吃了，再想"
+            ],
+            "receiptOnly": false
+          },
+          "confirmedEvents": [
+            {
+              "source": "ap",
+              "type": "use_item",
+              "description": "食用「干粮」（ID：df8711fa-5d3a-4a81-a557-3c70ac329914）×1，该条目本次完整消耗一份，当前背包剩余 2 份，其他物品未消耗。完成本餐进食，饥饿lv0→lv0；不预支下一餐，也不补满当前AP。",
+              "amount": 0,
+              "subject": "player",
+              "target": "df8711fa-5d3a-4a81-a557-3c70ac329914",
+              "details": {
+                "itemId": {
+                  "type": "text",
+                  "value": "df8711fa-5d3a-4a81-a557-3c70ac329914"
+                },
+                "count": {
+                  "type": "integer",
+                  "value": 1
+                },
+                "spRecovery": {
+                  "type": "integer",
+                  "value": 0
+                },
+                "hpRecovery": {
+                  "type": "integer",
+                  "value": 0
+                },
+                "remainingCount": {
+                  "type": "integer",
+                  "value": 2
+                },
+                "itemName": {
+                  "type": "text",
+                  "value": "干粮"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "replay": {
+    "status": 200,
+    "requestId": "d9c249b5-ce88-4d38-8674-f4597616540b",
+    "seconds": 0.016,
+    "body": [
+      {
+        "type": "started",
+        "attempt": null,
+        "message": null,
+        "code": null,
+        "result": null
+      },
+      {
+        "type": "complete",
+        "attempt": null,
+        "message": null,
+        "code": null,
+        "result": {
+          "game": {
+            "gameId": "game-066b35ac-40f2-4977-8573-5171da4af987",
+            "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+            "contentVersion": "1.0",
+            "rulesetId": "ap",
+            "rulesetVersion": "baseline-1",
+            "lifecycle": "ACTIVE",
+            "revision": 3,
+            "world": {
+              "worldId": "custom_2335edb1-9933-41cf-b1b8-fc1668b882dc_1",
+              "contentVersion": "1.0",
+              "revision": 3,
+              "setting": null,
+              "settingDescription": null,
+              "location": "灰窑屯炭窑场",
+              "currentRegion": "潮南县",
+              "mainQuest": null,
+              "day": 1,
+              "time": "上午",
+              "period": "morning",
+              "flags": {},
+              "originScene": "",
+              "deadlineEvents": [],
+              "worldEvents": [],
+              "activePriceModifiers": {}
+            },
+            "character": {
+              "name": "格雷",
+              "age": 16,
+              "gender": "男",
+              "background": ""
+            },
+            "rulesetState": {
+              "player": {
+                "characterName": "格雷",
+                "age": 16,
+                "gender": "男",
+                "archetype": "swordsman",
+                "difficulty": "adventure",
+                "level": 1,
+                "xp": 0,
+                "xpToNext": 100,
+                "strength": 14,
+                "dexterity": 12,
+                "constitution": 12,
+                "intelligence": 8,
+                "wisdom": 9,
+                "charisma": 9,
+                "hpCurrent": 34,
+                "hpMax": 34,
+                "spCurrent": 10,
+                "spMax": 10,
+                "inventory": [
+                  {
+                    "id": "9612e6c9-11e7-47f1-b66d-ec59164166ba",
+                    "name": "铜币",
+                    "type": "currency",
+                    "count": 15,
+                    "effects": {},
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "df8711fa-5d3a-4a81-a557-3c70ac329914",
+                    "name": "干粮",
+                    "type": "food",
+                    "count": 2,
+                    "effects": {
+                      "supplyUnits": 1
+                    },
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "680b8540-0bf2-45e9-80b0-267058de3e0a",
+                    "name": "基础药水",
+                    "type": "consumable",
+                    "count": 2,
+                    "effects": {
+                      "hpRecovery": 10,
+                      "requiresMissingHp": true
+                    },
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "b71310bf-d95a-4058-8fc6-a7104751aa76",
+                    "name": "短剑",
+                    "type": "weapon",
+                    "count": 1,
+                    "effects": {},
+                    "damage": "+2",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 0
+                  },
+                  {
+                    "id": "78a7a1c3-13c1-4352-b336-d10dcacc2ccd",
+                    "name": "皮背心",
+                    "type": "armor",
+                    "count": 1,
+                    "effects": {},
+                    "damage": "",
+                    "weaponDamageBonus": 0,
+                    "armorMitigationBonus": 1
+                  }
+                ],
+                "equipment": {
+                  "weaponId": "b71310bf-d95a-4058-8fc6-a7104751aa76",
+                  "armorId": "78a7a1c3-13c1-4352-b336-d10dcacc2ccd"
+                },
+                "uniqueTalent": {
+                  "type": "increase_max_hp",
+                  "name": "强健体魄",
+                  "description": "提高生命上限。",
+                  "awakened": false
+                },
+                "statusEffects": [],
+                "skills": [],
+                "spells": []
+              },
+              "systems": {
+                "questLog": [],
+                "npcs": [],
+                "battle": null,
+                "pendingExchange": null,
+                "hungerLevel": 0,
+                "mealWindowId": "1:daylight",
+                "mealSatisfied": true
+              },
+              "baseBattleAp": 8
+            },
+            "confirmedEvents": [],
+            "actionChoices": [
+              {
+                "id": "use_item:680b8540-0bf2-45e9-80b0-267058de3e0a",
+                "label": "使用「基础药水」（恢复HP 10，SP 0）",
+                "confirmation": null,
+                "presentation": {
+                  "secondary": true,
+                  "unavailableReason": "生命已满，不能使用该物品"
+                }
+              }
+            ]
+          },
+          "narration": "格雷在窑边的石墩上坐下，把干粮从包里摸出来。粗布裹着的麦饼已经发硬，掰开时掉下几粒碎屑，就着凉水嚼了半块，省着点。剩下两份整整齐齐留在背包里，他拍了拍包，心里有数。\n\n堤姆还在那儿搓手，看着他吃，话头没断：“我知道这事不该压在你身上。可村里那几个后生天没亮就上坡割柳条去了，回来也得晌午。你要是不去，我今晚就得把剩下的羊全赶进屋里，跟人挤着睡。”\n\n佩尔已经站起来了，把窑口的灰扒了扒，火舌从里头卷出来，照得他半边脸发红。他拿眼扫了扫儿子：“炭今午后照旧要送梢场，这桩事不能耽误。你去不去，自己拿主意，别因为人家开口就揽下，也别因为怕就躲。”说完他咳了一口，转过身，把炭筐往板车那边拖了两步，没再往下说。\n\n堤姆往坡下那条沟道的方向抬了抬下巴：“那串三趾的印子还在硬泥上，昨早我看的时候没被雨冲掉。你若要瞧，趁上午光好，我陪到沟口，绝不往软泥里走。”\n\n窑火烧得正旺，坡下湿地上的雾气还没散尽。板车空着等炭，沟口就在柳坡底下的硬地边，两件事都落在今天上午。",
+          "options": [
+            "先去沟口看那串三趾印子",
+            "问堤姆那怪物的毛还有没有留着",
+            "先把炭装上板车，再议旁的",
+            "把剩下的干粮也吃了，再想"
+          ],
+          "confirmedEvents": [
+            {
+              "domain": "ap",
+              "type": "use_item",
+              "subject": "player",
+              "target": "df8711fa-5d3a-4a81-a557-3c70ac329914",
+              "amount": 0,
+              "outcome": "食用「干粮」（ID：df8711fa-5d3a-4a81-a557-3c70ac329914）×1，该条目本次完整消耗一份，当前背包剩余 2 份，其他物品未消耗。完成本餐进食，饥饿lv0→lv0；不预支下一餐，也不补满当前AP。",
+              "details": {
+                "itemId": {
+                  "type": "text",
+                  "value": "df8711fa-5d3a-4a81-a557-3c70ac329914"
+                },
+                "count": {
+                  "type": "integer",
+                  "value": 1
+                },
+                "spRecovery": {
+                  "type": "integer",
+                  "value": 0
+                },
+                "hpRecovery": {
+                  "type": "integer",
+                  "value": 0
+                },
+                "remainingCount": {
+                  "type": "integer",
+                  "value": 2
+                },
+                "itemName": {
+                  "type": "text",
+                  "value": "干粮"
+                }
+              }
+            }
+          ],
+          "receiptOnly": false,
+          "needsInput": false
+        }
+      }
+    ]
+  }
+}

@@ -36,6 +36,28 @@ class WorldbuildNarrationServiceTests {
     private final WorldBookCatalog worlds = mock(WorldBookCatalog.class);
     private final TemplateCatalog templates = mock(TemplateCatalog.class);
 
+    /** 验证生成与验收共用生活和角色留白要求，允许玩家明确指定起点。 */
+    @Test
+    void sharesWorldCriteriaWithoutImposingAStartingScene() {
+        List<String> instructions = new ArrayList<>();
+        WorldDraftModel model = new WorldDraftModel((operation, instruction, input) -> {
+            instructions.add(instruction);
+            assertTrue(input.contains("从海边开始"));
+            assertTrue(instruction.contains("如何谋生和彼此依赖"));
+            assertTrue(instruction.contains("不同处境"));
+            assertTrue(instruction.contains("明确指定的主角、地点或情节应保留"));
+            return switch (operation) {
+                case "world_draft_generation" -> generation("海岸居民依潮汐互助，潮期提前使摆渡和集市错开。");
+                case "world_draft_judge" -> pass();
+                default -> throw new AssertionError(operation);
+            };
+        }, mapper);
+        WorldbuildNarrationService service = new WorldbuildNarrationService(model, repository, worlds, templates);
+        assertTrue(service.answer(service.session("coast"), "从海边开始").done());
+        assertEquals(2, instructions.size());
+        assertTrue(instructions.stream().anyMatch(text -> text.contains("不要求固定章节")));
+    }
+
     /** 验证正文长度边界、自动修订和有效 Judge 信号。 */
     @Test
     void revisesInvalidLengthAndJudgeIssuesWithinOneAnswer() {

@@ -23,6 +23,7 @@ import com.gameneko.aigame.narrative.NarrativeSnapshot;
 import com.gameneko.aigame.narrative.NarrativeSnapshot.ConfirmedEvent;
 import com.gameneko.aigame.narrative.NarrativeSnapshotFactory;
 import com.gameneko.aigame.narrative.NarrationService;
+import com.gameneko.aigame.narrative.prompt.CorrectionHints;
 import com.gameneko.aigame.logging.DiagnosticLog;
 import org.springframework.stereotype.Service;
 
@@ -44,7 +45,6 @@ public final class NarrativeApplicationService {
     public static final int MAX_MODEL_ATTEMPTS = 10;
     /** 两种游玩接口向模型传递的近期对话上限。 */
     public static final int MAX_HISTORY_MESSAGES = 40;
-    private static final String WORLD_UPDATE_CORRECTION = "上一份回复中的世界变更被拒绝。按当前快照重新选择有效的变更；没有变更时返回空对象。";
     private final Map<String, Clarification> clarifications = new LinkedHashMap<>();
     private final Map<String, Integer> activeTurns = new LinkedHashMap<>();
     private final GameRepository repository;
@@ -210,7 +210,7 @@ public final class NarrativeApplicationService {
                             && instance.rulesetState().requiresClarificationAfterRejection(actionType);
                     TurnTrace.rejected(failure.code().name(), clarificationOnly ? "clarify" : "correct");
                     businessCorrection = (clarificationOnly
-                            ? "本次未行动。只允许 disposition=needs_input、action=null、updates={}、不含 scene。解释限制并询问下一步，不能替玩家行动。"
+                            ? CorrectionHints.CLARIFY
                             : actionCorrection(response)) + "\n具体拒绝原因：" + failure.getMessage();
                     correction = businessCorrection;
                     continue;
@@ -218,7 +218,7 @@ public final class NarrativeApplicationService {
                     onFailure.accept(new AttemptFailure(attempt, "世界变更未通过校验"));
                     TurnTrace.rejected("WORLD_ACTION_REJECTED", "correct");
                     lastRejection = new Rejection("world_updates", "", "WORLD_ACTION_REJECTED", failure.getMessage());
-                    businessCorrection = WORLD_UPDATE_CORRECTION;
+                    businessCorrection = CorrectionHints.WORLD_UPDATE + failure.getMessage();
                     correction = businessCorrection;
                     continue;
                 }
@@ -412,16 +412,14 @@ public final class NarrativeApplicationService {
      */
     private static RetryReason retryReason(NarrativeProviderException failure) {
         return switch (failure.reasonCode()) {
-            case "empty_output" -> new RetryReason("GM 回复为空", "上一次回复只有空白。请按动作和正文的组合要求返回完整 JSON。", true);
+            case "empty_output" -> new RetryReason("GM 回复为空", CorrectionHints.EMPTY, true);
             case "output_parse_failed", "invalid_model_output", "response_decoding_failed", "missing_choice" ->
                     new RetryReason("GM 回复格式有误",
-                            "上一次回复不符合协议。" + failure.formatFieldHint()
-                                    + "请只返回一个完整 JSON 对象，检查每个必填字段、参数类型，每个候选行动最多 %d 个字符（含标点）。"
-                                    .formatted(NarrativeResponse.MAX_OPTION_LENGTH), true);
+                            CorrectionHints.INVALID.formatted(failure.formatFieldHint(), NarrativeResponse.MAX_OPTION_LENGTH), true);
             case "output_truncated", "incomplete_output" ->
-                    new RetryReason("GM 回复不完整", "上一次回复没有完整结束。请缩短叙事和选项，并完整闭合 JSON 对象。", true);
+                    new RetryReason("GM 回复不完整", CorrectionHints.TRUNCATED, true);
             default -> failure.retryable()
-                    ? new RetryReason("暂时无法取得 GM 回复", "上一次请求遭遇瞬时服务错误，未取得可用回复。请根据原请求重新生成完整答复。", true)
+                    ? new RetryReason("暂时无法取得 GM 回复", CorrectionHints.TRANSIENT, true)
                     : new RetryReason("GM 暂时无法回复", null, false);
         };
     }
@@ -439,8 +437,8 @@ public final class NarrativeApplicationService {
      */
     private static String actionCorrection(NarrativeResponse response) {
         return response != null && response.action() == null
-                ? "明确执行时提交对应的有效动作。仅咨询或无法执行时用 disposition=needs_input、action=null、updates={}，无 scene，不能替玩家行动。"
-                : "上一份回复的引擎动作被拒绝。核对可用动作、参数约束和权威快照中已登记的目标标识；如无法执行，请描写可行的下一步。";
+                ? CorrectionHints.MISSING_ACTION
+                : CorrectionHints.REJECTED;
     }
 
     /** 一次调用失败的用户可见摘要。
@@ -560,7 +558,7 @@ public final class NarrativeApplicationService {
                 TurnTrace.rejected("WORLD_ACTION_REJECTED", "correct");
                 progress.accept(new CreationProgress("opening", attempt, MAX_MODEL_ATTEMPTS, true, "开场世界变更未通过校验"));
                 lastRejection = new Rejection("world_updates", "", "WORLD_ACTION_REJECTED", failure.getMessage());
-                businessCorrection = WORLD_UPDATE_CORRECTION;
+                businessCorrection = CorrectionHints.WORLD_UPDATE + failure.getMessage();
                 correction = businessCorrection;
                 continue;
             }

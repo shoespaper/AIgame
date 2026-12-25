@@ -19,8 +19,10 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
                                 Map<String, InitializationValue> updates,
                                 @JsonInclude(JsonInclude.Include.NON_NULL) SceneDescription scene,
                                 String disposition) {
-    /** 单条候选行动的字符上限，包含标点。 */
+    /** 正文、候选行动和世界变更的协议上限。 */
     public static final int MAX_NARRATION_LENGTH = 6000;
+    public static final int MAX_OPTIONS = 4;
+    public static final int MAX_UPDATES = 16;
     public static final int MAX_OPTION_LENGTH = 24;
 
     /** 复制集合并规范化缺失的可选输出。 */
@@ -87,7 +89,7 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
         }
         if (action == null && (narration == null || narration.isBlank() || narration.length() > MAX_NARRATION_LENGTH)) throw NarrativeProviderException.invalidOutput("叙述文本长度无效", null);
         if (action == null && options.isEmpty()) throw NarrativeProviderException.invalidOutput("叙事响应缺少候选行动", null);
-        if (options.size() > 4 || options.stream().anyMatch(option -> option.isBlank() || option.length() > MAX_OPTION_LENGTH)) {
+        if (options.size() > MAX_OPTIONS || options.stream().anyMatch(option -> option.isBlank() || option.length() > MAX_OPTION_LENGTH)) {
             throw NarrativeProviderException.invalidOutput("候选行动字段无效", null);
         }
         validateUpdates();
@@ -117,7 +119,7 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
 
     /** 校验声明数量、标识符及四种有限值类型，防止无界或无效输出。 */
     public void validateUpdates() {
-        if (updates.size() > 16) throw NarrativeProviderException.invalidOutput("Too many narrative updates", null);
+        if (updates.size() > MAX_UPDATES) throw NarrativeProviderException.invalidOutput("Too many narrative updates", null);
         updates.forEach((field, value) -> {
             if (!field.matches("[a-zA-Z][a-zA-Z0-9_]{0,63}")) throw NarrativeProviderException.invalidOutput("Invalid update field", null);
             if (!(value instanceof InitializationValue.Text || value instanceof InitializationValue.IntegerNumber

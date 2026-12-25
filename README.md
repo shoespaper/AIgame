@@ -137,6 +137,10 @@ npm run dev
 
 相对路径均以**后端启动目录**为基准。Windows 绝对路径建议使用 `D:/AIgame/data` 这样的正斜杠写法。
 
+### 模型提示词
+
+按场景查找指令和组装代码见[提示词索引](src/main/resources/prompts/README.md)。静态提示词随应用打包，修改后需重新构建并重启。动作清单、协议限制和本轮状态由代码提供。
+
 ### 模板与内容
 
 世界模板暂时默认关闭，实现保留供后续评估。总开关位于 `config/templates.properties`：

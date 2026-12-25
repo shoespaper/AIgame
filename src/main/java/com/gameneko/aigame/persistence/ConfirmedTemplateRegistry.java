@@ -20,6 +20,8 @@ import com.gameneko.aigame.narrative.NarrativePrompt;
 import com.gameneko.aigame.narrative.NarrativeProviderException;
 import com.gameneko.aigame.narrative.NarrativeResponse;
 import com.gameneko.aigame.narrative.NarrativeSnapshot;
+import com.gameneko.aigame.narrative.prompt.CorrectionHints;
+import com.gameneko.aigame.narrative.prompt.PromptText;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ClassPathResource;
@@ -154,11 +156,10 @@ public final class ConfirmedTemplateRegistry {
             exampleWorld.put("template_id", id).put("world_type", book.type());
             ObjectNode example = mapper.createObjectNode();
             example.set("world_template", exampleWorld);
-            String instruction = "生成完整的 world_template。保留示例中的 template_id、world_type 和全部素材池字段，"
-                    + "每个素材池均为数组。按本次世界书生成素材内容。";
+            String instruction = PromptText.GENERATION.text().stripTrailing();
             if (policy != null) {
-                instruction += "\n为下文列出的每个引擎素材池中的每个素材添加 engines." + engine
-                        + "，格式为 {\"template_id\":\"规则标识\"}。每个引用必须指向类别匹配的已有规则或本次新增规则。";
+                instruction += "\n" + PromptText.REFERENCES.text().stripTrailing().formatted(
+                    engine);
             }
             definitions = generateValidated(book, id, policy, known, instruction, example, "world_template", progress,
                     proposal -> prepareGeneratedWorld(book, id, policy, known, proposal));
@@ -269,11 +270,8 @@ public final class ConfirmedTemplateRegistry {
                     items.putObject(item.getKey()).put("template_id", "规则标识");
                 }
             }
-            String instruction = "补齐现有世界素材的引擎资料。缺失引用（按素材池列出素材 ID 和名称）："
-                    + missingReferences + "。在 engine_references 中只返回列出的待补齐引用，并替换示例中的规则标识。"
-                    + "\n缺少定义的规则 ID：" + mapper.valueToTree(missingRules)
-                    + "。以原 ID 提供这些定义，并提供新引用所需的缺失规则。"
-                    + "\n已有世界素材：" + world;
+            String instruction = PromptText.REPAIR.text().stripTrailing().formatted(
+                    missingReferences, mapper.valueToTree(missingRules), world);
             return generateValidated(book, id, policy, known, instruction, example, "engine_template", progress,
                     proposal -> applySupplement(policy, world, known, missingReferences, proposal));
         }
@@ -390,7 +388,7 @@ public final class ConfirmedTemplateRegistry {
             } catch (NarrativeProviderException failure) {
                 if (!failure.canRegenerate()) throw failure;
                 progress.accept(new CreationProgress(phase, attempt, PROPOSAL_ATTEMPTS, true, label + "回复未通过校验"));
-                feedback = "\n" + failure.regenerationHint() + "请按示例返回完整模板提案。";
+                feedback = "\n" + failure.regenerationHint() + CorrectionHints.TEMPLATE;
                 failure.pauseBeforeRetry(attempt, PROPOSAL_ATTEMPTS);
                 continue;
             }
@@ -403,7 +401,7 @@ public final class ConfirmedTemplateRegistry {
                 DiagnosticLog.templateProposalRejected(id, attempt, stage, exception);
                 String issue = "parse_proposal".equals(stage) ? "提案格式有误" : "提案未通过校验";
                 progress.accept(new CreationProgress(phase, attempt, PROPOSAL_ATTEMPTS, true, label + issue));
-                feedback = "\n上一次提案未通过校验。原因：" + exception.getMessage() + "。请修正后重新返回完整提案。";
+                feedback = "\n上一次提案未通过校验。原因：" + exception.getMessage() + CorrectionHints.TEMPLATE_RETRY;
             }
         }
         throw new GameRequestException(GameRequestException.Code.TEMPLATE_ATTEMPTS_EXHAUSTED,
@@ -505,23 +503,18 @@ public final class ConfirmedTemplateRegistry {
         ObjectNode payload = example.deepCopy();
         ObjectNode response = mapper.createObjectNode().put("narration", "").putNull("action");
         response.putArray("options");
-        String instruction = "当前任务是提交开局模板提案。updates 只包含 template，template.type 固定为 text，"
-                + "template.value 是一个转义后的 JSON 对象字符串。\n" + task;
+        String instruction = PromptText.PROPOSAL.text() + task;
         if (policy == null) {
             instruction += "\n仅生成叙事素材。";
         } else {
             payload.putObject(RULE_PROPOSALS).putArray(policy.id());
-            instruction += "\n所选引擎：" + policy.id() + "。素材池对应的实体类型：" + policy.referenceTypes()
-                    + "。优先按 template_id 复用类别匹配的已有规则。只在 " + RULE_PROPOSALS + "." + policy.id()
-                    + " 数组中提交当前世界素材引用但尚未定义的规则。没有新增规则时保留空数组。"
-                    + "新增规则的实体类型、规则类型和参数字段须与对应的预置规则一致。"
-                    + "\n可复用的规则：" + known;
+            instruction += "\n" + PromptText.RULES.text().stripTrailing().formatted(
+                    policy.id(), policy.referenceTypes(), RULE_PROPOSALS, policy.id(), known);
         }
         response.putObject("updates").putObject("template").put("type", "text").put("value", payload.toString());
-        instruction += "\n各素材项只提供 id、name、description、category 中适用的字段；引擎引用放在 engines，规则数值放在引擎提案中。"
-                + "素材描述保持简短，整个模板使用紧凑 JSON。";
-        instruction += "\n完整响应示例。按这个字段层级返回，value 解码后的顶层字段为 "
-                + payload.properties().stream().map(Map.Entry::getKey).toList() + "：\n" + response;
+        instruction += "\n" + PromptText.MATERIALS.text().stripTrailing();
+        instruction += "\n" + PromptText.EXAMPLE.text().stripTrailing().formatted(
+                    payload.properties().stream().map(Map.Entry::getKey).toList(), response);
         NarrativeSnapshot snapshot = new NarrativeSnapshot(new NarrativeSnapshot.WorldView(1, "", "", "",
                 List.of(), List.of(), List.of()), List.of()).withWorldbook(book);
         return provider.respond(new NarrativePrompt(instruction, book.toString(), snapshot, "zh-CN", List.of(), false, true));

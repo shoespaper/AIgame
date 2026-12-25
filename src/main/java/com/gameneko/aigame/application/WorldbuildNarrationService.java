@@ -13,6 +13,7 @@ import com.gameneko.aigame.narrative.WorldDraftModel.Generation;
 import com.gameneko.aigame.narrative.WorldDraftModel.GenerationInput;
 import com.gameneko.aigame.narrative.WorldDraftModel.Identity;
 import com.gameneko.aigame.narrative.WorldDraftModel.ReviewInput;
+import com.gameneko.aigame.narrative.prompt.CorrectionHints;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Value;
 
@@ -97,7 +98,7 @@ public final class WorldbuildNarrationService {
                         pendingReview = generated;
                     } catch (NarrativeProviderException failure) {
                         if (!failure.canRegenerate()) throw failure;
-                        issues = List.of(failure.regenerationHint() + "请返回含 draft 和 reply 的完整 JSON。");
+                        issues = List.of(failure.regenerationHint() + CorrectionHints.DRAFT);
                         String message = "empty_output".equals(failure.reasonCode()) ? "草案回复为空" : "未取得有效草案回复";
                         progress.accept(new CreationProgress("draft", round, MAX_ROUNDS, true, message));
                         failure.pauseBeforeRetry(round, MAX_ROUNDS);
@@ -110,7 +111,7 @@ public final class WorldbuildNarrationService {
                     issues = model.review(new ReviewInput(candidate, session.turn.draft(), session.history, playerInput), judgeCorrection);
                 } catch (NarrativeProviderException failure) {
                     if (!failure.canRegenerate()) throw failure;
-                    judgeCorrection = failure.regenerationHint() + "请仅返回验收协议规定的 PASS 或 REVISE 对象。";
+                    judgeCorrection = failure.regenerationHint() + CorrectionHints.JUDGE;
                     progress.accept(new CreationProgress("judge", round, MAX_ROUNDS, true, "验收暂未完成"));
                     failure.pauseBeforeRetry(round, MAX_ROUNDS);
                     continue;

@@ -80,30 +80,36 @@ public class NarrativeProviderConfiguration {
 
     /** 期望模型输出的叙事 JSON 结构描述，供 json_object 模式下模型对齐字段。 */
     private static final String NARRATIVE_SCHEMA = """
-            Respond with a single JSON object containing these four required fields (use [] for empty options and {} for empty updates):
-            1. "narration": complete narrative text when action is null; JSON null for an engine action.
+            Respond with a single JSON object containing the following fields:
+            1. "narration": %s
             2. "action": %s
             3. "options": an array of short strings, each a suggested next action for the player (each at most %d characters, including punctuation).
-            4. "updates": %s
+            4. "updates": %s%s
             Output length guidance and structural limits:
-            - narration: normally 300 to 600 Chinese characters, opening scenes may use up to 1000. Important dialogue or scene transitions may extend to 1000.
-            - options: 1 to 4 items with text. For an engine action use [] and omit scene.
-            Optional disposition: "propose" (default), or "needs_input" for clarification. needs_input requires action=null, updates={}, no scene field; do not narrate completed actions.
+            - narration: for story scenes normally 300 to 600 Chinese characters, opening scenes may use up to 1000. Important dialogue or scene transitions may extend to 1000.
+            - options: 1 to %d items with text. %s
             Start the reply immediately with `{"narration":` and end with `}`. Output only the JSON object, with no Markdown or leading whitespace.
             """;
 
     static final String SCHEMA_DESCRIPTION = NARRATIVE_SCHEMA.formatted(
+            "complete text when action is null, JSON null for an engine action.",
             "null, or an object {\"type\": string, \"target\": string|null, \"arguments\": "
                     + "[{\"name\": string, \"value\": {\"type\": \"text\"|\"integer\"|\"decimal\"|\"flag\"|\"object\"|\"list\", \"value\": ...}}]} "
                     + "representing one engine call. Use the argument names and types defined by the selected action. "
                     + "Use null for pure narration.",
             NarrativeResponse.MAX_OPTION_LENGTH,
-            "an object with at most 16 fields, with typed values "
+            "an object with at most " + NarrativeResponse.MAX_UPDATES + " fields, with typed values "
                     + "{\"type\": \"text\"|\"integer\"|\"decimal\"|\"flag\", \"value\": ...}. "
-                    + "Declare confirmed values directly; use {} when there are no updates.");
+                    + "Declare confirmed values directly; use {} when there are no updates.",
+            "\n5. \"disposition\": use \"needs_input\" for a question about facts, rules, prices or conditions, "
+                    + "or when asking the player to clarify or decide. Otherwise use \"propose\".",
+            NarrativeResponse.MAX_OPTIONS,
+            "For an engine action use [] and omit scene. 咨询答复或澄清必须在顶层写出 "
+                    + "\"disposition\":\"needs_input\"，action=null、updates={}、无 scene。漏写会推进回合。");
 
     static final String CONFIRMED_SCHEMA_DESCRIPTION = NARRATIVE_SCHEMA.formatted(
-            "must be null.", NarrativeResponse.MAX_OPTION_LENGTH, "must be {}.");
+            "complete text describing the confirmed result.", "must be null.",
+            NarrativeResponse.MAX_OPTION_LENGTH, "must be {}.", "", NarrativeResponse.MAX_OPTIONS, "Omit disposition.");
 
     /**
      * 构造要求模型返回 JSON 对象的响应格式，兼容 OpenAI 与 DeepSeek 等仅支持 json_object 模式的服务。

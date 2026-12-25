@@ -1,5 +1,6 @@
 package com.gameneko.aigame.application;
 
+import com.gameneko.aigame.logging.TurnTrace;
 import com.gameneko.aigame.application.GameInitializationSchemaService.Setup;
 import com.gameneko.aigame.application.GameInitializationSchemaService.Validation;
 import com.gameneko.aigame.application.NarrativeApplicationService.NarratedTurn;
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -93,20 +95,23 @@ public final class GameInitializationFlow {
                 throw GameRequestException.invalid("角色资料已变更，请返回角色页重新校验。");
             }
             if (progress.completed) return progress.confirmed;
-            if (progress.confirmed == null) {
-                if (progress.initial == null) {
-                    InitializeWorldRequest request = InitializeWorldRequest.defaults(progress.selection.worldId());
-                    progress.initial = instances.initializeForOpening(progress.gameId, request, progress.selection.engineId(),
-                            progress.approved, status);
-                    progress.preparedSetup = progress.approved;
+            return TurnTrace.observe(progress.gameId, progress.openingId, null, "opening", null, null, () -> {
+                if (progress.confirmed == null) {
+                    if (progress.initial == null) {
+                        InitializeWorldRequest request = InitializeWorldRequest.defaults(progress.selection.worldId());
+                        progress.initial = instances.initializeForOpening(progress.gameId, request, progress.selection.engineId(),
+                                progress.approved, status);
+                        progress.preparedSetup = progress.approved;
+                    }
+                    progress.confirmed = narratives.prepareOpening(progress.initial.instance(), "zh-CN", progress.initial.events(), status);
+                    progress.initial = null;
                 }
-                progress.confirmed = narratives.prepareOpening(progress.initial.instance(), "zh-CN", progress.initial.events(), status);
-                progress.initial = null;
-            }
-            status.accept(new CreationProgress("save", null, null, false, "正在保存游戏"));
-            saves.saveOpening(progress.confirmed.instance(), progress.confirmed.display());
-            progress.completed = true;
-            return progress.confirmed;
+                status.accept(new CreationProgress("save", null, null, false, "正在保存游戏"));
+                saves.saveOpening(progress.confirmed.instance(), progress.confirmed.display());
+                TurnTrace.committed(progress.confirmed.instance().revision());
+                progress.completed = true;
+                return Optional.of(progress.confirmed);
+            }).orElseThrow();
         } finally {
             progress.lock.unlock();
         }
@@ -141,6 +146,7 @@ public final class GameInitializationFlow {
     /** 保存单个表单会话的各阶段进度，所有可变字段均由会话锁保护。 */
     private static final class Progress {
         private final ReentrantLock lock = new ReentrantLock();
+        private final UUID openingId = UUID.randomUUID();
         private final String gameId = "game-" + UUID.randomUUID();
         private final GameSelection selection;
         private long version;

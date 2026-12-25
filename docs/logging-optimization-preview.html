@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日志导出 · 交互草图</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff2ee;color:#203832;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}main{max-width:680px;margin:6vh auto;padding:16px}header,footer,section{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+article{background:white;border:1px solid #d9e0db;padding:clamp(18px,5vw,36px);border-radius:20px;box-shadow:0 16px 48px #19382f0a;margin:16px 0}h1{margin:0;font-size:25px}p,small,header{color:#586e68}nav{display:flex;background:#eef2ef;border-radius:10px;padding:4px;margin:22px 0}button,input,select{font:inherit;color:inherit;border:1px solid #cbd6cf;background:white;border-radius:8px;padding:8px 12px}button,select{cursor:pointer}nav button{flex:1;border:0;background:none;padding:8px 2px}nav button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #163a2820;color:#12604c;font-weight:600}label{flex:1;min-width:170px}input{display:block;width:100%;margin-top:6px;font-family:monospace}aside{background:#f2f7f4;padding:16px;border-radius:10px;margin:22px 0;white-space:pre-line}aside.warn{background:#fff4df;color:#855511}footer button{background:#175a49;color:white;border:0}button:disabled{opacity:.45;cursor:default}output{display:block;color:#175a49;margin-top:12px}small{font-size:13px}
+</style>
+<main>
+<header>AIgame　/　交互草图<select id="state" aria-label="模拟数据状态"><option>记录可用</option><option>部分日志卷不可读</option><option>没有匹配记录</option></select></header>
+<article>
+<h1>导出诊断日志</h1>
+<p>选择要排查的范围。仅导出摘要，不含玩家对话、提示词和模型回复原文。</p>
+<nav><button>游戏回合</button><button>单次请求</button><button>最近记录</button></nav>
+<section id="fields"></section>
+<aside id="summary" aria-live="polite"></aside>
+<footer><small>本机导出 · UTF-8 · 每行一条 JSON</small><button id="save">模拟导出 .log</button></footer>
+<output id="result"></output>
+</article>
+<small>草图使用固定示例。可编辑标识体验空值状态，右上角切换模拟查询结果。不会访问真实日志或生成文件。</small>
+</main>
+<script>
+const tabs = [...document.querySelectorAll('nav button')]
+const state = document.querySelector('#state'), fields = document.querySelector('#fields')
+const summary = document.querySelector('#summary'), save = document.querySelector('#save'), result = document.querySelector('#result')
+let mode = 0
+/** 按模拟检索结果更新提示和导出按钮。 */
+function refresh(){
+  const missing = [...fields.querySelectorAll('input')].some(input => !input.value.trim())
+  const samples = ['本回合 · 12 条摘要\n行动已结算，存档版本 42 → 43。GM 描写未完成，已生成系统回执。','本次请求 · 7 条摘要\nHTTP 200，流式响应已结束。仅包含当前连接关联的记录。','最近 300 条摘要\n按时间合并游戏、请求、模型和应用日志，可能包含多个存档。']
+  summary.textContent = missing ? '请补全查询标识。' : state.selectedIndex === 2 ? '没有匹配记录。请核对标识，较早的记录可能已滚动清理。' : state.selectedIndex === 1 ? '部分日志卷不可读，仅能导出找到的 5 条摘要。无法据此确认完整过程。' : samples[mode]
+  summary.classList.toggle('warn',missing || state.selectedIndex !== 0)
+  save.disabled = missing || state.selectedIndex === 2
+  save.textContent = state.selectedIndex === 1 ? '模拟导出部分记录' : '模拟导出 .log'
+  result.textContent = ''
+}
+/** 切换导出范围。
+ * @param {number} index 从零开始的范围选项序号。
+ */
+function selectScope(index){
+  mode = index
+  tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===mode)))
+  fields.innerHTML = ['<label>游戏 ID<input value="game-72a1"></label><label>回合 ID<input value="turn-b401"></label>','<label>请求 ID<input value="request-9e21"></label>',''][mode]
+  refresh()
+}
+tabs.forEach((tab,index)=>tab.onclick=()=>selectScope(index))
+state.onchange=refresh
+fields.oninput=refresh
+save.onclick=()=>result.textContent='已模拟导出'+(state.selectedIndex===1?'部分':'')+'摘要。草图未下载文件。'
+selectScope(0)
+</script>
+</html>

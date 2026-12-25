@@ -82,6 +82,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 /** 验证应用装配和游戏 API 的初始化、持久化与回合入口。 */
 @SpringBootTest(properties = {
+        "aigame.logging.directory=./target/logs/test-${PID}",
+        "aigame.logging.run-id=test-${PID}",
         "aigame.templates.enabled=true",
         "aigame.persistence.root=${java.io.tmpdir}/aigame-tests",
         "aigame.templates.registry=${java.io.tmpdir}/aigame-templates-${random.uuid}/registry.json",
@@ -1504,6 +1506,16 @@ class AIgameApplicationTests {
                 .andExpect(httpResult -> assertEquals(3, inventoryCount(mapper.readTree(httpResult.getResponse().getContentAsString(StandardCharsets.UTF_8)).at("/rulesetState/player/inventory"), "food")));
         mockMvc.perform(get("/api/games/{gameId}/scene-background", gameId)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.typeLabels.unconfirmed_dungeon").doesNotExist());
+        String exported = mockMvc.perform(get("/api/settings/logs/export").param("gameId", gameId)
+                        .param("turnId", turnId.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(1, exported.lines().filter(line -> line.contains("game.save.completed")).count());
+        assertEquals(1, exported.lines().filter(line -> line.contains("turn.finished")).count());
+        assertTrue(exported.contains("turn.recovered"));
+        assertTrue(exported.contains("receipt_only"));
+        assertTrue(exported.contains("committed"));
+        assertTrue(exported.contains("http.request.completed"));
+        assertFalse(exported.contains("继续走到下午"));
         verify(narrativeProvider, times(10)).respond(any());
     }
 

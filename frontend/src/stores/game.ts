@@ -44,6 +44,7 @@ export const useGameStore = defineStore('game', {
     narration: null as NarrationDisplay | null,
     opening: null as NarrationDisplay | null,
     turns: [] as HistoryTurn[],
+    lastSubmittedTurnId: '',
     pendingTurn: null as NarrationTurnRequest | null,
     turnError: '',
     retryHint: '',
@@ -93,6 +94,7 @@ export const useGameStore = defineStore('game', {
         this.events = []
         this.narration = null
         this.opening = null
+        this.lastSubmittedTurnId = ''
         this.turns = []
         this.pendingTurn = null
         this.clearSaveToast()
@@ -116,6 +118,7 @@ export const useGameStore = defineStore('game', {
         this.pendingTurn = null
         this.clearTurnMessages()
         this.remember(this.game.gameId)
+        this.lastSubmittedTurnId = ''
         this.turns = []
         this.opening = result.opening ?? null
         this.narration = this.opening
@@ -158,6 +161,7 @@ export const useGameStore = defineStore('game', {
       this.game = game
       this.opening = game.history?.opening ?? null
       this.turns = game.history?.turns ?? []
+      this.lastSubmittedTurnId = this.turns.at(-1)?.id ?? ''
       const last = this.turns.at(-1)
       this.narration = last ? { ...last.display, confirmedEvents: last.confirmedEvents.map(item => ({
         domain: item.source, type: item.type, subject: item.subject, target: item.target,
@@ -239,6 +243,7 @@ export const useGameStore = defineStore('game', {
       this.clearMessages()
       this.turnError = ''
       let receipt: NarrativeResponse | undefined
+      this.lastSubmittedTurnId = pending.id
       const isCurrent = () => this.pendingTurn?.id === pending.id && this.game?.gameId === pending.gameId
       const receive = () => streamNarration(pending, (update) => {
         if (!isCurrent()) return
@@ -294,6 +299,7 @@ export const useGameStore = defineStore('game', {
     },
     /** 清除当前游戏及尚未结束的界面状态。 */
     reset() {
+      this.lastSubmittedTurnId = ''
       this.game = null; this.events = []; this.narration = null; this.opening = null; this.turns = []
       this.pendingTurn = null
       this.clearSaveToast()

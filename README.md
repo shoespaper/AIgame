@@ -164,7 +164,7 @@ aigame.templates.enabled=false
 | `data/narrative-settings.json` | 叙事模型运行时设置，包含密钥。 |
 | `data/image-model-settings.json` | 生图模型运行时设置，包含密钥。 |
 | `data/scene-backgrounds/` | 场景图片、预览与背景绑定。 |
-| `logs/aigame.log` | 应用及模型调用日志。 |
+| `logs/dev/` | 应用、HTTP、游戏、模型摘要与模型原文独立滚动。 |
 
 内置内容位于 `src/main/resources/`：世界书为 `world/worldbooks/cinder_continent.json`，世界模板为 `world/templates/isekai.json`，AP 预置规则为 `rulesets/ap/template-rules.json`。
 
@@ -276,7 +276,7 @@ npm run build
 
 **如何定位一次模型调用失败？**
 
-查看 `logs/aigame.log`，或使用前端提供的日志导出入口。请求 ID、业务阶段、调用序号与重试次数用于关联每次尝试，区分上游请求失败、回复解析失败、协议校验失败和 Judge 正常退回。
+查看 `logs/dev/game.log` 和 `model.log`，或按回合、请求 ID、最近记录[导出诊断摘要](docs/logging-requirements.md)。原文仅在本机 `model-content.log`，按 `attemptId` 与摘要关联。请求 ID、业务阶段、调用序号与重试次数用于关联每次尝试，区分上游请求失败、回复解析失败、协议校验失败和 Judge 正常退回。
 
 ## 参与贡献
 

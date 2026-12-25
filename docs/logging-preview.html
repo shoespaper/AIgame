@@ -63,12 +63,9 @@
   <section class="panel">
     <h2>演示条件</h2>
     <div class="row wrap">
-      <label>文件导出结果
-        <select id="outcome"><option value="ok">成功</option><option value="empty">暂无日志</option><option value="error">读取失败</option></select>
-      </label>
       <label><input id="available" type="checkbox" checked> 最近的失败请求有 ID</label>
     </div>
-    <p class="demo-note">草图仅下载人工编写的示例日志，不访问游戏服务。灰色按钮仅示意位置。<a href="logging-requirements.md">查看需求文档</a></p>
+    <p class="demo-note">草图使用示例数据，不访问游戏服务。灰色按钮仅示意位置。<a href="logging-requirements.md">查看需求文档</a></p>
   </section>
 </main>
 <dialog id="popup" aria-labelledby="title">
@@ -124,26 +121,9 @@
       el('copied').textContent = '已选中，请手动复制'
     }
   }
-  button.onclick = async () => {
+  button.onclick = () => {
     if (el('idMode').checked) return showDialog()
-    button.disabled = true
-    refresh()
-    const outcome = el('outcome').value
-    await new Promise(resolve => setTimeout(resolve, 350))
-    button.disabled = false
-    refresh()
-    if (outcome !== 'ok') {
-      exampleId = 'example-export-002'
-      return showDialog(outcome === 'empty' ? '暂无可导出的日志。' : '日志读取失败，请稍后重试。')
-    }
-    const line = JSON.stringify({ level: 'WARN', requestId: exampleId, reason: 'EXAMPLE_FAILURE' })
-    const url = URL.createObjectURL(new Blob([line + '\n'], {type:'text/plain;charset=utf-8'}))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'aigame-example.log'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    el('status').textContent = '已下载示例日志。'
+    location.href = 'logging-optimization-preview.html'
   }
 </script>
 </body>

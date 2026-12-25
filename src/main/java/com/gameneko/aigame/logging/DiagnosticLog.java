@@ -1,7 +1,9 @@
 package com.gameneko.aigame.logging;
 
+import com.gameneko.aigame.application.port.GamePersistenceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -13,9 +15,10 @@ import java.util.regex.Pattern;
 public final class DiagnosticLog {
     private static final Logger HTTP = LoggerFactory.getLogger("com.gameneko.aigame.api.diagnostics");
     private static final Logger MODEL = LoggerFactory.getLogger("com.gameneko.aigame.narrative.diagnostics");
-    private static final Logger STORAGE = LoggerFactory.getLogger("com.gameneko.aigame.persistence.diagnostics");
+    private static final Logger CONTENT = LoggerFactory.getLogger("com.gameneko.aigame.logging.content");
+    static final Logger STORAGE = LoggerFactory.getLogger("com.gameneko.aigame.persistence.diagnostics");
     private static final String MODEL_CALL_INDEX = DiagnosticLog.class.getName() + ".modelCallIndex";
-    private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}");
+    private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9._:/-]{0,99}");
 
     /** 工具类无需实例。 */
     private DiagnosticLog() {
@@ -25,15 +28,29 @@ public final class DiagnosticLog {
      * @param method Servlet 请求方法
      * @param route MVC 路由模板
      * @param gameId 可空的路由游戏标识
+     * @param turnId 可空的路由回合标识
      * @param status HTTP 响应状态码
      * @param durationMs 服务端耗时，单位毫秒
      * @param healthProbe 是否为成功的健康检查
      */
-    public static void requestCompleted(String method, String route, String gameId, int status, long durationMs, boolean healthProbe) {
+    public static void requestCompleted(String method, String route, String gameId, String turnId, int status, long durationMs, boolean healthProbe) {
         LoggingEventBuilder event = healthProbe ? HTTP.atDebug() : HTTP.atInfo();
         event.addKeyValue("method", identifier(method)).addKeyValue("route", route)
-                .addKeyValue("gameId", identifier(gameId)).addKeyValue("status", status)
+                .addKeyValue("gameId", identifier(gameId)).addKeyValue("turnId", identifier(turnId)).addKeyValue("status", status)
                 .addKeyValue("durationMs", durationMs).log("http.request.completed");
+    }
+
+    /** 记录每条流连接的附着或终止，不重复记录结算。
+     * @param gameId 游戏标识
+     * @param turnId 回合标识
+     * @param connection 首次连接、附着、恢复或终态
+     * @param code 终止错误码，可空
+     * @param sent 是否成功发送终态，附着时为空
+     */
+    public static void stream(String gameId, UUID turnId, String connection, String code, Boolean sent) {
+        STORAGE.atInfo().addKeyValue("gameId", identifier(gameId)).addKeyValue("turnId", turnId)
+                .addKeyValue("connection", connection).addKeyValue("code", identifier(code)).addKeyValue("sent", sent)
+                .log(sent == null ? "turn.stream.attached" : "turn.stream.finished");
     }
 
     /** 记录统一错误出口的响应与可用诊断信息。
@@ -41,13 +58,14 @@ public final class DiagnosticLog {
      * @param status HTTP 响应状态码
      * @param code 稳定错误码
      * @param action 可空的动作上下文
-     * @param storage 可空的持久化上下文
      * @param model 可空的上游失败原因
-     * @param unexpected 可空的意外异常，仅提取安全堆栈
+     * @param unexpected 可空的持久化错误或意外异常，仅提取安全堆栈
      */
-    public static void requestFailed(String route, int status, String code, Action action, Storage storage,
+    public static void requestFailed(String route, int status, String code, Action action,
                                      ModelFailure model, Throwable unexpected) {
-        LoggingEventBuilder event = status >= 500 ? HTTP.atError() : HTTP.atInfo();
+        GamePersistenceException storage = unexpected instanceof GamePersistenceException failure ? failure : null;
+        Logger destination = storage == null ? HTTP : STORAGE;
+        LoggingEventBuilder event = status >= 500 ? destination.atError() : destination.atInfo();
         event.addKeyValue("route", route).addKeyValue("status", status).addKeyValue("code", identifier(code));
         if (action != null) {
             event.addKeyValue("gameId", identifier(action.gameId())).addKeyValue("engineId", identifier(action.engineId()))
@@ -55,14 +73,15 @@ public final class DiagnosticLog {
                     .addKeyValue("expectedRevision", action.expectedRevision()).addKeyValue("actualRevision", action.actualRevision());
         }
         if (storage != null) {
+            Throwable cause = storage.getCause() == null ? storage : storage.getCause();
             event.addKeyValue("resourceType", identifier(storage.resourceType())).addKeyValue("resourceId", identifier(storage.resourceId()))
                     .addKeyValue("operation", identifier(storage.operation())).addKeyValue("stage", identifier(storage.stage()))
-                    .addKeyValue("exceptionType", storage.cause().getClass().getName()).addKeyValue("stack", safeStack(storage.cause()));
+                    .addKeyValue("exceptionType", cause.getClass().getName()).addKeyValue("stack", safeStack(cause));
         }
         if (model != null) {
             event.addKeyValue("reason", identifier(model.reason())).addKeyValue("upstreamStatus", model.status());
         }
-        if (unexpected != null) {
+        if (storage == null && unexpected != null) {
             event.addKeyValue("exceptionType", unexpected.getClass().getName()).addKeyValue("stack", safeStack(unexpected));
         }
         event.log(storage != null ? "persistence.operation.failed" : status >= 500 ? "http.request.failed" : "http.request.rejected");
@@ -72,11 +91,15 @@ public final class DiagnosticLog {
      * @param gameId 游戏标识
      * @param worldId 世界书标识
      * @param engineId 可空的引擎标识
+     * @param purpose 写入用途
      * @param revision 已写入的修订号
      */
-    public static void saveCommitted(String gameId, String worldId, String engineId, long revision) {
-        STORAGE.atInfo().addKeyValue("gameId", identifier(gameId)).addKeyValue("worldId", identifier(worldId))
-                .addKeyValue("engineId", identifier(engineId)).addKeyValue("revision", revision).log("game.save.completed");
+    public static void saveCommitted(String gameId, String worldId, String engineId, long revision, String purpose) {
+        LoggingEventBuilder event = STORAGE.atInfo();
+        if (MDC.get("gameId") == null) event.addKeyValue("gameId", identifier(gameId));
+        event.addKeyValue("worldId", identifier(worldId))
+                .addKeyValue("engineId", identifier(engineId)).addKeyValue("revision", revision)
+                .addKeyValue("purpose", purpose).log("game.save.completed");
     }
 
     /** 记录已经完成的回合描写归档。
@@ -85,15 +108,17 @@ public final class DiagnosticLog {
      * @param revision 回合绑定的权威存档修订号
      */
     public static void narrationArchived(String gameId, UUID turnId, long revision) {
-        STORAGE.atInfo().addKeyValue("gameId", identifier(gameId)).addKeyValue("turnId", turnId)
-                .addKeyValue("revision", revision).log("game.narration.archived");
+        LoggingEventBuilder event = STORAGE.atInfo();
+        if (MDC.get("gameId") == null) event.addKeyValue("gameId", identifier(gameId));
+        if (MDC.get("turnId") == null) event.addKeyValue("turnId", turnId);
+        event.addKeyValue("revision", revision).log("game.narration.archived");
     }
 
     /** 记录游戏动作接口成功持久化后的结果。
      * @param action 动作类型、游戏标识和已写入版本
      */
     public static void actionCommitted(Action action) {
-        HTTP.atInfo().addKeyValue("gameId", identifier(action.gameId())).addKeyValue("engineId", identifier(action.engineId()))
+        STORAGE.atInfo().addKeyValue("gameId", identifier(action.gameId())).addKeyValue("engineId", identifier(action.engineId()))
                 .addKeyValue("actionType", identifier(action.actionType())).addKeyValue("expectedRevision", action.expectedRevision())
                 .addKeyValue("actualRevision", action.actualRevision()).log("game.action.committed");
     }
@@ -110,7 +135,15 @@ public final class DiagnosticLog {
             case "retry" -> MODEL.atWarn();
             default -> MODEL.atInfo();
         };
+        String attemptId = UUID.randomUUID().toString();
         modelCallFields(event, attempt.call());
+        event.addKeyValue("attemptId", attemptId);
+        LoggingEventBuilder content = CONTENT.atInfo();
+        modelCallFields(content, attempt.call());
+        content.addKeyValue("attemptId", attemptId).addKeyValue("attempt", attempt.number())
+                .addKeyValue("systemMessage", attempt.systemMessage()).addKeyValue("userMessage", attempt.userMessage())
+                .addKeyValue("modelResponse", attempt.modelResponse()).addKeyValue("modelRefusal", attempt.modelRefusal())
+                .log("model.content");
         if (attempt.upstreamError() != null) {
             UpstreamModelError error = attempt.upstreamError();
             event.addKeyValue("upstreamDiagnosis", identifier(error.diagnosis()))
@@ -128,8 +161,6 @@ public final class DiagnosticLog {
                 .addKeyValue("upstreamStatus", attempt.status()).addKeyValue("maxTokens", attempt.maxTokens())
                 .addKeyValue("durationMs", attempt.durationMs()).addKeyValue("promptTokens", attempt.promptTokens())
                 .addKeyValue("completionTokens", attempt.completionTokens()).addKeyValue("proposedActionType", identifier(attempt.proposedActionType()))
-                .addKeyValue("systemMessage", attempt.systemMessage()).addKeyValue("userMessage", attempt.userMessage())
-                .addKeyValue("modelResponse", attempt.modelResponse()).addKeyValue("modelRefusal", attempt.modelRefusal())
                 .addKeyValue("outcome", identifier(outcome)).addKeyValue("reason", identifier(reason))
                 .addKeyValue("delayMs", retryDelayMs).log(retryDelayMs == null ? "narrative.completed" : "narrative.retry");
     }
@@ -139,7 +170,9 @@ public final class DiagnosticLog {
      * @param failure 底层持久化错误
      */
     public static void sceneDisplayWriteFailed(String gameId, Throwable failure) {
-        STORAGE.atWarn().addKeyValue("gameId", identifier(gameId)).addKeyValue("stack", safeStack(failure))
+        LoggingEventBuilder event = STORAGE.atWarn();
+        if (MDC.get("gameId") == null) event.addKeyValue("gameId", identifier(gameId));
+        event.addKeyValue("stack", safeStack(failure))
                 .log("scene.display.write_failed");
     }
 
@@ -160,9 +193,13 @@ public final class DiagnosticLog {
                                          long durationMs, String reason, Integer bytes, String mediaType, Integer width, Integer height) {
         LoggingEventBuilder event = reason == null ? MODEL.atInfo() : MODEL.atWarn();
         modelCallFields(event, call);
-        event.addKeyValue("model", identifier(model)).addKeyValue("attempt", 1).addKeyValue("upstreamStatus", status)
+        String attemptId = UUID.randomUUID().toString();
+        LoggingEventBuilder content = CONTENT.atInfo();
+        modelCallFields(content, call);
+        content.addKeyValue("attemptId", attemptId).addKeyValue("attempt", 1)
+                .addKeyValue("userMessage", prompt).addKeyValue("modelResponse", response).log("model.content");
+        event.addKeyValue("attemptId", attemptId).addKeyValue("model", identifier(model)).addKeyValue("attempt", 1).addKeyValue("upstreamStatus", status)
                 .addKeyValue("durationMs", durationMs).addKeyValue("reason", identifier(reason))
-                .addKeyValue("userMessage", prompt).addKeyValue("modelResponse", response)
                 .addKeyValue("bytes", bytes).addKeyValue("mediaType", mediaType)
                 .addKeyValue("width", width).addKeyValue("height", height).log("image.generation.completed");
     }
@@ -272,7 +309,7 @@ public final class DiagnosticLog {
     /** 检查标识格式，避免自由文本作为日志字段内容。
      * @param value 可空的标识字符串
      */
-    private static String identifier(String value) {
+    static String identifier(String value) {
         if (value == null) return null;
         return IDENTIFIER.matcher(value).matches() ? value : "invalid_identifier";
     }
@@ -305,15 +342,6 @@ public final class DiagnosticLog {
      * @param actualRevision 权威修订号
      */
     public record Action(String gameId, String engineId, String actionType, long expectedRevision, long actualRevision) {}
-
-    /** 持久化失败日志字段。
-     * @param resourceType 资源类别
-     * @param resourceId 可空的资源标识
-     * @param operation 存储操作标识
-     * @param stage 失败阶段标识
-     * @param cause 用于提取异常类型的底层原因
-     */
-    public record Storage(String resourceType, String resourceId, String operation, String stage, Throwable cause) {}
 
     /** 模型失败日志字段。
      * @param reason 稳定原因码

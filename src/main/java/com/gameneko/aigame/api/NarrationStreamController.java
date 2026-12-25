@@ -77,11 +77,12 @@ public final class NarrationStreamController {
         }
         send(stream, new StreamEvent("started", null, null, null, null));
         TurnSession attached = session;
+        String requestId = MDC.get(RequestLoggingFilter.REQUEST_ID);
+        DiagnosticLog.stream(gameId, turnId, owner ? "owner" : attached.result().isDone() ? "replay" : "attached", null, null);
         if (owner) {
-            String requestId = MDC.get(RequestLoggingFilter.REQUEST_ID);
             Thread.startVirtualThread(() -> DiagnosticLog.withAsyncModelCalls(() -> execute(key, attached, stream, requestId)));
         } else {
-            attached.result().thenAccept(event -> finish(key, stream, event));
+            attached.result().thenAccept(event -> finish(key, stream, event, requestId));
         }
         return stream;
     }
@@ -127,7 +128,7 @@ public final class NarrationStreamController {
                         : "此行动暂时无法执行，请选择当前可用的行动。";
             });
         } catch (RuntimeException failure) {
-            DiagnosticLog.requestFailed(ROUTE, 500, "NARRATION_STREAM_FAILED", null, null, null, failure);
+            DiagnosticLog.requestFailed(ROUTE, 500, "NARRATION_STREAM_FAILED", null, null, failure);
             terminal = failed("RESULT_UNCONFIRMED", "暂时无法确认回合结果，请查询后再继续。");
         } finally {
             MDC.remove(RequestLoggingFilter.REQUEST_ID);
@@ -136,15 +137,32 @@ public final class NarrationStreamController {
             synchronized (sessions) { sessions.remove(key, session); }
         }
         session.result().complete(terminal);
-        finish(key, stream, terminal);
+        finish(key, stream, terminal, requestId);
     }
 
     /** 核对缓存结果的修订号，发送终止事件并关闭当前订阅。
      * @param key 游戏及回合标识
      * @param stream 当前流连接
+     * @param requestId 此连接的请求标识
      * @param event 已完成或失败的回合事件
      */
-    private void finish(TurnKey key, SseEmitter stream, StreamEvent event) {
+    private void finish(TurnKey key, SseEmitter stream, StreamEvent event, String requestId) {
+        String previous = MDC.get(RequestLoggingFilter.REQUEST_ID);
+        if (requestId != null) MDC.put(RequestLoggingFilter.REQUEST_ID, requestId);
+        try {
+            deliver(key, stream, event);
+        } finally {
+            if (previous == null) MDC.remove(RequestLoggingFilter.REQUEST_ID);
+            else MDC.put(RequestLoggingFilter.REQUEST_ID, previous);
+        }
+    }
+
+    /** 复核当前版本后发送终态。
+     * @param key 游戏与回合标识
+     * @param stream 接收结果的连接
+     * @param event 已完成或失败的回合事件
+     */
+    private void deliver(TurnKey key, SseEmitter stream, StreamEvent event) {
         StreamEvent terminal = event;
         if (event.result() != null) {
             try {
@@ -152,11 +170,12 @@ public final class NarrationStreamController {
             } catch (GameRequestException failure) {
                 terminal = failed(failure.code().name(), "游戏状态已更新，请根据当前状态重新发送。");
             } catch (RuntimeException failure) {
-                DiagnosticLog.requestFailed(ROUTE, 500, "NARRATION_STREAM_FAILED", null, null, null, failure);
+                DiagnosticLog.requestFailed(ROUTE, 500, "NARRATION_STREAM_FAILED", null, null, failure);
                 terminal = failed("RESULT_UNCONFIRMED", "暂时无法确认回合结果，请查询后再继续。");
             }
         }
-        send(stream, terminal);
+        boolean sent = send(stream, terminal);
+        DiagnosticLog.stream(key.gameId(), key.turnId(), terminal.type(), terminal.code(), sent);
         stream.complete();
     }
 
@@ -164,11 +183,12 @@ public final class NarrationStreamController {
      * @param stream 当前流连接
      * @param event 序列化后发给前端的事件
      */
-    private static void send(SseEmitter stream, StreamEvent event) {
+    private static boolean send(SseEmitter stream, StreamEvent event) {
         try {
             stream.send(SseEmitter.event().data(event, MediaType.APPLICATION_JSON));
+            return true;
         } catch (IOException | IllegalStateException disconnected) {
-            // 断线后仍保留回合结果，前端以原标识恢复。
+            return false;
         }
     }
 

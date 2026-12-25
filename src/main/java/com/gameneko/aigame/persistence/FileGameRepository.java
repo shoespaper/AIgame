@@ -121,7 +121,7 @@ public final class FileGameRepository implements GameRepository {
     @Override
     public synchronized void save(GameInstance<?> instance) {
         if (instance == null) throw new IllegalArgumentException("game instance must not be null");
-        write(instance, readTimeline(instance.gameId()));
+        write(instance, readTimeline(instance.gameId()), "save");
     }
 
     /** 写入新建存档及已确认的开场。
@@ -132,7 +132,7 @@ public final class FileGameRepository implements GameRepository {
     public synchronized void saveOpening(GameInstance<?> instance, Narration opening) {
         ObjectNode timeline = objectMapper.createObjectNode();
         if (opening != null) timeline.set("opening", objectMapper.valueToTree(opening));
-        write(instance, timeline);
+        write(instance, timeline, "opening");
     }
 
     /** 将回合前快照与回执放进同一次游戏状态写入。
@@ -146,7 +146,7 @@ public final class FileGameRepository implements GameRepository {
         ObjectNode turn = timeline.withArray("turns").addObject();
         turn.set("before", objectMapper.valueToTree(before));
         turn.set("entry", objectMapper.valueToTree(entry));
-        write(after, timeline);
+        write(after, timeline, "turn");
     }
 
     /** 只更新当前回合的展示文本，跳过与已存回执相同的内容。
@@ -190,7 +190,7 @@ public final class FileGameRepository implements GameRepository {
     public synchronized void saveCorrection(GameInstance<?> instance, Correction change) {
         ObjectNode timeline = readTimeline(instance.gameId());
         timeline.withArray("corrections").add(objectMapper.valueToTree(change));
-        write(instance, timeline);
+        write(instance, timeline, "correction");
     }
 
     /** 读取回合展示和结算回执，保持快照的 JSON 延迟解码。
@@ -256,7 +256,7 @@ public final class FileGameRepository implements GameRepository {
                 }
                 while (turns.size() > index) turns.remove(turns.size() - 1);
                 timeline.set("lastRewind", objectMapper.valueToTree(new RewindReceipt(turnId, restored.revision(), input.path("text").asText())));
-                write(restored, timeline);
+                write(restored, timeline, "rewind");
                 return restored;
             }
         } catch (IOException exception) {
@@ -295,8 +295,9 @@ public final class FileGameRepository implements GameRepository {
     /** 写入临时文件后一次替换权威状态和完整时间线。
      * @param instance 待持久化的游戏实例
      * @param timeline 与游戏实例同次写入的时间线
+     * @param purpose 写入用途
      */
-    private void write(GameInstance<?> instance, ObjectNode timeline) {
+    private void write(GameInstance<?> instance, ObjectNode timeline, String purpose) {
         ObjectNode envelope = objectMapper.createObjectNode();
         envelope.put("schemaVersion", SCHEMA_VERSION);
         envelope.put("gameId", instance.gameId());
@@ -312,7 +313,7 @@ public final class FileGameRepository implements GameRepository {
         }
         if (!timeline.isEmpty()) envelope.set("timeline", timeline);
         writeEnvelope(instance.gameId(), envelope);
-        DiagnosticLog.saveCommitted(instance.gameId(), instance.worldId(), instance.rulesetId(), instance.revision());
+        DiagnosticLog.saveCommitted(instance.gameId(), instance.worldId(), instance.rulesetId(), instance.revision(), purpose);
     }
 
     /** 原子替换存档文件，失败时删除本次创建的临时文件。

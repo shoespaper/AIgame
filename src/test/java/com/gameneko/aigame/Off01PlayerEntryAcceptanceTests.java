@@ -56,6 +56,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** 使用 mock 模型和真实 HTTP 玩家入口验收三组直执行与七组自然语言，逐组保留证据。 */
 @SpringBootTest(properties = {
+        "aigame.logging.directory=./target/logs/test-${PID}",
+        "aigame.logging.run-id=test-${PID}",
         "aigame.templates.enabled=false",
         "aigame.persistence.root=${java.io.tmpdir}/aigame-off01-${random.uuid}",
         "aigame.image.assets-directory=${java.io.tmpdir}/aigame-off01-images-${random.uuid}"
@@ -330,7 +332,7 @@ class Off01PlayerEntryAcceptanceTests {
     /** 将每组完整输入输出写入报告证据，失败也保留。 */
     @AfterAll
     void saveEvidence() throws Exception {
-        Path directory = Path.of(".evaluation", "2026-12-10-off01");
+        Path directory = Path.of("target", "logs", "test-" + ProcessHandle.current().pid(), "off01");
         Files.createDirectories(directory);
         mapper.writerWithDefaultPrettyPrinter().writeValue(directory.resolve("player-entry-results.json").toFile(), evidence);
     }

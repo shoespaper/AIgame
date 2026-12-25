@@ -47,7 +47,7 @@ final class CreationStream {
         } catch (NarrativeProviderException failure) {
             send(stream, new Event("failed", null, null, "NARRATIVE_PROVIDER_FAILED", "模型暂时无法完成生成，请稍后重试。"));
         } catch (RuntimeException failure) {
-            DiagnosticLog.requestFailed(route, 500, "CREATION_STREAM_FAILED", null, null, null, failure);
+            DiagnosticLog.requestFailed(route, 500, "CREATION_STREAM_FAILED", null, null, failure);
             send(stream, new Event("failed", null, null, "INTERNAL_ERROR", "暂时无法完成操作，请重试。"));
         } finally {
             MDC.remove(RequestLoggingFilter.REQUEST_ID);

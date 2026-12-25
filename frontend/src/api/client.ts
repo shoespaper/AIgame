@@ -80,15 +80,25 @@ export function libraryImageUrl(libraryId: string, id: string): string {
   return `${apiRoot}/image-libraries/${encodeURIComponent(libraryId)}/assets/${encodeURIComponent(id)}/image`
 }
 
-/** 从日志导出接口下载后端生成的 .log 附件。 */
-export async function downloadLogs(): Promise<void> {
-  const response = await fetchApi('/settings/logs/export')
+/** 下载指定范围的摘要并返回实际条数和完整性提示。
+ * @param filter 请求标识、游戏与回合标识，或空对象表示最近记录
+ */
+export async function downloadLogs(filter: Record<string, string>): Promise<string> {
+  const query = new URLSearchParams(filter).toString()
+  const previous = lastFailedRequestId.value
+  const response = await fetchApi('/settings/logs/export' + (query ? '?' + query : '')).catch((cause: unknown) => {
+    lastFailedRequestId.value = previous
+    throw cause
+  })
   const disposition = response.headers.get('Content-Disposition') || ''
   const fileName = disposition.match(/filename="?([a-zA-Z0-9.-]+\.log)"?(?:;|$)/i)?.[1]
   if (!response.headers.get('Content-Type')?.toLowerCase().startsWith('text/plain')) {
     const requestId = response.headers.get('X-Request-Id') || undefined
     throw new ApiError('服务器返回的日志格式无效。', response.status, undefined, requestId)
   }
+  const count = Number(response.headers.get('X-Log-Count'))
+  const partial = response.headers.get('X-Log-Partial') === 'true'
+  const truncated = response.headers.get('X-Log-Truncated') === 'true'
   const url = URL.createObjectURL(await response.blob())
   const link = document.createElement('a')
   link.href = url
@@ -100,6 +110,8 @@ export async function downloadLogs(): Promise<void> {
     link.remove()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
+  return [count ? `已导出 ${count} 条摘要。` : '已导出摘要。', partial ? '部分日志无法读取。' : '',
+    truncated ? '已达上限，仅包含最近的匹配记录。' : ''].join('')
 }
 
 function gamePath(gameId: string): string { return `/games/${encodeURIComponent(gameId)}` }
@@ -246,7 +258,9 @@ export async function streamNarration(turn: NarrationTurnRequest, onProgress: (e
     headers: { Accept: 'text/event-stream' },
     body: JSON.stringify({ expectedRevision: turn.expectedRevision, playerInput: turn.playerInput, choiceId: turn.choiceId, locale: 'zh-CN' }),
   })
-  return readStream<NarrativeResponse, NarrationStreamEvent>(response, onProgress, '回合连接已中断，正在等待确认结果。')
+  const result = await readStream<NarrativeResponse, NarrationStreamEvent>(response, onProgress, '回合连接已中断，正在等待确认结果。')
+  if (result.receiptOnly) lastFailedRequestId.value = response.headers.get('X-Request-Id')
+  return result
 }
 
 /** 发起创建流程并消费独立于最终业务响应的进度。

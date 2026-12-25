@@ -57,10 +57,11 @@ final class RequestLoggingFilter extends OncePerRequestFilter {
             try {
                 String route = routeTemplate(request);
                 String method = request.getMethod();
-                String gameId = gameId(request);
-                if (!request.isAsyncStarted() || !logAfterAsync(request, response, requestId, method, route, gameId, started)) {
+                String gameId = routeVariable(request, "gameId");
+                String turnId = routeVariable(request, "turnId");
+                if (!request.isAsyncStarted() || !logAfterAsync(request, response, requestId, method, route, gameId, turnId, started)) {
                     int status = completed || response.isCommitted() ? response.getStatus() : 500;
-                    logCompletion(method, route, gameId, status, started);
+                    logCompletion(method, route, gameId, turnId, status, started);
                 }
             } finally {
                 if (previous == null) MDC.remove(REQUEST_ID);
@@ -76,17 +77,18 @@ final class RequestLoggingFilter extends OncePerRequestFilter {
      * @param method HTTP 方法
      * @param route 已匹配的路由模板
      * @param gameId 可空的游戏存档标识
+     * @param turnId 可空的路由回合标识
      * @param started 请求开始时的单调时钟纳秒值
      */
     private static boolean logAfterAsync(HttpServletRequest request, HttpServletResponse response, String requestId,
-                                         String method, String route, String gameId, long started) {
+                                         String method, String route, String gameId, String turnId, long started) {
         try {
             request.getAsyncContext().addListener(new AsyncListener() {
                 /** 使用原请求上下文记录异步响应的最终状态。@param event Servlet 完成事件 */
                 @Override public void onComplete(AsyncEvent event) {
                     String previous = MDC.get(REQUEST_ID);
                     MDC.put(REQUEST_ID, requestId);
-                    try { logCompletion(method, route, gameId, response.getStatus(), started); }
+                    try { logCompletion(method, route, gameId, turnId, response.getStatus(), started); }
                     finally {
                         if (previous == null) MDC.remove(REQUEST_ID);
                         else MDC.put(REQUEST_ID, previous);
@@ -112,22 +114,24 @@ final class RequestLoggingFilter extends OncePerRequestFilter {
      * @param method HTTP 方法
      * @param route 匹配的路由模板
      * @param gameId 可空的游戏标识
+     * @param turnId 可空的路由回合标识
      * @param status 最终 HTTP 状态
      * @param started 请求开始时的单调时钟纳秒值
      */
-    private static void logCompletion(String method, String route, String gameId, int status, long started) {
+    private static void logCompletion(String method, String route, String gameId, String turnId, int status, long started) {
         boolean healthy = status < 400 && (route.equals("/api/health") || route.equals("/actuator/health")
                 || route.startsWith("/actuator/health/"));
-        DiagnosticLog.requestCompleted(method, route, gameId, status,
+        DiagnosticLog.requestCompleted(method, route, gameId, turnId, status,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), healthy);
     }
 
-    /** 从匹配的路由变量取得游戏 ID，不读取请求体。
+    /** 从匹配的路由变量取得关联标识，不读取请求体。
      * @param request 当前 Servlet 请求
+     * @param name 路由变量名称
      */
-    private static String gameId(HttpServletRequest request) {
+    private static String routeVariable(HttpServletRequest request, String name) {
         Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
-        return variables instanceof Map<?, ?> values && values.get("gameId") instanceof String id ? id : null;
+        return variables instanceof Map<?, ?> values && values.get(name) instanceof String id ? id : null;
     }
 
     /** 取得框架匹配的路由模板，未知路由使用固定占位符。

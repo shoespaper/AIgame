@@ -194,6 +194,7 @@ public final class SceneBackgroundService {
         String requestId = MDC.get("requestId");
         Thread.startVirtualThread(() -> {
             if (requestId != null) MDC.put("requestId", requestId);
+            MDC.put("gameId", gameId);
             try {
                 DiagnosticLog.withAsyncModelCalls(() -> generate(path, created, taskConfig));
             } finally {

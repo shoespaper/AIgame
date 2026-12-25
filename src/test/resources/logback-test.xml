@@ -1,0 +1,5 @@
+<configuration>
+    <!-- 未启动 Spring 的单元测试也禁止原文向根日志传播。 -->
+    <logger name="com.gameneko.aigame.logging.content" level="INFO" additivity="false"/>
+    <root level="INFO"/>
+</configuration>

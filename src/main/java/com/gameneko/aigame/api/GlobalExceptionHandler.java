@@ -38,7 +38,7 @@ public class GlobalExceptionHandler {
         DiagnosticLog.Action action = context == null ? null : new DiagnosticLog.Action(context.gameId(), context.engineId(),
                 context.actionType(), context.expectedRevision(), context.actualRevision());
         String code = exception.code().name();
-        DiagnosticLog.requestFailed(RequestLoggingFilter.routeTemplate(request), status.value(), code, action, null, null,
+        DiagnosticLog.requestFailed(RequestLoggingFilter.routeTemplate(request), status.value(), code, action, null,
                 status.is5xxServerError() ? exception : null);
         return error(status, code, exception.getMessage());
     }
@@ -75,10 +75,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(GamePersistenceException.class)
     public ResponseEntity<ErrorResponse> handlePersistenceError(GamePersistenceException exception, HttpServletRequest request) {
-        Throwable cause = exception.getCause() == null ? exception : exception.getCause();
-        DiagnosticLog.Storage storage = new DiagnosticLog.Storage(exception.resourceType(), exception.resourceId(),
-                exception.operation(), exception.stage(), cause);
-        DiagnosticLog.requestFailed(RequestLoggingFilter.routeTemplate(request), 500, "PERSISTENCE_FAILED", null, storage, null, null);
+        DiagnosticLog.requestFailed(RequestLoggingFilter.routeTemplate(request), 500, "PERSISTENCE_FAILED", null, null, exception);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "PERSISTENCE_FAILED", "Unable to read or write game data");
     }
 
@@ -98,7 +95,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NarrativeProviderException.class)
     public ResponseEntity<ErrorResponse> handleNarrativeProvider(NarrativeProviderException exception, HttpServletRequest request) {
         DiagnosticLog.ModelFailure model = new DiagnosticLog.ModelFailure(exception.reasonCode(), exception.upstreamStatus());
-        DiagnosticLog.requestFailed(RequestLoggingFilter.routeTemplate(request), 502, "NARRATIVE_PROVIDER_FAILED", null, null, model, null);
+        DiagnosticLog.requestFailed(RequestLoggingFilter.routeTemplate(request), 502, "NARRATIVE_PROVIDER_FAILED", null, model, null);
         String message = exception.getMessage() == null ? "叙事模型调用失败" : exception.getMessage();
         return error(HttpStatus.BAD_GATEWAY, "NARRATIVE_PROVIDER_FAILED", message);
     }
@@ -112,7 +109,7 @@ public class GlobalExceptionHandler {
         if (exception instanceof org.springframework.web.ErrorResponse response) {
             HttpStatusCode status = response.getStatusCode();
             String code = "HTTP_" + status.value();
-            DiagnosticLog.requestFailed(RequestLoggingFilter.routeTemplate(request), status.value(), code, null, null, null,
+            DiagnosticLog.requestFailed(RequestLoggingFilter.routeTemplate(request), status.value(), code, null, null,
                     status.is5xxServerError() ? exception : null);
             HttpStatus standard = HttpStatus.resolve(status.value());
             String message = standard == null ? "Request failed" : standard.getReasonPhrase();
@@ -131,7 +128,7 @@ public class GlobalExceptionHandler {
      */
     private static ResponseEntity<ErrorResponse> failed(HttpServletRequest request, HttpStatus status, String code,
                                                         String message, Throwable cause) {
-        DiagnosticLog.requestFailed(RequestLoggingFilter.routeTemplate(request), status.value(), code, null, null, null, cause);
+        DiagnosticLog.requestFailed(RequestLoggingFilter.routeTemplate(request), status.value(), code, null, null, cause);
         return error(status, code, message);
     }
 

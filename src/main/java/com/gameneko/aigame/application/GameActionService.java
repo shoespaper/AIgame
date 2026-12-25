@@ -1,5 +1,6 @@
 package com.gameneko.aigame.application;
 
+import com.gameneko.aigame.logging.TurnTrace;
 import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.application.port.GameRepository.Narration;
 import com.gameneko.aigame.application.port.GameRepository.TurnEntry;
@@ -116,6 +117,8 @@ public final class GameActionService {
                 Narration display = Narration.receipt(result.turnResult().receiptLines(events.stream().map(NarrativeSnapshot.ConfirmedEvent::outcome).toList()));
                 repository.saveTurn(loaded, next, new TurnEntry(draft.input(), next.revision(), display,
                         result.events(), result.worldEvents()));
+                TurnTrace.committed(next.revision());
+                TurnTrace.resolved(result.turnResult());
                 return new AppliedAction(next, result.events(), result.worldEvents(), result.turnResult());
             }
             if (result.instance().revision() != loaded.revision()) repository.save(result.instance());

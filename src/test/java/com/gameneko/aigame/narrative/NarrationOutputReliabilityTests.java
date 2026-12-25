@@ -356,12 +356,15 @@ class NarrationOutputReliabilityTests {
         Logger logger = (Logger) LoggerFactory.getLogger("com.gameneko.aigame.narrative.diagnostics");
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
+        Logger content = (Logger) LoggerFactory.getLogger("com.gameneko.aigame.logging.content");
+        content.addAppender(appender);
         logger.addAppender(appender);
         NarrativeResponse response;
         try {
             response = provider.respond(new NarrativePrompt("system", "input", snapshot(), "zh-CN"));
         } finally {
             logger.detachAppender(appender);
+            content.detachAppender(appender);
             appender.stop();
         }
 
@@ -370,11 +373,20 @@ class NarrationOutputReliabilityTests {
                 .filter(event -> List.of("narrative.retry", "narrative.completed").contains(event.getMessage()))
                 .toList();
         assertEquals(3, attempts.size());
-        assertEquals("{\"narration\":\"半句", logField(attempts.get(0), "modelResponse"));
-        assertEquals("{\"narration\":\"半句", logField(attempts.get(1), "modelResponse"));
+        for (ILoggingEvent summary : attempts) {
+            assertFalse(summary.getKeyValuePairs().stream().anyMatch(pair ->
+                    List.of("systemMessage", "userMessage", "modelResponse", "modelRefusal").contains(pair.key)));
+        }
+        List<ILoggingEvent> originals = attempts.stream().map(summary -> appender.list.stream()
+                .filter(entry -> "model.content".equals(entry.getMessage()))
+                .filter(entry -> logField(entry, "attemptId").equals(logField(summary, "attemptId")))
+                .findFirst().orElseThrow()).toList();
+        assertEquals(3, originals.stream().map(entry -> logField(entry, "attemptId")).distinct().count());
+        assertEquals("{\"narration\":\"半句", logField(originals.get(0), "modelResponse"));
+        assertEquals("{\"narration\":\"半句", logField(originals.get(1), "modelResponse"));
         assertEquals("{ \"narration\":\"夜色降临。\",\"action\":null,\"options\":[\"继续前进\"],\"updates\":{} }",
-                logField(attempts.get(2), "modelResponse"));
-        for (ILoggingEvent attempt : attempts) {
+                logField(originals.get(2), "modelResponse"));
+        for (ILoggingEvent attempt : originals) {
             assertEquals("system\n\n" + NarrativeProviderConfiguration.SCHEMA_DESCRIPTION, logField(attempt, "systemMessage"));
             assertEquals("input", new ObjectMapper().readTree((String) logField(attempt, "userMessage"))
                     .path("playerInput").asText());
@@ -412,6 +424,8 @@ class NarrationOutputReliabilityTests {
         Logger logger = (Logger) LoggerFactory.getLogger("com.gameneko.aigame.narrative.diagnostics");
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
+        Logger content = (Logger) LoggerFactory.getLogger("com.gameneko.aigame.logging.content");
+        content.addAppender(appender);
         logger.addAppender(appender);
         RequestAttributes previous = RequestContextHolder.getRequestAttributes();
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
@@ -425,12 +439,22 @@ class NarrationOutputReliabilityTests {
         } finally {
             RequestContextHolder.setRequestAttributes(previous);
             logger.detachAppender(appender);
+            content.detachAppender(appender);
             appender.stop();
         }
 
         List<ILoggingEvent> attempts = appender.list.stream()
                 .filter(event -> "narrative.completed".equals(event.getMessage())).toList();
         assertEquals(3, attempts.size());
+        for (ILoggingEvent summary : attempts) {
+            assertFalse(summary.getKeyValuePairs().stream().anyMatch(pair ->
+                    List.of("systemMessage", "userMessage", "modelResponse", "modelRefusal").contains(pair.key)));
+        }
+        List<ILoggingEvent> originals = attempts.stream().map(summary -> appender.list.stream()
+                .filter(entry -> "model.content".equals(entry.getMessage()))
+                .filter(entry -> logField(entry, "attemptId").equals(logField(summary, "attemptId")))
+                .findFirst().orElseThrow()).toList();
+        assertEquals(3, originals.stream().map(entry -> logField(entry, "attemptId")).distinct().count());
         ILoggingEvent judge = attempts.getFirst();
         assertEquals("world_draft_judge", logField(judge, "operation"));
         assertEquals(1, logField(judge, "callIndex"));
@@ -440,13 +464,13 @@ class NarrationOutputReliabilityTests {
         assertEquals("json_mode_prompt_missing_keyword", logField(judge, "upstreamDiagnosis"));
         assertEquals("upstream_error", logField(judge, "diagnosisSource"));
         assertEquals("response_format", logField(judge, "upstreamErrorParam"));
-        assertEquals("判定\n\n只返回一个 JSON 对象。", logField(judge, "systemMessage"));
+        assertEquals("判定\n\n只返回一个 JSON 对象。", logField(originals.getFirst(), "systemMessage"));
         assertEquals(2, logField(attempts.get(1), "callIndex"));
         assertEquals("unknown", logField(attempts.get(1), "diagnosisSource"));
         assertEquals(3, logField(attempts.get(2), "callIndex"));
         assertEquals("unclassified_upstream_error", logField(attempts.get(2), "upstreamDiagnosis"));
-        for (ILoggingEvent attempt : attempts) {
-            assertFalse(attempt.getKeyValuePairs().toString().contains("private-"));
+        assertFalse(appender.list.stream().anyMatch(event -> event.getKeyValuePairs().toString().contains("private-")));
+        for (ILoggingEvent attempt : originals) {
             assertEquals(null, logField(attempt, "modelResponse"));
         }
         server.verify();

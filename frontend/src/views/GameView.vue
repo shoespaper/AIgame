@@ -304,7 +304,7 @@ watch(gameId, async (id, _, onCleanup) => {
           <span class="panel-icon" aria-hidden="true"></span>
         </button>
         <div class="rail-commands">
-          <LogExportButton class="rail-button" />
+          <LogExportButton class="rail-button" :game-id="store.game.gameId" :turn-id="store.pendingTurn?.id || store.lastSubmittedTurnId" />
           <button class="rail-button" type="button" :disabled="store.saving || store.rewinding" @click="store.save">保存</button>
           <button class="rail-button" type="button" @click="router.push('/')">退出</button>
         </div>

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>灰林纪 · 遭遇战草图</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d151f;color:#eee6d6;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(1040px,96%);margin:3vh auto}
+header,nav,footer,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:12px 0;color:#b3c4ca;font-size:13px}
+button,select{font:inherit;color:inherit;background:#192834;border:1px solid #40505c;border-radius:6px;padding:7px 14px;cursor:pointer}
+button:hover,button:focus-visible,button[aria-pressed=true],select:hover{border-color:#ffd791;color:#ffd791}
+section{border:1px solid #485666;border-radius:14px;overflow:hidden;background:#131f2b}
+.field{position:relative;isolation:isolate;background:radial-gradient(ellipse at 48% 35%,#c7c9b6,#7d989d 53%,#334859);overflow:hidden}
+.field:before,.field:after{content:"";position:absolute;inset:0;z-index:-1;background:#263f50;opacity:.44;clip-path:polygon(0 7%,12% 21%,23% 13%,49% 39%,72% 21%,88% 27%,100% 12%,100% 100%,0 100%)}
+.field:after{background:#162937;opacity:.45;clip-path:polygon(0 48%,33% 62%,68% 59%,100% 41%,100% 100%,0 100%)}
+.top{display:flex;justify-content:space-between;background:#101c29dd;padding:10px 18px;letter-spacing:2px}
+#foes{margin:12px 2% 0;width:73%;display:flex;gap:1%;align-items:flex-start}
+.unit{background:none;border:0;padding:0;width:32%;max-width:165px;color:white;position:relative}
+
+.unit:before{content:"";position:absolute;bottom:0;left:7%;width:86%;height:9%;border-radius:50%;background:#0f192c66}
+.unit[aria-pressed=true]:before{box-shadow:0 0 0 2px #ffe1a3,0 0 18px #ffbd51}
+.sprite{display:block;aspect-ratio:1;background-image:url(battle-silhouettes.png);background-size:300% 300%;background-position:var(--xy);filter:drop-shadow(0 0 2px #d6e4ec99)}
+.info{display:block;background:#101a27ec;border-radius:6px;padding:5px 8px;font-size:13px;font-variant-numeric:tabular-nums}
+.info i{display:block;background:#ee987f;height:4px;margin:4px 0;border-radius:5px}
+#hero{display:block;margin:-8% 2% 8px auto;width:22%;max-width:172px}
+#hero .info i{background:linear-gradient(90deg,#8ad7c0 79%,#394450 79%)}
+#hero .info{position:absolute;right:95%;bottom:9%;width:155px}
+.feedback{display:flex;flex-wrap:wrap;gap:3px 14px;margin:0 12px;padding:5px 10px;background:#101b29e8;color:#ffdb97;border-radius:6px;font-size:13px}
+.gm{margin:8px 12px;padding:10px 15px;background:#101a27e8;border:1px solid #718393;border-left:3px solid #ffda96;border-radius:9px;box-shadow:0 5px 16px #07122040}
+nav{flex-wrap:nowrap;overflow-x:auto;gap:5px}
+nav button{flex:1 0 auto;padding:6px 9px;font-size:13px}
+nav button:nth-last-child(-n+2){color:#b7dcd9;background:#152931;border-color:#416369}
+nav,article{padding:14px 20px}
+article{background:#101a25;border-block:1px solid #354754}
+strong,b{color:#ffda96}
+#detail{margin:6px 0;font-size:16px}
+#note{color:#b0c2cf;font-size:13px}
+#result{padding:0 20px 15px;color:#98dcc9}
+.gallery{display:grid;grid-template-columns:repeat(9,1fr);gap:5px}
+.gallery button{padding:4px;background:#81939e;color:#101b27;font-weight:600;font-size:13px}
+.gallery button:hover{background:#c8c6ae}
+@media(max-width:680px){.gallery{grid-template-columns:repeat(5,1fr)}#foes{width:96%}#hero{width:32%;margin-top:4px}.info{font-size:11px;padding:4px}.top{font-size:12px}#hero .info{width:126px}nav,article{padding:12px}button,select{padding:6px 9px}}
+</style>
+<main>
+<header>战斗交互草图 · 数值仅供讨论
+<div class="row"><label>敌人 <select id="count"><option>1</option><option>2</option><option selected>3</option></select></label>
+<button id="swap">切换主角</button></div></header>
+<section>
+<div class="field">
+<div class="top"><span>灰林边境 · 林间浅谷</span><b>第 1 轮　我方行动</b></div>
+<div id="foes"></div>
+<button class="unit" id="hero" aria-label="选择主角行动"><span class="sprite"></span><span class="info">主角 · 行动中<i></i>生命 27/34<br>精神 10/10　AP 6/8</span></button>
+<div class="feedback"><span>林舟对普通野兽 · 2 造成了 12 点伤害。</span><span>普通野兽 · 3 对林舟造成了 1 点伤害。</span></div>
+<div class="gm"><strong>GM　·　战斗中</strong><br>尤恩守住你的侧翼。前方的灰狼压低肩膀，后腿绷紧，碎石从它爪下滚落。</div>
+</div>
+<nav id="actions"></nav>
+<article aria-live="polite"><strong id="heading"></strong><div id="detail"></div><div id="note"></div><button id="preview">预览确认</button></article>
+<div id="result" aria-live="polite"></div>
+</section>
+<footer>剪影图鉴<span>点击角色切换主角，点击怪物替换选中目标的外观</span></footer>
+<div class="gallery" id="gallery"></div>
+</main>
+<script>
+const names=['男剑士','女剑士','灰狼','野猪','巨蛛','蝙蝠','哥布林','骷髅兵','幼龙']
+const roster=[{id:'front',sprite:2,hp:24},{id:'flank',sprite:2,hp:16},{id:'rear',sprite:4,hp:12}]
+let selected=roster[0], heroSprite=0, mode='攻击', surveyed=false
+const count=document.querySelector('#count'), actions=document.querySelector('#actions'), result=document.querySelector('#result')
+/** 返回图集中指定外观的背景位置。@param n 剪影格号 */
+function position(n){return (n%3)*50+'% '+Math.floor(n/3)*50+'%'}
+/** 构造操作按钮。@param label 显示文字 @param run 点击时执行的预览操作 */
+function button(label,run){const b=document.createElement('button');b.textContent=label;b.onclick=run;return b}
+/** 根据选中角色和行动展示静态收益，不修改游戏状态。 */
+function render(){
+  const foes=document.querySelector('#foes')
+  foes.replaceChildren()
+  document.querySelector('#hero').style.setProperty('--xy',position(heroSprite))
+  for(const unit of roster.slice(0,Number(count.value))){
+    const b=button('',()=>{selected=unit;render()})
+    b.className='unit'
+    b.setAttribute('aria-pressed',String(unit.id===selected.id))
+    b.style.setProperty('--xy',position(unit.sprite))
+    b.innerHTML='<span class="info">'+names[unit.sprite]+' · '+({front:'前锋',flank:'侧翼',rear:'后卫'})[unit.id]+'<i></i>HP '+unit.hp+'/'+unit.hp+'　AP '+(surveyed && unit.id!=='front' ? '2' : '4')+'/4'+(surveyed ? ({front:' · 待机',flank:' · 防御',rear:' · 闪避'})[unit.id] : '')+'</span><span class="sprite"></span>'
+    foes.append(b)
+  }
+  const target=names[selected.sprite]+'（'+({front:'前锋',flank:'侧翼',rear:'后卫'})[selected.id]+'）'
+  const plans={
+    '攻击':['普通攻击 → '+target,'2 AP · 预计造成 8 点伤害，最多扣除目标剩余生命。'],
+    '技能':['技能 → '+target,'此处列出可用技能。'],
+    '物品':['疗伤药','使用前确认物品与数量。'],
+    '防御':['防御至下次行动','2 AP · 下次自身行动前，所有直接受击的基础减免翻倍。'],
+    '观察':['观察 → '+target,'2 AP · 观察战场，解锁险攻和潜在决胜机会，并尝试发现目标弱点。'],
+    '特殊行动':surveyed ? ['观察发现 · 趁敌人变向时全力突击 → '+target,'险攻 3 AP · 55% 成功，威力 250%，失手无伤害。']
+      : ['请尤恩牵制，与主角夹击 → '+target,'强袭 3 AP · 75% 成功。观察战场可以解锁更多做法。'],
+    '休息':['恢复行动点','0 AP · 当前可恢复 2 AP，敌方照常行动。'],
+    '撤退':['沿堤道撤出','2 AP · 退路畅通。']
+  }
+  document.querySelector('#heading').textContent=mode+' · 占用本轮行动'
+  document.querySelector('#detail').textContent=plans[mode][0]
+  document.querySelector('#note').textContent=plans[mode][1]
+  result.textContent=''
+  actions.replaceChildren()
+  for(const key of ['攻击','技能','物品','特殊行动','防御','观察','休息','撤退']){
+    const b=button(key,()=>{mode=key;render()})
+    b.setAttribute('aria-pressed',String(key===mode));actions.append(b)
+  }
+  actions.append(button('历史记录',()=>{result.textContent='查看已发生的回合，可重选战斗行动。'}),
+    button('询问 GM',()=>{result.textContent='可质疑选项，不占用回合。'}))
+  document.querySelector('#preview').onclick=()=>{
+    if(mode==='观察'){
+      surveyed=true
+      mode='特殊行动'
+      render()
+      result.textContent='已预览观察后的特殊行动和敌方姿态。切换敌人数可重置。'
+      return
+    }
+    result.textContent='已选择「'+plans[mode][0]+'」。草图到此为止，不扣点、不掷骰。'}
+}
+count.onchange=()=>{surveyed=false;selected=roster[0];render()}
+document.querySelector('#swap').onclick=()=>{heroSprite=1-heroSprite;render()}
+document.querySelector('#hero').onclick=()=>{mode='攻击';render();actions.querySelector('button').focus()}
+names.forEach((name,n)=>{
+  const b=button(name,()=>{if(n<2)heroSprite=n;else selected.sprite=n;render()})
+  b.style.setProperty('--xy',position(n));b.innerHTML='<span class="sprite"></span>'+name
+  document.querySelector('#gallery').append(b)
+})
+render()
+</script>
+</html>

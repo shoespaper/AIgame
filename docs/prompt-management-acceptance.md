@@ -5,7 +5,7 @@
 ## 离线核对与模型 mock 测试
 
 - 纯提取阶段用临时捕获提供器替换模型。普通提案带测试引擎动作，开场提案无引擎动作，两种提案和两种已结算描写各捕获首次及纠错一次。比较请求记录及对应响应协议，另采集世界草案、Judge、元数据、剧情外答疑、格式修复等静态指令。[提取前](../.evaluation/prompts/before.txt)和[提取后](../.evaluation/prompts/after.txt)的 SHA-256 均为 863C17F5BF36A1441EC41066770A33E68EA5FD75D7DD2C9014583D9DD1841C55。未覆盖模板动态组装或全部网络报文。首次提取遗漏 Java 分号，[编译失败](../.evaluation/prompts/post.log)，补齐后[通过](../.evaluation/prompts/post2.log)。后续优化有意改变指令。
-- [组装测试](../src/test/java/com/gameneko/aigame/narrative/GameplayPromptBuilderTests.java)直接构造输入、快照和可控回复。检查原始输入、动态参数、约定、无引擎开场、两种结算描写隔离。24 字、4 项选项、16 字段可通过，各自超限 1 时拒绝。
+- [组装测试](../src/test/java/com/gameneko/aigame/narrative/GameplayPromptBuilderTests.java)直接构造输入、快照和可控回复。检查原始输入、动态参数、约定、无引擎开场、两种结算描写隔离。历史上限 24 字（含战术标识的上限后改为 40 字，当前为 100 字）、4 项选项、16 字段可通过，各自超限 1 时拒绝。
 - [应用测试](../src/test/java/com/gameneko/aigame/AIgameApplicationTests.java)等用可控模型验证动作被拒、重试、结算后描写失败和断线回执。已提交动作保留一次结算结果，描写失败不重复发放。世界生成、独立 Judge、模板和剧情外问答在本次只有离线覆盖。以上不评价真实模型意图或文风。
 
 ## 真实 GM 验收设计

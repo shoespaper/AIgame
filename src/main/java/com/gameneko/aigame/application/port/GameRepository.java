@@ -46,7 +46,7 @@ public interface GameRepository {
 
     /** 恢复目标回合前的实例，原子截断时间线并保存本次回溯回执。
      * @param current 已在存档锁内核对的当前实例
-     * @param turnId 目标自由文本回合的标识
+     * @param turnId 目标文本或仅选项回合的标识
      */
     default GameInstance<?> rewind(GameInstance<?> current, UUID turnId) {
         throw new UnsupportedOperationException("Rewind persistence is not supported");
@@ -96,7 +96,7 @@ public interface GameRepository {
     /** 保存最近一次回溯的回执，以便同一请求丢失响应后重试。
      * @param turnId 被回溯的目标回合标识
      * @param revision 回溯提交后的修订号，前一修订号为请求版本
-     * @param text 待回填的玩家原文
+     * @param text 待回填的玩家原文，仅选项回合为空字符串
      */
     record RewindReceipt(UUID turnId, long revision, String text) {}
 
@@ -161,7 +161,7 @@ public interface GameRepository {
     record Correction(UUID id, long revision, Kind kind, UUID turnId, UUID target, String before, String after, String objectId) {}
 
     /** 窗口内允许确认的修订种类。 */
-    enum Kind { TEXT, RULE, DISABLE, REPAIR }
+    enum Kind { OPTION, TEXT, RULE, DISABLE, REPAIR }
 
     /** 删除指定存档，已不存在时视为成功。
      * @param gameId 游戏存档标识

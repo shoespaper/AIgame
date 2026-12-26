@@ -1,16 +1,19 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import java.util.Map;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 
 /** 保存权威战斗快照、单位状态和每次结算的行动记录。 */
 public final class ApBattle {
+    static final int MAX_ENEMIES = 3;
     private ApBattle() {}
 
     public enum Result { ACTIVE, VICTORY, DEFEAT, ESCAPED }
 
     /** 区分已由规则核心确认的战斗行动。 */
-    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE, REST, INSPECT, CHARGE, RELEASE, RETREAT }
+    public enum ActionKind { ATTACK, HEAVY, SPELL, SKILL, DEFEND, DODGE, ITEM, FOCUS, NARRATIVE, REST, WAIT, SPECIAL, INSPECT, CHARGE, RELEASE, RETREAT }
 
     /** 本场战斗的弱点发现与一次性暴击资格。 */
     public enum Weakness { UNSEEN, READY, SPENT }
@@ -23,24 +26,25 @@ public final class ApBattle {
      */
     public record PendingCharge(int releaseRound, int releaseCost, int powerPercent, String cue) {}
 
-    /** 保存当前单怪遭遇中的战术事实。
+    /** 保存每名敌人的战术事实和展示外观。
+     * @param silhouette 剪影类别。
      * @param weakness 玩家对敌方弱点的利用进度
      * @param chargeUsed 本场是否已经启动过一次蓄势
      * @param pendingCharge 已准备的待释放动作，可为空
      */
-    public record Tactics(Weakness weakness, boolean chargeUsed, PendingCharge pendingCharge) {
-        /** 为新遭遇创建未发现弱点且尚未蓄势的状态。 */
-        static Tactics initial() { return new Tactics(Weakness.UNSEEN, false, null); }
+    public record Tactics(String silhouette, Weakness weakness, boolean chargeUsed, PendingCharge pendingCharge) {
+        /** 为新遭遇创建未发现弱点且尚未蓄势的状态。@param silhouette 剪影类别 */
+        static Tactics initial(String silhouette) { return new Tactics(silhouette, Weakness.UNSEEN, false, null); }
 
         /** 更新本场的弱点进度。
          * @param next 下一弱点状态
          */
-        Tactics withWeakness(Weakness next) { return new Tactics(next, chargeUsed, pendingCharge); }
+        Tactics withWeakness(Weakness next) { return new Tactics(silhouette, next, chargeUsed, pendingCharge); }
 
         /** 登记或清除已确认的蓄势。
          * @param charge 准备释放的动作，清除时为空
          */
-        Tactics withCharge(PendingCharge charge) { return new Tactics(weakness, chargeUsed || charge != null, charge); }
+        Tactics withCharge(PendingCharge charge) { return new Tactics(silhouette, weakness, chargeUsed || charge != null, charge); }
     }
 
     /** 保存一场遭遇当前的权威战斗状态。
@@ -57,8 +61,9 @@ public final class ApBattle {
      */
     public record Snapshot(int round, int turnIndex, List<String> turnOrder,
                            List<Combatant> combatants, List<BattleEvent> log,
-                           boolean active, Result result, String encounterName, Tactics tactics, boolean retreatOpen) {
+                           boolean active, Result result, String encounterName, Map<String, Tactics> tactics, boolean retreatOpen) {
         public Snapshot {
+            tactics = Map.copyOf(tactics);
             if (round < 1 || turnIndex < 0) throw new IllegalArgumentException("Invalid combat turn");
             turnOrder = turnOrder == null ? List.of() : List.copyOf(turnOrder);
             combatants = combatants == null ? List.of() : List.copyOf(combatants);
@@ -73,6 +78,32 @@ public final class ApBattle {
                     .orElseThrow(() -> new IllegalArgumentException("Unknown combatant: " + id));
         }
 
+        /** 从本场已确认行动判断是否解锁战场机会，回溯后随日志恢复。 */
+        public boolean surveyed() {
+            return log.stream().anyMatch(event -> event.action() == ActionKind.INSPECT && "player".equals(event.actorId()));
+        }
+
+        /** 判断指定敌人是否已经被重点观察。@param enemyId 场内敌人唯一标识 */
+        public boolean inspected(String enemyId) {
+            return log.stream().anyMatch(event -> event.action() == ActionKind.INSPECT
+                    && "player".equals(event.actorId()) && enemyId.equals(event.targetId()));
+        }
+
+        /** 目标受创或改变姿态后可以复查，避免原地反复观察同一目标。@param enemyId 敌人实例标识 */
+        public boolean canInspect(String enemyId) {
+            for (BattleEvent event : log.reversed()) {
+                if (enemyId.equals(event.targetId())) {
+                    if (event.action() == ActionKind.INSPECT) return false;
+                    if (event.damage() > 0) return true;
+                }
+                if (enemyId.equals(event.actorId()) && switch (event.action()) {
+                    case CHARGE, RELEASE, DODGE, DEFEND -> true;
+                    default -> false;
+                }) return true;
+            }
+            return true;
+        }
+
         public Combatant currentActor() { return combatant(turnOrder.get(turnIndex)); }
 
         /** 保留遭遇标识信息并替换战斗结算后的状态。
@@ -85,10 +116,14 @@ public final class ApBattle {
          * @param nextTactics 更新后的观察和蓄势状态
          */
         public Snapshot with(int nextRound, int nextTurnIndex, List<Combatant> nextCombatants,
-                             List<BattleEvent> nextLog, boolean nextActive, Result nextResult, Tactics nextTactics) {
+                             List<BattleEvent> nextLog, boolean nextActive, Result nextResult, Map<String, Tactics> nextTactics) {
+            Map<String, Tactics> remaining = new HashMap<>(nextTactics);
+            for (Combatant unit : nextCombatants) {
+                if (!nextActive || !unit.alive()) remaining.computeIfPresent(unit.id(), (id, value) -> value.withCharge(null));
+            }
             List<Combatant> units = nextActive ? nextCombatants : nextCombatants.stream().map(Combatant::afterBattle).toList();
             return new Snapshot(nextRound, nextTurnIndex, turnOrder, units, nextLog,
-                    nextActive, nextResult, encounterName, nextActive ? nextTactics : nextTactics.withCharge(null), retreatOpen);
+                    nextActive, nextResult, encounterName, remaining, retreatOpen);
         }
     }
 

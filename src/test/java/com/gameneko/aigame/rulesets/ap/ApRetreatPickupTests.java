@@ -7,6 +7,7 @@ import com.gameneko.aigame.content.ClasspathContentCatalog;
 import com.gameneko.aigame.engine.ActionIntent;
 import com.gameneko.aigame.engine.CharacterProfile;
 import com.gameneko.aigame.engine.EngineResolution;
+import com.gameneko.aigame.engine.EngineActionChoice;
 import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.engine.WorldState;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApState;
@@ -16,6 +17,7 @@ import com.gameneko.aigame.engine.SupportedAction;
 import org.springframework.core.io.DefaultResourceLoader;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -51,6 +53,124 @@ class ApRetreatPickupTests {
         return engine.resolve(state, new ActionIntent("start_battle", "", List.of(
                 new ActionIntent.Argument("monsterId", new InitializationValue.Text("charging_attack")),
                 new ActionIntent.Argument("retreatOpen", new InitializationValue.Flag(true))))).nextState();
+    }
+
+    /** 构造指定额外敌人数的同类型遭遇，校验数量与实例边界。@param extra 额外敌人数 */
+    private ActionIntent encounter(int extra) {
+        return new ActionIntent("start_battle", "", List.of(
+                new ActionIntent.Argument("monsterId", new InitializationValue.Text("charging_attack")),
+                new ActionIntent.Argument("others", new InitializationValue.ListValue(mapper.valueToTree(
+                        Collections.nCopies(extra, Map.of("monsterId", "charging_attack", "silhouette", "bat")))))));
+    }
+
+    /** 三敌分别行动，指定目标的观察不会给另外两只提供暴击。 */
+    @Test
+    void separateTacticsAndTurns() {
+        ApState before = initial("adventure");
+        assertThrows(IllegalArgumentException.class, () -> engine.resolve(before, encounter(3)));
+        ApState state = engine.resolve(before, encounter(2)).nextState();
+        assertEquals(4, state.battle().turnOrder().size());
+        assertEquals("bat", state.battle().tactics().get("enemy-2").silhouette());
+        ApState observed = engine.resolve(state, new ActionIntent("inspect_enemy", "enemy-2", List.of())).nextState();
+        assertEquals(4, observed.battle().log().size());
+        assertEquals(4, observed.battle().log().stream().map(ApBattle.BattleEvent::actorId).distinct().count());
+        assertEquals(ApBattle.Weakness.READY, observed.battle().tactics().get("enemy-2").weakness());
+        assertEquals(ApBattle.Weakness.UNSEEN, observed.battle().tactics().get("enemy-1").weakness());
+        // 同一初态强制敌方全选普攻，排除待机或姿态差异对整轮防御比较的影响。
+        ApBattleRules attacking = new ApBattleRules(mapper.createObjectNode(), () -> 3, () -> 100);
+        ApState unguarded = attacking.resolve(state, new ApRulesetRuntime.BattleAction(
+                ApBattle.ActionKind.INSPECT, "enemy-2", "", ""), ApContent.empty()).nextState();
+        ApState defended = attacking.resolve(state, new ApRulesetRuntime.BattleAction(
+                ApBattle.ActionKind.DEFEND, "", "", ""), ApContent.empty()).nextState();
+        assertTrue(defended.hpCurrent() > unguarded.hpCurrent());
+        assertEquals(3, defended.battle().log().stream().filter(event -> event.action() == ApBattle.ActionKind.ATTACK
+                && event.damage() == 1).count());
+        assertFalse(defended.battle().currentActor().defending());
+        assertEquals(1, defended.battle().log().stream().filter(event -> event.actorId().equals("player")).count());
+    }
+
+    /** 目标、档位与预览绑定，客户端不得直接伪造特殊动作。 */
+    @Test
+    void specialIsBoundToChosenTarget() {
+        ApState state = engine.resolve(initial("adventure"), encounter(2)).nextState();
+        String option = "强袭｜enemy-2｜与同伴夹击";
+        List<EngineActionChoice> choices = state.suggestedChoices(List.of(option));
+        List<EngineActionChoice> team = choices.stream().filter(choice -> choice.label().contains("夹击")).toList();
+        assertEquals(1, team.size());
+        EngineActionChoice choice = team.getFirst();
+        assertTrue(choice.label().contains("75%"));
+        assertEquals("enemy-2", choice.intent().target());
+        assertTrue(state.allowsOptionChange(option, "强袭｜enemy-2｜借坡势猛攻"));
+        assertFalse(state.allowsOptionChange(option, "强袭｜enemy-1｜借坡势猛攻"));
+        assertFalse(state.allowsOptionChange(option, "决胜｜enemy-2｜借坡势猛攻"));
+        assertThrows(IllegalArgumentException.class, () -> engine.validateActionSource(choice.intent(), ActionSource.DIRECT_REQUEST));
+        assertThrows(IllegalArgumentException.class, () -> engine.validateActionSource(choice.intent(), ActionSource.NARRATIVE_PROPOSAL));
+        ApState after = engine.resolve(state, choice.intent()).nextState();
+        assertEquals(state.battle().currentActor().currentAp() - 3, after.battle().currentActor().currentAp());
+        assertEquals(4, after.battle().log().size());
+        assertTrue(after.battle().combatant("enemy-2").hp() < state.battle().combatant("enemy-2").hp());
+        assertEquals(state.battle().combatant("enemy-1").hp(), after.battle().combatant("enemy-1").hp());
+    }
+
+    /** 验证全歼判定边界、整场奖励、失败反击及 AP 扣除，固定的是骰值，未替换结算。 */
+    @Test
+    void finishingManeuverAtThreshold() {
+        ApState state = engine.resolve(initial("adventure"), encounter(2)).nextState();
+        ApRulesetRuntime.BattleAction action = new ApRulesetRuntime.BattleAction(
+                ApBattle.ActionKind.SPECIAL, "enemy-3", "FINISH", "");
+        ApBattleRules success = new ApBattleRules(mapper.createObjectNode(), () -> 3, () -> 30);
+        ApState before = state;
+        assertThrows(IllegalArgumentException.class, () -> success.resolve(before, action, ApContent.empty()));
+        String finish = "决胜｜任意｜击落悬石封住敌群";
+        assertFalse(state.suggestedChoices(List.of(finish)).stream().anyMatch(choice -> choice.label().contains("决胜")));
+        state = engine.resolve(state, new ActionIntent("inspect_enemy", "enemy-2", List.of())).nextState();
+        assertTrue(state.suggestedChoices(List.of(finish)).stream().anyMatch(choice -> choice.label().contains("决胜")));
+        assertTrue(state.suggestedChoices(List.of()).stream().anyMatch(choice -> choice.label().contains("险攻")));
+        int prefix = state.battle().log().size();
+        ApState won = success.resolve(state, action, ApContent.empty()).nextState();
+        assertEquals(ApBattle.Result.VICTORY, won.battle().result());
+        assertEquals(prefix + 1, won.battle().log().size());
+        assertEquals(30, won.player().xp() - state.player().xp());
+        assertFalse(won.battle().combatants().stream().anyMatch(unit -> !unit.player() && unit.alive()));
+        ApBattleRules failure = new ApBattleRules(mapper.createObjectNode(), () -> 3, () -> 31);
+        ApState lost = failure.resolve(state, action, ApContent.empty()).nextState();
+        assertEquals(prefix + 4, lost.battle().log().size());
+        ApBattle.BattleEvent attempt = lost.battle().log().stream()
+                .filter(event -> event.action() == ApBattle.ActionKind.SPECIAL).findFirst().orElseThrow();
+        assertEquals(0, attempt.damage());
+        assertEquals(4, attempt.apCost());
+        assertEquals(ApBattle.Result.ACTIVE, lost.battle().result());
+    }
+
+    /** 固定敌方决策骰，验证待机无收益、姿态减伤、闪避边界和复查条件。 */
+    @Test
+    void enemyStancesAndObservation() {
+        ApState start = engine.resolve(initial("adventure"), encounter(1)).nextState();
+        ApRulesetRuntime.BattleAction inspect = new ApRulesetRuntime.BattleAction(
+                ApBattle.ActionKind.INSPECT, "enemy-2", "", "");
+        ApRulesetRuntime.BattleAction strike = new ApRulesetRuntime.BattleAction(
+                ApBattle.ActionKind.ATTACK, "enemy-2", "", "");
+        ApBattleRules wait = new ApBattleRules(mapper.createObjectNode(), () -> 3, () -> 10);
+        ApState waiting = wait.resolve(start, inspect, ApContent.empty()).nextState();
+        assertTrue(waiting.battle().log().stream().anyMatch(event -> event.actorId().equals("enemy-2")
+                && event.action() == ApBattle.ActionKind.WAIT && event.apCost() == 0 && event.damage() == 0));
+        assertEquals(start.battle().combatant("enemy-2").currentAp(), waiting.battle().combatant("enemy-2").currentAp());
+        assertThrows(IllegalArgumentException.class, () -> wait.resolve(waiting, inspect, ApContent.empty()));
+        ApBattleRules dodge = new ApBattleRules(mapper.createObjectNode(), () -> 3, () -> 25);
+        ApState dodging = dodge.resolve(start, inspect, ApContent.empty()).nextState();
+        assertTrue(dodging.battle().combatant("enemy-2").dodging());
+        assertTrue(dodging.battle().canInspect("enemy-2"));
+        ApBattleRules boundary = new ApBattleRules(mapper.createObjectNode(), () -> 3, () -> 35);
+        ApState missed = boundary.resolve(dodging, strike, ApContent.empty()).nextState();
+        assertEquals(dodging.battle().combatant("enemy-2").hp(), missed.battle().combatant("enemy-2").hp());
+        ApBattleRules hit = new ApBattleRules(mapper.createObjectNode(), () -> 3, () -> 36);
+        ApState landed = hit.resolve(dodging, strike, ApContent.empty()).nextState();
+        ApState defending = hit.resolve(start, inspect, ApContent.empty()).nextState();
+        assertTrue(defending.battle().combatant("enemy-2").defending());
+        ApState blocked = hit.resolve(defending, strike, ApContent.empty()).nextState();
+        int hp = start.battle().combatant("enemy-2").hp();
+        assertEquals((hp - landed.battle().combatant("enemy-2").hp()) / 2,
+                hp - blocked.battle().combatant("enemy-2").hp());
     }
 
     /** 构造野外拾取。@param items 无服务端 ID 的物品清单 */
@@ -104,7 +224,7 @@ class ApRetreatPickupTests {
     /** 退路和掉落均在声明中，战斗期间不接受跨地点更新。 */
     @Test
     void exposeRetreatAndProtectLocation() {
-        assertEquals(List.of("monsterId", "loot", "retreatOpen"), engine.supportedActions().stream()
+        assertEquals(List.of("monsterId", "silhouette", "others", "loot", "retreatOpen"), engine.supportedActions().stream()
                 .filter(a -> a.type().equals("start_battle")).findFirst().orElseThrow().parameters().stream()
                 .map(SupportedAction.Parameter::name).toList());
         ApState before = initial("adventure");

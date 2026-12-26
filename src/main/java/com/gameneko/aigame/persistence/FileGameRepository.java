@@ -225,6 +225,13 @@ public final class FileGameRepository implements GameRepository {
                     throw new IOException("Incomplete game turn");
                 }
                 Narration effective = replacements.get(entry.input().id());
+                for (Correction change : corrections) {
+                    if (change.kind() == Kind.OPTION && entry.input().id().equals(change.turnId())) {
+                        Narration base = effective == null ? entry.display() : effective;
+                        effective = new Narration(base.narration(), base.options().stream().map(option ->
+                                option.equals(change.before()) ? change.after() : option).toList(), base.receiptOnly());
+                    }
+                }
                 entries.add(effective == null ? entry : new TurnEntry(entry.input(), entry.revision(), effective,
                         entry.events(), entry.worldEvents()));
             }
@@ -237,7 +244,7 @@ public final class FileGameRepository implements GameRepository {
 
     /** 从目标回合的快照恢复权威状态并截断后续记录。
      * @param current 已持锁核对过修订号的当前实例
-     * @param turnId 待回溯的自由文本回合标识
+     * @param turnId 待回溯的文本或仅选项回合标识
      */
     @Override
     public synchronized GameInstance<?> rewind(GameInstance<?> current, UUID turnId) {
@@ -247,15 +254,17 @@ public final class FileGameRepository implements GameRepository {
             for (int index = 0; index < turns.size(); index++) {
                 JsonNode target = turns.get(index);
                 JsonNode input = target.at("/entry/input");
-                if (!turnId.toString().equals(input.path("id").asText()) || !input.path("editable").asBoolean()) continue;
+                if (!turnId.toString().equals(input.path("id").asText())) continue;
                 GameInstance<?> before = decodeState(target.get("before"));
+                boolean reselect = before.rulesetState() != null && before.rulesetState().choicesOnly();
+                if (!reselect && !input.path("editable").asBoolean()) break;
                 GameInstance<?> restored = before.withRevision(current.revision() + 1);
                 ArrayNode changes = timeline.withArray("corrections");
                 while (!changes.isEmpty() && changes.get(changes.size() - 1).path("revision").asLong() > before.revision()) {
                     changes.remove(changes.size() - 1);
                 }
                 while (turns.size() > index) turns.remove(turns.size() - 1);
-                timeline.set("lastRewind", objectMapper.valueToTree(new RewindReceipt(turnId, restored.revision(), input.path("text").asText())));
+                timeline.set("lastRewind", objectMapper.valueToTree(new RewindReceipt(turnId, restored.revision(), reselect ? "" : input.path("text").asText())));
                 write(restored, timeline, "rewind");
                 return restored;
             }

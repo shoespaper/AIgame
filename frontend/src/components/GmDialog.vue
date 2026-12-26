@@ -32,8 +32,8 @@ const quote = computed(() => selected.value === undefined && !store.narration?.n
   ? props.excerpt : reference.value?.narration ?? '')
 const locked = computed(() => props.busy || writing.value || asking.value || store.loading)
 const pending = computed(() => !!plan.value || !!draft.value || asking.value)
-const titles = { REPAIR: '修复背包数量', TEXT: '修改本回合正文', RULE: '本局叙事约定', DISABLE: '停用叙事约定' }
-const labels = { REPAIR: '确认修复背包', TEXT: '只改正文', RULE: '记住这条约定', DISABLE: '确认停用' }
+const titles = { OPTION: "修正特殊行动", REPAIR: '修复背包数量', TEXT: '修改本回合正文', RULE: '本局叙事约定', DISABLE: '停用叙事约定' }
+const labels = { OPTION: "确认替换选项", REPAIR: '确认修复背包', TEXT: '只改正文', RULE: '记住这条约定', DISABLE: '确认停用' }
 let active = true
 let request = 0
 
@@ -283,7 +283,8 @@ defineExpose({ open, openRecords, revised, pending })
           <small v-if="plan.before">当前</small><p v-if="plan.before">{{ plan.before }}</p>
           <small v-if="plan.after">改为</small><p v-if="plan.after" class="success">{{ plan.after }}</p>
         </template>
-        <small v-if="plan.kind === 'REPAIR'">只修复这一条目的数量，不会再次回血、消耗行动或推进时间。</small>
+        <small v-if="plan.kind === 'OPTION'">仅修正该做法，不消耗回合，不改变判定。</small>
+        <small v-else-if="plan.kind === 'REPAIR'">只修复这一条目的数量，不会再次回血、消耗行动或推进时间。</small>
         <small v-else>{{ plan.kind === 'TEXT' ? '仅替换本轮正文，清除旧文字建议，保留原文与结算。' : '仅影响本局后续叙事。' }}</small>
         <div class="actions" aria-label="确认修改">
           <button v-if="!uncertain" type="button" class="secondary-button" :disabled="locked" @click="decline">取消</button>
@@ -298,7 +299,7 @@ defineExpose({ open, openRecords, revised, pending })
       <p v-if="replace"><small>替换「{{ replace.after }}」</small><button type="button" class="quiet-button" @click="cancel">取消</button></p>
       <textarea ref="input" v-model="draft" :maxlength="overview?.questionLimit" rows="2" aria-label="询问 GM"
         :disabled="asking || writing || uncertain" placeholder="问问刚才的细节，或告诉我哪里写错了…" @keydown="keydown"></textarea>
-      <footer><small>{{ props.busy ? '等待当前回合完成' : store.narration?.needsInput ? '当前引用上一条归档记录' : !overview?.writable ? '当前仅可咨询' : 'Shift + Enter 换行' }}</small>
+      <footer><small>{{ props.busy ? '等待当前回合完成' : store.narration?.needsInput ? '当前引用上一条归档记录' : !overview?.writable ? '可咨询，战斗中可质疑特殊行动' : 'Shift + Enter 换行' }}</small>
         <button class="primary-button" :disabled="locked || uncertain || !overview || !draft.trim()">提问 ↑</button></footer>
     </form>
   </dialog>

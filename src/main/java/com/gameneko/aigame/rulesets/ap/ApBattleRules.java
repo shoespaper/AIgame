@@ -10,6 +10,9 @@ import com.gameneko.aigame.engine.RulesetResolution;
 import com.gameneko.aigame.rulesets.ap.ApBattle.Combatant;
 import com.gameneko.aigame.rulesets.ap.ApBattle.CombatStatus;
 
+import java.util.Map;
+import java.util.HashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -28,16 +31,30 @@ import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.StartBattle;
 /** 协调本场战斗的资格、AP、效果、轮转和奖励，不保存状态。 */
 final class ApBattleRules {
     static final int RETREAT_COST = 2;
-    private static final int BASIC_ATTACK_COST = 2;
+    static final int BASIC_ATTACK_COST = 2;
     private static final int REST_RECOVERY = 3;
     private static final String POISON = ApRulesetRuntime.POISON;
     private static final String VULNERABILITY = ApRulesetRuntime.VULNERABILITY;
     private static final int VULNERABILITY_LOSS = 2;
     private final JsonNode rules;
     private final IntSupplier poisonDuration;
+    private final IntSupplier percentRoll;
 
     /** 创建本场规则服务。@param rules 已确认规则 @param poisonDuration 中毒时长随机源 */
-    ApBattleRules(JsonNode rules, IntSupplier poisonDuration) { this.rules = rules; this.poisonDuration = poisonDuration; }
+    ApBattleRules(JsonNode rules, IntSupplier poisonDuration) {
+        this(rules, poisonDuration, () -> ThreadLocalRandom.current().nextInt(1, 101));
+    }
+
+    /** 允许离线验证特殊行动判定的临界值。
+     * @param rules 当前规则
+     * @param poisonDuration 中毒时长抽取器
+     * @param percentRoll 每次实际结算时返回一至一百的整数
+     */
+    ApBattleRules(JsonNode rules, IntSupplier poisonDuration, IntSupplier percentRoll) {
+        this.rules = rules;
+        this.poisonDuration = poisonDuration;
+        this.percentRoll = percentRoll;
+    }
     /** 校验玩家战斗意图。@param state 当前状态 @param action 战斗意图 @param content 素材规则 */
     void validate(ApState state, BattleAction action, ApContent content) { prepareBattleAction(state, action, true, content); }
     /** 完整计算玩家行动和自动轮转。@param state 当前状态 @param action 战斗意图 @param content 素材规则 */
@@ -59,7 +76,7 @@ final class ApBattleRules {
             if (item.effects().supplyUnits() <= 0) continue;
             try {
                 combatItemCost(state, actor, item.id());
-                return route + ap + "饥饿lv3，休息只让过回合。可输入吃「" + item.name() + "」，占一回合，恢复上限后仍需休息。";
+                return route + ap + "饥饿lv3，休息只让过回合。可选择进食「" + item.name() + "」，占一回合，恢复上限后仍需休息。";
             } catch (IllegalArgumentException unavailable) {
                 // 使用与实际进食一致的校验，跳过当前不能使用的条目。
             }
@@ -80,6 +97,10 @@ final class ApBattleRules {
         if (!actor.alive() || actor.player() != playerAction) throw new IllegalArgumentException("当前不是该行动者的回合");
         ApBattle.ActionKind kind = action.action();
         if (kind == null) throw new IllegalArgumentException("缺少战斗动作");
+        if (playerAction && kind == ApBattle.ActionKind.WAIT) throw new IllegalArgumentException("待机仅供敌方使用");
+        if (kind == ApBattle.ActionKind.SPECIAL && !ApManeuver.valueOf(action.abilityId()).unlocked(battle.surveyed())) {
+            throw new IllegalArgumentException("请先观察战场，再使用这项特殊行动。");
+        }
         Ability ability = kind == ApBattle.ActionKind.SKILL || kind == ApBattle.ActionKind.SPELL
                 ? combatAbility(state, actor, action) : null;
         int cost = switch (kind) {
@@ -88,9 +109,10 @@ final class ApBattleRules {
             case HEAVY -> 3;
             case ITEM -> combatItemCost(state, actor, action.itemId());
             case FOCUS, NARRATIVE -> 1;
-            case REST -> 0;
+            case SPECIAL -> ApManeuver.valueOf(action.abilityId()).cost;
+            case REST, WAIT -> 0;
             case CHARGE -> Objects.requireNonNull(monsterTactics(content, actor)).chargeCost();
-            case RELEASE -> Objects.requireNonNull(battle.tactics().pendingCharge()).releaseCost();
+            case RELEASE -> Objects.requireNonNull(battle.tactics().get(actor.id()).pendingCharge()).releaseCost();
             case SPELL, SKILL -> Math.max(1, Objects.requireNonNull(ability).apCost());
         };
         if (kind == ApBattle.ActionKind.REST && actor.maxAp() > 0 && actor.currentAp() == actor.maxAp()) {
@@ -105,15 +127,18 @@ final class ApBattleRules {
         if (ability != null && actor.sp() < ability.spCost()) throw new IllegalArgumentException("法力不足");
 
         ApBattle.Combatant target = null;
-        boolean targetsOpponent = kind == ApBattle.ActionKind.ATTACK || kind == ApBattle.ActionKind.HEAVY
+        boolean targetsOpponent = kind == ApBattle.ActionKind.SPECIAL || kind == ApBattle.ActionKind.ATTACK || kind == ApBattle.ActionKind.HEAVY
                 || kind == ApBattle.ActionKind.INSPECT || kind == ApBattle.ActionKind.RELEASE
                 || (ability != null && targetsOpponent(ability));
         if (targetsOpponent) {
-            target = ability != null && (action.targetId() == null || action.targetId().isBlank())
-                    ? battle.combatants().stream().filter(unit -> !unit.player() && unit.alive()).findFirst().orElse(null)
-                    : target(battle, action.targetId());
+            List<Combatant> opponents = battle.combatants().stream().filter(unit -> unit.player() != actor.player() && unit.alive()).toList();
+            target = ability != null && (action.targetId() == null || action.targetId().isBlank()) && opponents.size() == 1
+                    ? opponents.getFirst() : target(battle, action.targetId());
             if (target == null || target.player() == actor.player()) {
                 throw new IllegalArgumentException("无效的战斗目标：" + action.targetId());
+            }
+            if (kind == ApBattle.ActionKind.INSPECT && !battle.canInspect(target.id())) {
+                throw new IllegalArgumentException("已观察过该目标，待其受伤或改变战斗姿态后再复查。");
             }
         } else if (ability != null && action.targetId() != null && !action.targetId().isBlank()
                 && !action.targetId().equals(actor.id())) {
@@ -175,15 +200,27 @@ final class ApBattleRules {
      * @param content 包含已确认怪物素材的世界定义
      */
     RulesetResolution<ApState, ApEvent> startBattle(ApState state, StartBattle start, ApContent content) {
-        ApBattle.Combatant monster = monsterCombatant(content.monsters().get(start.monsterId()), state.difficulty(), start.loot());
-        List<ApBattle.Combatant> combatants = List.of(playerCombatant(state), monster).stream()
-                .sorted(Comparator.comparingInt(ApBattle.Combatant::speed).reversed().thenComparing(ApBattle.Combatant::id)).toList();
-        List<String> order = combatants.stream().map(ApBattle.Combatant::id).toList();
-        ApBattle.Snapshot battle = new ApBattle.Snapshot(1, 0, order, combatants, List.of(), true,
-                ApBattle.Result.ACTIVE, start.encounterName(), ApBattle.Tactics.initial(), start.retreatOpen());
-        return continueBattle(result(state.withSystems(state.systems().withBattle(battle)),
-                new ApEvent("battle_started", 1, "遭遇了「" + monster.name() + "」。"
-                        + (start.retreatOpen() ? "已确认退路畅通。" : "尚未确认可用退路。"), "player", monster.id())), false, content);
+        List<Combatant> units = new ArrayList<>();
+        units.add(playerCombatant(state));
+        Map<String, ApBattle.Tactics> tactics = new HashMap<>();
+        List<ApRulesetRuntime.Opponent> enemies = new ArrayList<>();
+        enemies.add(new ApRulesetRuntime.Opponent(start.monsterId(), start.silhouette()));
+        enemies.addAll(start.others());
+        int serial = 0;
+        for (ApRulesetRuntime.Opponent enemy : enemies) {
+            String id = "enemy-" + ++serial;
+            units.add(monsterCombatant(content.monsters().get(enemy.monsterId()), state.difficulty(),
+                    serial == 1 ? start.loot() : List.of(), id, enemies.size() > 1 ? " · " + serial : ""));
+            tactics.put(id, ApBattle.Tactics.initial(enemy.silhouette()));
+        }
+        units.sort(Comparator.comparingInt(Combatant::speed).reversed().thenComparing(Combatant::id));
+        List<String> order = units.stream().map(Combatant::id).toList();
+        ApBattle.Snapshot battle = new ApBattle.Snapshot(1, 0, order, units, List.of(), true,
+                ApBattle.Result.ACTIVE, start.encounterName(), tactics, start.retreatOpen());
+        List<ApEvent> encounters = units.stream().filter(unit -> !unit.player()).map(unit ->
+                new ApEvent("battle_started", 1, "遭遇了「" + unit.name() + "」。"
+                        + (start.retreatOpen() ? "已确认退路畅通。" : "尚未确认可用退路。"), "player", unit.id())).toList();
+        return continueBattle(new RulesetResolution<>(state.withSystems(state.systems().withBattle(battle)), encounters), false, content);
     }
 
     /** 从唯一玩家状态建立本场战斗投影。
@@ -204,16 +241,18 @@ final class ApBattleRules {
     /** 按模板和难度生成执行普通攻击的怪物战斗单位。
      * @param monster 已确认的怪物素材数值
      * @param difficulty AP 难度标识
+     * @param id 本场唯一单位标识
+     * @param suffix 同场区分后缀
      * @param loot 本场固定掉落物品
      */
-    private ApBattle.Combatant monsterCombatant(MonsterDefinition monster, String difficulty, List<ApItem> loot) {
+    private ApBattle.Combatant monsterCombatant(MonsterDefinition monster, String difficulty, List<ApItem> loot, String id, String suffix) {
         DifficultyDefinition preset = ApRulesetRuntime.difficultyPresets().get(difficulty);
         int hp = Math.max(1, scale(monster.maxHp(), preset.enemyHpMultiplierPercent()));
         int power = scale(monster.attackPower(), preset.enemyPowerMultiplierPercent());
         int ap = Math.max(BASIC_ATTACK_COST, scale(monster.maxAp(), preset.enemyApMultiplierPercent()));
         int xp = scale(10, preset.experienceMultiplierPercent());
         int copper = scale(1, preset.goldMultiplierPercent());
-        return new ApBattle.Combatant("enemy-1", monster.name(), false, monster.id(), hp, hp, 0, 0,
+        return new ApBattle.Combatant(id, monster.name() + suffix, false, monster.id(), hp, hp, 0, 0,
                 power, 0, 6, ap, ap, 0, 0, false, false, List.of(), xp, copper, loot, Set.of());
     }
 
@@ -226,10 +265,12 @@ final class ApBattleRules {
     private RulesetResolution<ApState, ApEvent> battleAction(ApState state, BattleAction action,
                                                             PreparedBattleAction prepared, ApContent content) {
         ApBattle.Snapshot battle = state.battle();
-        ApBattle.Tactics tactics = battle.tactics();
         ApBattle.ActionKind kind = action.action();
         ApBattle.Combatant actor = prepared.actor();
         ApBattle.Combatant target = prepared.target();
+        String enemyId = actor.player() ? (target == null ? "" : target.id()) : actor.id();
+        Map<String, ApBattle.Tactics> byEnemy = new HashMap<>(battle.tactics());
+        ApBattle.Tactics tactics = byEnemy.get(enemyId);
         Ability ability = prepared.ability();
         List<ApBattle.Combatant> values = new ArrayList<>(battle.combatants());
         int cost = prepared.apCost();
@@ -246,7 +287,34 @@ final class ApBattleRules {
         String eventType = "battle_action";
         String detail = "";
         List<ApEvent> statusEvents = new ArrayList<>();
-        if (kind == ApBattle.ActionKind.ATTACK || kind == ApBattle.ActionKind.HEAVY || kind == ApBattle.ActionKind.RELEASE) {
+        if (kind == ApBattle.ActionKind.SPECIAL) {
+            ApManeuver maneuver = ApManeuver.valueOf(action.abilityId());
+            int roll = percentRoll.getAsInt();
+            boolean success = roll <= maneuver.chance;
+            outcome = success ? "SUCCESS" : "FAILURE";
+            effect = maneuver.title;
+            detail = "成功率 " + maneuver.chance + "%，掷出 " + roll + (success ? "，成功。" : "，失手。");
+            actor = actor.withAp(actor.currentAp() - cost);
+            values = replace(values, actor);
+            if (maneuver == ApManeuver.FINISH && success) {
+                for (Combatant enemy : battle.combatants()) {
+                    if (enemy.player() || !enemy.alive()) continue;
+                    damage += enemy.hp();
+                    values = replace(values, applyDirectHit(enemy, new DamageResult(enemy.hp(), "HIT", ""), enemy.hp()));
+                }
+                detail += "击败全部敌人，合计造成 " + damage + " 点伤害。";
+            } else {
+                powerUsed = scale(actor.power(), success ? maneuver.power : maneuver.miss);
+                if (powerUsed > 0) {
+                    DamageResult hit = damage(powerUsed, target);
+                    damage = Math.min(target.hp(), hit.damage());
+                    detail += hit.description();
+                    if ("DODGE".equals(hit.outcome())) outcome = "DODGE";
+                    values = replace(values, applyDirectHit(target, hit, damage));
+                }
+                detail += "对「" + target.name() + "」造成 " + damage + " 点伤害。";
+            }
+        } else if (kind == ApBattle.ActionKind.ATTACK || kind == ApBattle.ActionKind.HEAVY || kind == ApBattle.ActionKind.RELEASE) {
             int power = switch (kind) {
                 case HEAVY -> scale(actor.power(), 150);
                 case RELEASE -> scale(actor.power(), tactics.pendingCharge().powerPercent());
@@ -281,7 +349,9 @@ final class ApBattleRules {
             actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), actor.currentAp() - cost,
                     actor.guard(), actor.exposedRounds(), true, false, actor.statuses(), actor.usedAbilities());
             values = replace(values, actor);
-            detail = "下一次直接命中的基础防御减免翻倍。";
+            detail = actor.player() ? "至下次自身行动前，直接受击基础减免翻倍。" : "至下次自身行动前，直接伤害减半。";
+        } else if (kind == ApBattle.ActionKind.WAIT) {
+            detail = "保持警戒，本轮没有攻击或恢复。";
         } else if (kind == ApBattle.ActionKind.REST) {
             apRestored = Math.min(REST_RECOVERY, actor.maxAp() - actor.currentAp());
             actor = actor.withAp(actor.currentAp() + apRestored);
@@ -305,6 +375,7 @@ final class ApBattleRules {
             } else if (!found) {
                 detail = "没有发现可利用的弱点。";
             }
+            if (!battle.surveyed()) detail += "已观察整个战场，本场可使用险攻，情境合适时还可决胜。";
             ApBattle.PendingCharge pending = tactics.pendingCharge();
             detail += pending != null
                     ? "已识别蓄势：第 " + pending.releaseRound() + " 轮敌方行动时将尝试扑击。" + pending.cue()
@@ -327,7 +398,10 @@ final class ApBattleRules {
                 detail = "已成功撤出本场战斗。";
             }
         } else if (action.action() == ApBattle.ActionKind.DODGE) {
-            actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), actor.currentAp() - cost, actor.guard(), actor.exposedRounds(), false, true, actor.statuses(), actor.usedAbilities()); values = replace(values, actor);
+            actor = actor.update(actor.hp(), actor.sp(), actor.power(), actor.mitigation(), actor.currentAp() - cost,
+                    actor.guard(), actor.exposedRounds(), false, true, actor.statuses(), actor.usedAbilities());
+            values = replace(values, actor);
+            detail = "进入闪避姿态，至下次自身行动前可尝试避开一次直接攻击。";
         } else if (action.action() == ApBattle.ActionKind.FOCUS) {
             spRestored = Math.min(2, actor.maxSp() - actor.sp());
             actor = actor.update(actor.hp(), actor.sp() + spRestored, actor.power(), actor.mitigation(), actor.currentAp() - cost, actor.guard(), actor.exposedRounds(), actor.defending(), actor.dodging(), actor.statuses(), actor.usedAbilities());
@@ -413,15 +487,19 @@ final class ApBattleRules {
         List<ApBattle.BattleEvent> log = new ArrayList<>(battle.log());
         log.add(event);
         ApBattle.Result result = kind == ApBattle.ActionKind.RETREAT ? ApBattle.Result.ESCAPED : battleResult(values);
+        if (tactics != null) byEnemy.put(enemyId, tactics);
         ApBattle.Snapshot nextBattle = battle.with(battle.round(), battle.turnIndex(), values, log,
-                result == ApBattle.Result.ACTIVE, result, tactics);
+                result == ApBattle.Result.ACTIVE, result, byEnemy);
         ApState next = state.withVitality(playerHp(values, state.hpCurrent()), playerSp(values, state.spCurrent()))
                 .withSystems(state.systems().withBattle(nextBattle));
         int guard = actor.guard() - guardBefore;
         String actionName = switch (action.action()) {
             case ATTACK -> "普通攻击";
             case DEFEND -> "防御";
+            case DODGE -> "闪避";
+            case WAIT -> "待机";
             case NARRATIVE -> "叙事行动";
+            case SPECIAL -> effect;
             case REST -> "战斗休息";
             case INSPECT -> "战术观察";
             case CHARGE -> "蓄势";
@@ -431,7 +509,7 @@ final class ApBattleRules {
             default -> action.action().name().toLowerCase(Locale.ROOT);
         };
         String description = actor.name() + "使用「" + actionName + "」，消耗 " + cost + " 点行动力、" + spCost + " 点法力。" + detail;
-        if (target != null && !outcome.isBlank()) description += "对「" + target.name() + "」造成 " + damage + " 点伤害。";
+        if (kind != ApBattle.ActionKind.SPECIAL && target != null && !outcome.isBlank()) description += "对「" + target.name() + "」造成 " + damage + " 点伤害。";
         if (hpRestored > 0) description += "恢复 " + hpRestored + " 点生命。";
         if (spRestored > 0) description += "恢复 " + spRestored + " 点法力。";
         if (guard > 0) description += "获得 " + guard + " 点护盾。";
@@ -445,7 +523,7 @@ final class ApBattleRules {
         return new RulesetResolution<>(next, confirmed);
     }
 
-    /** 结算直接命中并消耗这次命中使用的防御和破绽。
+    /** 结算直接命中并消耗破绽，防御持续到自身行动前。
      * @param target 受击目标
      * @param hit 直接攻击的判定
      * @param damage 实际生命损失
@@ -455,7 +533,7 @@ final class ApBattleRules {
         List<CombatStatus> statuses = landed ? target.statuses().stream()
                 .filter(status -> !VULNERABILITY.equals(status.effect())).toList() : target.statuses();
         return target.update(target.hp() - damage, target.sp(), target.power(), target.mitigation(), target.currentAp(),
-                target.guard(), target.exposedRounds(), target.defending() && !landed, false, statuses, target.usedAbilities());
+                target.guard(), target.exposedRounds(), target.defending(), false, statuses, target.usedAbilities());
     }
 
     /** 对存活且刚被命中的目标施加单份破绽或中毒。
@@ -525,27 +603,45 @@ final class ApBattleRules {
         return new RulesetResolution<>(state, events);
     }
 
-    /** 按已宣布动作、蓄势资格、普攻和休息的优先级选择敌方唯一行动。
+    /** 优先兑现蓄势、检查蓄势资格和行动点，再根据本轮攻防选择敌方唯一行动。
      * @param battle 当前由存活敌方行动的战斗快照
      * @param content 已确认的怪物素材，可为空
      */
     private BattleAction enemyAction(ApBattle.Snapshot battle, ApContent content) {
         ApBattle.Combatant actor = battle.currentActor();
-        ApBattle.PendingCharge pending = battle.tactics().pendingCharge();
+        ApBattle.PendingCharge pending = battle.tactics().get(actor.id()).pendingCharge();
         if (pending != null) {
             return actor.currentAp() >= pending.releaseCost()
                     ? new BattleAction(ApBattle.ActionKind.RELEASE, "player", "", "")
                     : new BattleAction(ApBattle.ActionKind.REST, "", "", "");
         }
         MonsterTactics known = monsterTactics(content, actor);
-        if (known != null && !battle.tactics().chargeUsed()
+        if (known != null && !battle.tactics().get(actor.id()).chargeUsed()
                 && 100L * actor.hp() <= (long) known.chargeHpPercent() * actor.maxHp()
                 && actor.currentAp() >= known.chargeCost() + known.releaseCost()) {
             return new BattleAction(ApBattle.ActionKind.CHARGE, "", "", "");
         }
-        return actor.currentAp() >= BASIC_ATTACK_COST
-                ? new BattleAction(ApBattle.ActionKind.ATTACK, "player", "", "")
-                : new BattleAction(ApBattle.ActionKind.REST, "", "", "");
+        if (actor.currentAp() < BASIC_ATTACK_COST) return new BattleAction(ApBattle.ActionKind.REST, "", "", "");
+
+        // 有同伴已经出手，或交锋后自身刚受伤时，才考虑放缓攻势。
+        boolean covered = false;
+        boolean hit = false;
+        for (ApBattle.BattleEvent event : battle.log().reversed()) {
+            if (event.actorId().equals(actor.id())) break;
+            if ("player".equals(event.actorId())) {
+                hit = actor.id().equals(event.targetId()) && event.damage() > 0;
+                break;
+            }
+            if (event.round() == battle.round() && (event.action() == ApBattle.ActionKind.ATTACK
+                    || event.action() == ApBattle.ActionKind.RELEASE)) covered = true;
+        }
+        if (covered || (hit && battle.round() > 1)) {
+            int roll = percentRoll.getAsInt();
+            if (roll <= 10) return new BattleAction(ApBattle.ActionKind.WAIT, "", "", "");
+            if (roll <= 25) return new BattleAction(ApBattle.ActionKind.DODGE, "", "", "");
+            if (roll <= 45) return new BattleAction(ApBattle.ActionKind.DEFEND, "", "", "");
+        }
+        return new BattleAction(ApBattle.ActionKind.ATTACK, "player", "", "");
     }
 
     /** 读取当前怪物素材配置的战术规则。
@@ -557,35 +653,31 @@ final class ApBattleRules {
         return monster == null ? null : monster.tactics();
     }
 
+    /** 检查行动前状态结算后是否仍能行动。@param units 最新单位列表 @param id 单位标识 */
+    private boolean alive(List<Combatant> units, String id) {
+        return units.stream().anyMatch(unit -> unit.id().equals(id) && unit.alive());
+    }
+
     /** 推进到下一个存活单位，处理轮次效果并保留剩余 AP。
      * @param state 当前 AP 状态
      */
     private RulesetResolution<ApState, ApEvent> advanceBattle(ApState state) {
         ApBattle.Snapshot battle = state.systems().battle();
         int next = battle.turnIndex(); int round = battle.round();
-        for (int i = 0; i < battle.turnOrder().size(); i++) { next = (next + 1) % battle.turnOrder().size(); if (battle.combatant(battle.turnOrder().get(next)).alive()) break; }
-        boolean newRound = next <= battle.turnIndex();
-        int selected = next;
-        if (newRound) round++;
         List<ApEvent> events = new ArrayList<>();
-        List<ApBattle.Combatant> refreshed = new ArrayList<>();
-        for (ApBattle.Combatant combatant : battle.combatants()) {
-            refreshed.add(tickCombatant(combatant, newRound, combatant.id().equals(battle.turnOrder().get(selected)), events));
-        }
-        ApBattle.Result outcome = battleResult(refreshed);
-        boolean active = outcome == ApBattle.Result.ACTIVE;
-        String nextId = battle.turnOrder().get(next);
-        if (active && refreshed.stream().noneMatch(unit -> unit.id().equals(nextId) && unit.alive())) {
-            while (true) {
-                next = (next + 1) % battle.turnOrder().size();
-                String candidate = battle.turnOrder().get(next);
-                ApBattle.Combatant alive = refreshed.stream().filter(unit -> unit.id().equals(candidate) && unit.alive())
-                        .findFirst().orElse(null);
-                if (alive == null) continue;
-                refreshed = replace(refreshed, tickCombatant(alive, false, true, events));
-                break;
+        List<Combatant> refreshed = new ArrayList<>(battle.combatants());
+        ApBattle.Result outcome;
+        do {
+            next = (next + 1) % battle.turnOrder().size();
+            boolean newRound = next == 0;
+            if (newRound) round++;
+            String selected = battle.turnOrder().get(next);
+            for (Combatant unit : List.copyOf(refreshed)) {
+                if (unit.alive()) refreshed = replace(refreshed, tickCombatant(unit, newRound, unit.id().equals(selected), events));
             }
-        }
+            outcome = battleResult(refreshed);
+        } while (outcome == ApBattle.Result.ACTIVE && !alive(refreshed, battle.turnOrder().get(next)));
+        boolean active = outcome == ApBattle.Result.ACTIVE;
         ApBattle.Snapshot snapshot = battle.with(round, next, refreshed, battle.log(), active, outcome, battle.tactics());
         ApState updated = state.withVitality(playerHp(refreshed, state.hpCurrent()), playerSp(refreshed, state.spCurrent()))
                 .withSystems(state.systems().withBattle(snapshot));
@@ -636,16 +728,23 @@ final class ApBattleRules {
      * @param target 受到攻击的存活战斗单位
      */
     private DamageResult damage(int power, ApBattle.Combatant target) {
-        if (target.dodging() && target.speed() >= power) return new DamageResult(0, "DODGE", "");
+        if (target.dodging() && (target.player() ? target.speed() >= power : percentRoll.getAsInt() <= 35)) {
+            return new DamageResult(0, "DODGE", "「" + target.name() + "」闪避成功。");
+        }
         boolean vulnerable = hasStatus(target, VULNERABILITY);
         int base = Math.max(0, target.mitigation() - (vulnerable ? VULNERABILITY_LOSS : 0));
-        int mitigation = base * (target.defending() ? 2 : 1) + target.guard();
+        int mitigation = base * (target.player() && target.defending() ? 2 : 1) + target.guard();
         String description = vulnerable ? "命中破绽，基础减免降低 " + (target.mitigation() - base) + " 点。" : "";
-        if (target.defending()) description += "防御使基础减免从 " + base + " 翻倍至 " + base * 2 + "，防御已消耗。";
+        if (target.player() && target.defending()) description += "防御使基础减免从 " + base + " 翻倍至 " + base * 2 + "，持续至下次行动前。";
         int effectivePower = target.exposedRounds() > 0 ? scale(power, 150) : power;
         int value = Math.max(1, effectivePower - mitigation);
-        if (mitigation > 0 && effectivePower > mitigation * 3) return new DamageResult(Math.multiplyExact(value, 2), "OVERWHELM", description);
-        return new DamageResult(value, "HIT", description);
+        boolean overwhelm = mitigation > 0 && effectivePower > mitigation * 3;
+        if (overwhelm) value = Math.multiplyExact(value, 2);
+        if (!target.player() && target.defending()) {
+            value = Math.max(1, value / 2);
+            description += "敌方防御使直接伤害减半，最低为1点。";
+        }
+        return new DamageResult(value, overwhelm ? "OVERWHELM" : "HIT", description);
     }
 
     /** 推进状态效果，轮到该单位时清除上一行动保留的防御姿态。

@@ -23,7 +23,7 @@ public record NarrativeResponse(String narration, ActionIntent action, List<Stri
     public static final int MAX_NARRATION_LENGTH = 6000;
     public static final int MAX_OPTIONS = 4;
     public static final int MAX_UPDATES = 16;
-    public static final int MAX_OPTION_LENGTH = 24;
+    public static final int MAX_OPTION_LENGTH = 100;
 
     /** 复制集合并规范化缺失的可选输出。 */
     public NarrativeResponse {

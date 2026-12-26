@@ -220,8 +220,22 @@ public final class GameActionService {
      */
     public List<EngineActionChoice> actionChoices(GameInstance<?> instance) {
         if (instance.rulesetId() == null) return List.of();
+        if (!instance.rulesetState().choicesOnly()) return actionChoices(instance, List.of());
+        GameRepository.History history = repository.history(instance.gameId());
+        GameRepository.Narration display = history.turns().isEmpty() ? history.opening() : history.turns().getLast().display();
+        return actionChoices(instance, display == null ? List.of() : display.options());
+    }
+
+    /** 将已确认的模型建议交给对应引擎绑定行动。
+     * @param instance 当前游戏状态
+     * @param options 当前正式描写的候选行动
+     */
+    public List<EngineActionChoice> actionChoices(GameInstance<?> instance, List<String> options) {
+        if (instance.rulesetId() == null) return List.of();
         GameEngineRuntime<?, ?> runtime = runtimeFor(instance, contentCatalog.world(instance.worldId()));
-        return choices(runtime, instance.rulesetState());
+        List<EngineActionChoice> result = new ArrayList<>(choices(runtime, instance.rulesetState()));
+        result.addAll(instance.rulesetState().suggestedChoices(options));
+        return List.copyOf(result);
     }
 
     /** 从运行时读取同一份引擎状态下的玩家动作。

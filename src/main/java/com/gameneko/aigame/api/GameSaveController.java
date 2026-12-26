@@ -100,14 +100,14 @@ public final class GameSaveController {
     }
 
     /** 玩家确认的回溯目标。
-     * @param turnId 要编辑的自由文本回合标识
+     * @param turnId 要编辑或重选的回合标识
      * @param expectedRevision 确认时的当前存档修订号
      */
     public record RewindRequest(UUID turnId, Long expectedRevision) {}
 
     /** 回溯提交后的状态及待编辑原文。
      * @param game 已恢复的游戏及截断后的历史
-     * @param playerInput 待回填的玩家原文
+     * @param playerInput 待回填的玩家原文，仅选项回合为空字符串
      */
     public record RewindResponse(GameInstanceResponse game, String playerInput) {}
 

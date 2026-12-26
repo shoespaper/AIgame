@@ -169,7 +169,7 @@ export const useGameStore = defineStore('game', {
       })) } : this.opening
     },
     /** 执行玩家确认的回溯，并返回待回填的原文。
-     * @param turnId 可回溯的自由文本回合标识
+     * @param turnId 可回溯的文本或战斗回合标识
      * @param expectedRevision 玩家打开弹窗时观察到的修订号
      */
     async rewind(turnId: string, expectedRevision: number) {
@@ -183,7 +183,7 @@ export const useGameStore = defineStore('game', {
         this.applyPlayState(result.game)
         this.clearTurnMessages()
         this.events = [event('system', '回溯完成', '人物、任务和世界状态已恢复。')]
-        this.notice = `已回到第 ${this.turns.length + 1} 回合输入前，原文已回填。`
+        this.notice = result.playerInput === '' ? '已恢复行动前的战场，请重新选择行动。' : `已回到第 ${this.turns.length + 1} 回合输入前，原文已回填。`
         return result.playerInput
       } catch (cause) {
         if (this.game?.gameId === gameId && cause instanceof ApiError

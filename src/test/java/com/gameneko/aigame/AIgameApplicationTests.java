@@ -56,6 +56,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -1502,37 +1503,26 @@ class AIgameApplicationTests {
         verify(narrativeProvider, times(10)).respond(any());
     }
 
-    /** 验证叙事占用行动机会，直接攻击发奖只一次，回溯可恢复战前行动状态。
-     * @param playerInput 玩家选择的战斗叙事行动
-     * @param description GM 根据该行动描写的结果
-     */
-    @ParameterizedTest
-    @CsvSource({
-            "观察灰背狼的动作, 你注意到它扑击前会压低肩膀。",
-            "朝灰背狼喊话, 狼没有回应，只从喉咙里发出低吼。"
-    })
-    void mockedBattleNarrativeActionAdvancesAndWinningChoicePaysOnce(String playerInput, String description) throws Exception {
+    /** 验证战斗禁用文本、观察占用行动机会，胜利发奖只一次，回溯时重新选择战斗动作。 */
+    @Test
+    void battleChoicesAdvanceAndWinningChoicePaysOnce() throws Exception {
         String gameId = "battle-narrative-" + UUID.randomUUID();
         openApInTown(gameId);
         performAction(gameId, 0, "start_battle", Map.of("monsterId", "high")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.actionChoices[0].id").value("attack:enemy-1"))
-                .andExpect(jsonPath("$.actionChoices[1].id").value("defend"));
-        GameInstance<?> beforeAction = gameRepository.load(gameId).orElseThrow();
+                .andExpect(jsonPath("$.actionChoices[*].id", hasItem("attack:enemy-1")))
+                .andExpect(jsonPath("$.actionChoices[*].id", hasItem("defend")));
         when(narrativeProvider.respond(any()))
-                .thenReturn(new NarrativeResponse(description, null, List.of("判断局势")))
-                .thenReturn(new NarrativeResponse(null, new ActionIntent("narrative_battle_action", "", List.of()), List.of()))
-                .thenReturn(new NarrativeResponse(description, null, List.of("判断局势")))
+                .thenReturn(new NarrativeResponse("你仔细观察对手。", null, List.of("判断局势")))
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
         UUID narrativeTurn = UUID.randomUUID();
         List<JsonNode> narrated = stream(mockMvc, gameId, narrativeTurn,
-                Map.of("expectedRevision", 1, "playerInput", playerInput));
-        assertEquals(List.of("started", "attempt_failed", "committed", "complete"), eventTypes(narrated));
+                Map.of("expectedRevision", 1, "choiceId", "inspect:enemy-1"));
+        assertEquals(List.of("started", "committed", "complete"), eventTypes(narrated));
         JsonNode result = narrated.getLast().path("result");
-        assertEquals(description, result.path("narration").asText());
         assertEquals(2, result.at("/game/revision").asInt());
         assertEquals(12, result.at("/game/rulesetState/systems/battle/combatants/1/hp").asInt());
         assertEquals(2, result.at("/game/rulesetState/systems/battle/round").asInt());
-        assertEquals("NARRATIVE", result.at("/game/rulesetState/systems/battle/log/0/action").asText());
+        assertEquals("INSPECT", result.at("/game/rulesetState/systems/battle/log/0/action").asText());
         assertEquals("ATTACK", result.at("/game/rulesetState/systems/battle/log/1/action").asText());
         assertEquals(33, result.at("/game/rulesetState/player/hpCurrent").asInt());
         int copper = result.at("/game/rulesetState/player/inventory/0/count").asInt();
@@ -1550,13 +1540,22 @@ class AIgameApplicationTests {
         assertEquals(copper + 1, receipt.at("/game/rulesetState/player/inventory/0/count").asInt());
         assertFalse(receipt.at("/game/actionChoices").valueStream().anyMatch(c -> c.path("id").asText().startsWith("attack:")));
         assertEquals(receipt, stream(mockMvc, gameId, turnId, attack).getLast().path("result"));
-        verify(narrativeProvider, times(13)).respond(any());
+        verify(narrativeProvider, times(11)).respond(any());
         performAction(gameId, 3, "start_battle", Map.of("monsterId", "high")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.rulesetState.player.xp").value(10));
-        requestRewind(gameId, narrativeTurn, 4).andExpect(status().isOk())
-                .andExpect(jsonPath("$.playerInput").value(playerInput))
-                .andExpect(jsonPath("$.game.actionChoices[0].id").value("attack:enemy-1"));
-        assertEquals(beforeAction.withRevision(5), gameRepository.load(gameId).orElseThrow());
+        requestRewind(gameId, turnId, 4).andExpect(status().isOk())
+                .andExpect(jsonPath("$.playerInput").value(""))
+                .andExpect(jsonPath("$.game.rulesetState.systems.battle.active").value(true))
+                .andExpect(jsonPath("$.game.rulesetState.systems.battle.round").value(2))
+                .andExpect(jsonPath("$.game.rulesetState.player.xp").value(0))
+                .andExpect(jsonPath("$.game.history.turns.length()").value(1));
+        requestRewind(gameId, turnId, 4).andExpect(status().isOk())
+                .andExpect(jsonPath("$.game.revision").value(5));
+        requestRewind(gameId, narrativeTurn, 5).andExpect(status().isOk())
+                .andExpect(jsonPath("$.game.rulesetState.systems.battle.round").value(1))
+                .andExpect(jsonPath("$.game.rulesetState.systems.battle.log.length()").value(0))
+                .andExpect(jsonPath("$.game.actionChoices[*].id", hasItem("attack:enemy-1")));
+        verify(narrativeProvider, times(11)).respond(any());
     }
 
     /** 验证战术观察、一次暴击、延迟扑击、双方休息和已提交回合的恢复。 */
@@ -1573,16 +1572,15 @@ class AIgameApplicationTests {
 
         NarrativeResponse inspected = new NarrativeResponse("灰背狼腹侧露出了破绽。", null, List.of("利用破绽攻击"));
         when(narrativeProvider.respond(any()))
-                .thenReturn(new NarrativeResponse(null, new ActionIntent("inspect_enemy", "enemy-1", List.of()), List.of()),
-                        inspected)
+                .thenReturn(inspected)
                 .thenThrow(NarrativeProviderException.invalidOutput("描写失败", null));
         JsonNode observed = stream(mockMvc, gameId, UUID.randomUUID(),
-                Map.of("expectedRevision", 1, "playerInput", "观察灰背狼的弱点")).getLast().path("result");
+                Map.of("expectedRevision", 1, "choiceId", "inspect:enemy-1")).getLast().path("result");
         JsonNode battle = observed.at("/game/rulesetState/systems/battle");
         assertEquals(6, battle.at("/combatants/0/currentAp").asInt());
         assertEquals(48, battle.at("/combatants/1/hp").asInt());
         assertEquals(5, battle.at("/combatants/1/currentAp").asInt());
-        assertEquals("READY", battle.at("/tactics/weakness").asText());
+        assertEquals("READY", battle.at("/tactics/enemy-1/weakness").asText());
         assertEquals("battle_inspected", observed.at("/confirmedEvents/0/type").asText());
         assertTrue(observed.at("/confirmedEvents/0/outcome").asText().contains("腹侧"));
 
@@ -1595,29 +1593,28 @@ class AIgameApplicationTests {
         assertEquals(31, battle.at("/combatants/0/hp").asInt());
         assertEquals(24, battle.at("/combatants/1/hp").asInt());
         assertEquals(3, battle.at("/combatants/1/currentAp").asInt());
-        assertEquals("SPENT", battle.at("/tactics/weakness").asText());
-        assertEquals(3, battle.at("/tactics/pendingCharge/releaseRound").asInt());
+        assertEquals("SPENT", battle.at("/tactics/enemy-1/weakness").asText());
+        assertEquals(3, battle.at("/tactics/enemy-1/pendingCharge/releaseRound").asInt());
         assertEquals("battle_critical", receipt.at("/confirmedEvents/0/type").asText());
         assertEquals("battle_charge", receipt.at("/confirmedEvents/2/type").asText());
         assertTrue(receipt.path("narration").asText().contains("后腿发力"));
         MockMvc fresh = MockMvcBuilders.standaloneSetup(new NarrationStreamController(narrativeApplication)).build();
         JsonNode recovered = stream(fresh, gameId, hitTurn, hit).getLast().path("result");
         assertEquals(receipt, recovered);
-        verify(narrativeProvider, times(12)).respond(any());
+        verify(narrativeProvider, times(11)).respond(any());
 
         performAction(gameId, 3, "defend", Map.of()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.rulesetState.player.hpCurrent").value(29))
                 .andExpect(jsonPath("$.rulesetState.systems.battle.combatants[0].currentAp").value(2))
                 .andExpect(jsonPath("$.rulesetState.systems.battle.combatants[1].currentAp").value(0))
-                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics.pendingCharge").doesNotExist())
+                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics['enemy-1'].pendingCharge").doesNotExist())
                 .andExpect(jsonPath("$.confirmedEvents[2].type").value("battle_charge_released"))
                 .andExpect(jsonPath("$.confirmedEvents[2].description", containsString("从 5 翻倍至 10")));
         performAction(gameId, 4, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.rulesetState.systems.battle.combatants[1].hp").value(8))
                 .andExpect(jsonPath("$.rulesetState.systems.battle.combatants[1].currentAp").value(3))
                 .andExpect(jsonPath("$.confirmedEvents[2].type").value("battle_rest"))
-                .andExpect(jsonPath("$.actionChoices.length()").value(2))
-                .andExpect(jsonPath("$.actionChoices[0].id").value("battle_rest"));
+                .andExpect(jsonPath("$.actionChoices[*].id", hasItem("battle_rest")));
         assertRejected(gameId, 5, "defend", Map.of(), "行动点不足");
         assertRejected(gameId, 5, "narrative_battle_action", Map.of(), "行动点不足");
 
@@ -1646,13 +1643,13 @@ class AIgameApplicationTests {
         performAction(gameId, 2, "battle_rest", Map.of()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.confirmedEvents[0].amount").value(2))
                 .andExpect(jsonPath("$.rulesetState.systems.battle.combatants[0].currentAp").value(8))
-                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics.weakness").value("READY"));
+                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics['enemy-1'].weakness").value("READY"));
         performAction(gameId, 3, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.confirmedEvents[0].type").value("battle_critical"))
                 .andExpect(jsonPath("$.confirmedEvents[2].type").value("battle_action"))
-                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics.pendingCharge").doesNotExist());
+                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics['enemy-1'].pendingCharge").doesNotExist());
         performAction(gameId, 4, "inspect_enemy", Map.of("targetId", "enemy-1")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics.weakness").value("SPENT"));
+                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics['enemy-1'].weakness").value("SPENT"));
         performAction(gameId, 5, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.confirmedEvents[0].type").value("battle_action"))
                 .andExpect(jsonPath("$.confirmedEvents[0].amount").value(16));
@@ -1674,10 +1671,10 @@ class AIgameApplicationTests {
                 .getLast().at("/result/game/rulesetState/systems/battle/retreatOpen").asBoolean());
         performAction(gameId, 3, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk());
         performAction(gameId, 4, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics.pendingCharge.releaseRound").value(3));
+                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics['enemy-1'].pendingCharge.releaseRound").value(3));
 
         JsonNode shielded = stream(mockMvc, gameId, UUID.randomUUID(),
-                Map.of("expectedRevision", 5, "choiceId", "use_skill:guard")).getLast().path("result");
+                Map.of("expectedRevision", 5, "choiceId", "use_skill:player:guard")).getLast().path("result");
         assertEquals("player", shielded.at("/confirmedEvents/0/target").asText());
         assertEquals(4, shielded.at("/confirmedEvents/0/amount").asInt());
         assertEquals("battle_charge_released", shielded.at("/confirmedEvents/2/type").asText());
@@ -1701,7 +1698,7 @@ class AIgameApplicationTests {
         assertEquals(1, potion.at("/confirmedEvents/0/amount").asInt());
         assertEquals(1, potion.at("/game/rulesetState/player/inventory/2/count").asInt());
         assertEquals("battle_rest", potion.at("/game/actionChoices/0/id").asText());
-        assertEquals(2, potion.at("/game/actionChoices").size());
+        assertTrue(potion.at("/game/actionChoices").valueStream().noneMatch(c -> c.path("id").asText().startsWith("attack:")));
         verify(narrativeProvider, times(5)).respond(any());
     }
 
@@ -1717,37 +1714,33 @@ class AIgameApplicationTests {
         performAction(gameId, 2, "start_battle", Map.of("monsterId", "high")).andExpect(status().isOk());
         when(narrativeProvider.respond(any())).thenReturn(new NarrativeResponse("你完成了行动。", null, List.of("继续战斗")));
         JsonNode strike = stream(mockMvc, gameId, UUID.randomUUID(),
-                Map.of("expectedRevision", 3, "choiceId", "use_skill:strike")).getLast().path("result");
+                Map.of("expectedRevision", 3, "choiceId", "use_skill:enemy-1:strike")).getLast().path("result");
         assertEquals("enemy-1", strike.at("/confirmedEvents/0/target").asText());
         assertEquals(7, strike.at("/game/rulesetState/systems/battle/combatants/1/hp").asInt());
         JsonNode heal = stream(mockMvc, gameId, UUID.randomUUID(),
-                Map.of("expectedRevision", 4, "choiceId", "cast_spell:heal")).getLast().path("result");
+                Map.of("expectedRevision", 4, "choiceId", "cast_spell:player:heal")).getLast().path("result");
         assertEquals("player", heal.at("/confirmedEvents/0/target").asText());
         assertEquals(7, heal.at("/game/rulesetState/player/spCurrent").asInt());
         performAction(gameId, 5, "use_skill", Map.of("abilityId", "strike")).andExpect(status().isOk());
         JsonNode victory = stream(mockMvc, gameId, UUID.randomUUID(),
-                Map.of("expectedRevision", 6, "choiceId", "use_skill:strike")).getLast().path("result");
+                Map.of("expectedRevision", 6, "choiceId", "use_skill:enemy-1:strike")).getLast().path("result");
         assertEquals("VICTORY", victory.at("/game/rulesetState/systems/battle/result").asText());
         assertEquals(2, victory.at("/confirmedEvents/0/amount").asInt());
         assertEquals(10, victory.at("/game/rulesetState/player/xp").asInt());
         assertFalse(victory.at("/game/actionChoices").valueStream().anyMatch(c -> c.path("id").asText().startsWith("attack:")));
     }
 
-    /** 撤退受阻后的纠错不能擅自让过回合，只有澄清可以结束本次咨询。 */
+    /** 战斗中的自由文本不能绕过菜单推进回合或调用模型。 */
     @Test
     void blockedRetreatRetryCannotSpendTurn() throws Exception {
         String gameId = "retreat-clarify-" + UUID.randomUUID();
         openApInTown(gameId);
         performAction(gameId, 0, "start_battle", Map.of("monsterId", "greyback_wolf")).andExpect(status().isOk());
         performAction(gameId, 1, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk());
-        when(narrativeProvider.respond(any())).thenReturn(
-                new NarrativeResponse(null, new ActionIntent("retreat", "", List.of()), List.of()),
-                new NarrativeResponse(null, new ActionIntent("battle_rest", "", List.of()), List.of()),
-                new NarrativeResponse("退路未确认，下一步怎么做？", null, List.of("观察"), Map.of(), null, "needs_input"));
         List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(),
                 Map.of("expectedRevision", 2, "playerInput", "现在能撤退吗？"));
-        assertEquals(List.of("started", "attempt_failed", "attempt_failed", "complete"), eventTypes(events));
-        assertTrue(events.getLast().at("/result/needsInput").asBoolean());
+        assertEquals(List.of("started", "failed"), eventTypes(events));
+        verifyNoInteractions(narrativeProvider);
         assertEquals(2, gameRepository.load(gameId).orElseThrow().revision());
     }
 
@@ -1783,7 +1776,7 @@ class AIgameApplicationTests {
         assertTrue(opened.at("/game/rulesetState/systems/battle/retreatOpen").asBoolean());
         performAction(openGame, 1, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk());
         performAction(openGame, 2, "attack", Map.of("targetId", "enemy-1")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics.pendingCharge.releaseRound").value(3));
+                .andExpect(jsonPath("$.rulesetState.systems.battle.tactics['enemy-1'].pendingCharge.releaseRound").value(3));
         UUID retreatTurn = UUID.randomUUID();
         Map<String, Object> retreat = Map.of("expectedRevision", 3, "choiceId", "retreat");
         JsonNode receipt = stream(mockMvc, openGame, retreatTurn, retreat).getLast().path("result");
@@ -1792,7 +1785,7 @@ class AIgameApplicationTests {
         assertEquals("ESCAPED", receipt.at("/game/rulesetState/systems/battle/result").asText());
         assertEquals(2, receipt.at("/game/rulesetState/systems/battle/combatants/0/currentAp").asInt());
         assertEquals(5, receipt.at("/game/rulesetState/systems/battle/log").size());
-        assertTrue(receipt.at("/game/rulesetState/systems/battle/tactics/pendingCharge").isNull());
+        assertTrue(receipt.at("/game/rulesetState/systems/battle/tactics/enemy-1/pendingCharge").isNull());
         assertEquals(31, receipt.at("/game/rulesetState/player/hpCurrent").asInt());
         assertEquals(10, receipt.at("/game/rulesetState/player/spCurrent").asInt());
         assertEquals(2, receipt.at("/game/rulesetState/player/inventory/2/count").asInt());
@@ -1834,7 +1827,7 @@ class AIgameApplicationTests {
         performAction(gameId, 1, "offer_quest", Map.of("questId", "caravan_job", "questTemplateId", "lost_caravan",
                         "questGiverNpcId", "clerk", "questGoal", "调查商队"))
                 .andExpect(status().isOk());
-        String atLimit = "去医帐问那个归来的先遣队员关于当晚巡逻时看到什么";
+        String atLimit = "询".repeat(NarrativeResponse.MAX_OPTION_LENGTH);
         NarrativeResponse tooLong = new NarrativeResponse("记录员替你登记。", null, List.of(atLimit + "？"));
         NarrativeResponse valid = new NarrativeResponse("记录员替你登记。", null, List.of(atLimit, "去医帐问那个归来的先遣队员"));
         List<NarrativeResponse> replies = new ArrayList<>(Collections.nCopies(9, tooLong));

@@ -53,7 +53,7 @@ export interface HistoryTurn { id: string; text: string; editable: boolean; disp
 /** 当前存档的开场和保留下来的回合。 */
 /** 询问窗口的唯一预览标识在提交后继续作为回执标识。 */
 export interface GmChange {
-  id: string; revision: number; kind: 'TEXT' | 'RULE' | 'DISABLE' | 'REPAIR'
+  id: string; revision: number; kind: 'OPTION' | 'TEXT' | 'RULE' | 'DISABLE' | 'REPAIR'
   turnId?: string; target?: string; before: string; after: string
 }
 export interface GmOverview { rules: GmChange[]; changes: GmChange[]; writable: boolean; questionLimit: number; historyLimit: number }

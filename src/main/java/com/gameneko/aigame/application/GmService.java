@@ -99,6 +99,9 @@ public final class GmService {
             context.put("precedingTurns", earlier.stream().skip(Math.max(0, earlier.size() - 2))
                     .map(item -> Map.of("player", item.input().text(), "display", item.display().narration())).toList());
         }
+        List<String> editableOptions = turn != null && latest(history, turn) && !display.receiptOnly()
+                && instance.rulesetState() != null && instance.rulesetState().choicesOnly() ? display.options() : List.of();
+        context.put("editableOptions", editableOptions);
         context.put("reference", text);
         context.put("selectedExcerpt", excerpt);
         context.put("referenceInput", turn == null ? "" : turn.input().text());
@@ -116,6 +119,12 @@ public final class GmService {
             PlayState current = checked(gameId, question.expectedRevision());
             if (!history.equals(current.history())) throw GameRequestException.invalid("原文已变化，请重新核对。");
             if (reply.kind().equals("ANSWER")) return new Answer(reply.answer(), evidence, null);
+            if (reply.kind().equals("OPTION")) {
+                if (!editableOptions.contains(reply.original()) || editableOptions.contains(reply.replacement())
+                        || !instance.rulesetState().allowsOptionChange(reply.original(), reply.replacement())) return readOnly(reply, evidence);
+                return new Answer(reply.answer(), evidence, propose(instance, Kind.OPTION, turn.input().id(), null,
+                        reply.original(), reply.replacement(), null));
+            }
             if (!writable(instance)) return readOnly(reply, evidence);
             Correction plan;
             if (reply.kind().equals("REPAIR")) {
@@ -170,7 +179,7 @@ public final class GmService {
     /** 绑定不可由客户端改写的内容。@param instance 当前实例 @param kind 修改类型 @param turnId 引用回合
      * @param target 原约定标识 @param before 旧值 @param after 新值 @param objectId 规则对象标识，可空 */
     private Correction propose(GameInstance<?> instance, Kind kind, UUID turnId, UUID target, String before, String after, String objectId) {
-        if (!writable(instance)) throw GameRequestException.invalid("当前仅允许咨询。");
+        if (kind != Kind.OPTION && !writable(instance)) throw GameRequestException.invalid("当前仅允许咨询。");
         Correction plan = new Correction(UUID.randomUUID(), instance.revision() + 1, kind, turnId, target, before, after, objectId);
         if (pending.size() >= 256) pending.pollFirstEntry();
         pending.put(plan.id(), new Pending(instance.gameId(), plan, Instant.now().plusSeconds(600)));
@@ -196,10 +205,17 @@ public final class GmService {
             GameInstance<?> instance = checked(gameId, revision).instance();
             Pending entry = pending.get(id);
             if (entry == null || !entry.gameId().equals(gameId) || !entry.expires().isAfter(Instant.now())
-                    || entry.change().revision() != revision + 1 || !writable(instance)) {
+                    || entry.change().revision() != revision + 1 || (entry.change().kind() != Kind.OPTION && !writable(instance))) {
                 throw GameRequestException.invalid("预览已失效或当前只读，请重新核对。");
             }
             Correction plan = entry.change();
+            if (plan.kind() == Kind.OPTION) {
+                TurnEntry turn = find(history, plan.turnId());
+                if (!latest(history, turn) || !turn.display().options().contains(plan.before())
+                        || !instance.rulesetState().allowsOptionChange(plan.before(), plan.after())) {
+                    throw GameRequestException.invalid("选项已变化，请重新核对。");
+                }
+            }
             if (plan.kind() == Kind.TEXT) {
                 TurnEntry turn = find(history, plan.turnId());
                 if (!latest(history, turn) || turn.display().receiptOnly() || !plan.before().equals(turn.display().narration())) {

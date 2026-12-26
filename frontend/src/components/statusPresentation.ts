@@ -180,11 +180,84 @@ export function parseInventory(state: JsonMap | null): ItemView[] {
   }))
 }
 
-/** 读取 AP 当前是否仍在战斗中。
+/** 将本轮已结算的行动写成短句，只显示实际发生的效果。
+ * @param event 引擎记录的单次行动
+ * @param actor 行动者的显示名
+ * @param target 按目标实例标识找到的显示名
+ */
+function battleSentence(event: JsonMap, actor: string, target: string): string {
+  const item = asMap(event.itemUse)
+  const effect = asStr(event.effect) || asStr(item?.itemName)
+  const damage = asNum(event.damage)
+  const healing = asNum(event.healing)
+  const spirit = asNum(item?.spRecovery)
+  switch (event.action) {
+    case 'INSPECT': return `${actor}观察了战场，重点留意${target}的动向。`
+    case 'DEFEND': return `${actor}正在防御。`
+    case 'DODGE': return `${actor}准备闪避。`
+    case 'CHARGE': return `${actor}正在蓄力。`
+    case 'REST': return `${actor}休息了一回合。`
+    case 'FOCUS': return `${actor}集中精神。`
+    case 'WAIT':
+    case 'NARRATIVE': return ''
+  }
+
+  const move = effect || (event.action === 'RELEASE' ? '扑击' : event.action === 'HEAVY' ? '重击' : '')
+  const action = move ? `${actor}使用了「${move}」` : actor
+  if (event.outcome === 'DODGE') {
+    return move ? `${action}，但被${target}躲开了。` : `${target}躲开了${actor}的攻击。`
+  }
+  if (event.outcome === 'FAILURE') {
+    return damage ? `${action}，虽然失手，仍对${target}造成了 ${damage} 点伤害。` : `${action}，但没能命中${target}。`
+  }
+  if (damage) {
+    const verb = event.outcome === 'CRITICAL' ? '击中了弱点，' : move ? '，' : ''
+    return `${action}${verb}对${target}造成了 ${damage} 点伤害。`
+  }
+  const recovery = []
+  if (healing) recovery.push(`${healing} 点生命`)
+  if (spirit) recovery.push(`${spirit} 点精神`)
+  if (recovery.length) return `${action}，恢复了 ${recovery.join('和 ')}。`
+  if (!move) return ''
+  return event.actorId === event.targetId ? `${action}。` : `${actor}对${target}使用了「${move}」。`
+}
+
+/** 按 AP 战斗规则展示实际参战者，只读取已公开的战术提示。
  * @param state 服务端返回的 AP 规则状态，可为空
  */
-export function isApBattleActive(state: JsonMap | null): boolean {
-  return asMap(asMap(state?.systems)?.battle)?.active === true
+export function parseApBattle(state: JsonMap | null) {
+  const battle = asMap(asMap(state?.systems)?.battle)
+  if (battle?.active !== true) return null
+  const actorId = asStr(asList(battle.turnOrder)[asNum(battle.turnIndex, -1)])
+  const tactics = asMap(battle.tactics)
+  const units = asList(battle.combatants).flatMap(entry => {
+    const unit = asMap(entry)
+    const id = asStr(unit?.id)
+    if (!unit || !id || typeof unit.player !== 'boolean') return []
+    const effects = combatEffects(unit)
+    const tactic = asMap(tactics?.[id])
+    const charge = asMap(tactic?.pendingCharge)
+    const charging = charge ? { cue: asStr(charge.cue), round: asNum(charge.releaseRound) } : null
+    if (tactic?.weakness === 'READY') effects.push('弱点已发现 · 普攻命中暴击')
+    return [{
+      id, charging, silhouette: asStr(tactic?.silhouette, 'wolf'), name: asStr(unit.name), player: unit.player, acting: id === actorId, effects,
+      hp: asNum(unit.hp), maxHp: asNum(unit.maxHp),
+      sp: asNum(unit.sp), maxSp: asNum(unit.maxSp),
+      ap: asNum(unit.currentAp), maxAp: asNum(unit.maxAp),
+    }]
+  })
+  const log = asList(battle.log).map(asMap)
+  const surveyed = log.some(event => event?.actorId === 'player' && event.action === 'INSPECT')
+  const lastAction = log.map(event => asStr(event?.actorId)).lastIndexOf(actorId)
+  const feedback = lastAction < 0 ? [] : log.slice(lastAction).flatMap(event => {
+    if (!event) return []
+    const actor = units.find(unit => unit.id === event.actorId)
+    const target = units.find(unit => unit.id === event.targetId)
+    if (!actor || !target) return []
+    const text = battleSentence(event, actor.name, target.name)
+    return text ? [{ actorId: actor.id, text }] : []
+  })
+  return { round: asNum(battle.round), units, feedback, surveyed }
 }
 
 /** 判断玩家是否已战败且生命耗尽。@param state 当前规则状态 */
@@ -224,13 +297,24 @@ export function parseApStatuses(state: JsonMap | null): string[] {
   const battle = asMap(asMap(state?.systems)?.battle)
   if (battle?.active !== true) return statuses
   const player = asList(battle.combatants).map(asMap).find(unit => unit?.player === true)
-  if (player?.defending === true) statuses.push('防御 · 下次直接受击的基础减免 ×2')
-  for (const entry of asList(player?.statuses)) {
+  return player ? statuses.concat(combatEffects(player)) : statuses
+}
+
+/** 为战况栏和角色侧栏生成一致的战斗效果说明。
+ * @param unit 当前战斗快照中的参战单位
+ */
+function combatEffects(unit: JsonMap): string[] {
+  const statuses: string[] = []
+  if (unit.defending === true) statuses.push(unit.player ? '防御 · 下次行动前直接受击基础减免 ×2' : '防御 · 直接伤害减半')
+  if (unit.dodging === true) statuses.push(unit.player ? '闪避中' : '闪避 · 35% 避开一次直接攻击')
+  if (asNum(unit.guard) > 0) statuses.push(`防护 +${unit.guard}`)
+  if (asNum(unit.exposedRounds) > 0) statuses.push('暴露 · 受击威力提高')
+  for (const entry of asList(unit.statuses)) {
     const status = asMap(entry)
     const amount = asNum(status?.amount)
     const duration = asNum(status?.duration)
     if (status?.effect === 'poison') statuses.push(`中毒 · 行动前扣最大生命 ${amount}%，剩 ${duration} 次`)
-    else if (status?.effect === 'vulnerability') statuses.push(`破绽 · 下次直接受击的基础减免 −${amount}`)
+    else if (status?.effect === 'vulnerability') statuses.push(`破绽 · 下次行动前直接受击基础减免 −${amount}`)
     else if (asStr(status?.name)) statuses.push(asStr(status?.name))
   }
   return statuses

@@ -19,7 +19,7 @@ public final class GmConsultation {
     public static final int MAX_RULES = 8;
     private static final String OPERATION = "gm_consultation";
     private static final Set<String> FIELDS = Set.of("answer", "kind", "original", "replacement", "source");
-    private static final String SYSTEM = PromptText.CONSULTATION.text().formatted(MAX_ANSWER, NarrativeResponse.MAX_NARRATION_LENGTH, MAX_RULE);
+    private static final String SYSTEM = PromptText.CONSULTATION.text().formatted(MAX_ANSWER, NarrativeResponse.MAX_NARRATION_LENGTH, MAX_RULE, NarrativeResponse.MAX_OPTION_LENGTH);
     private final ModelJsonProvider model;
 
     /** 装配共用模型调用端口。@param model 现有结构化模型连接 */
@@ -67,6 +67,12 @@ public final class GmConsultation {
         switch (kind) {
             case "ANSWER", "REPAIR" -> {
                 if (!original.isEmpty() || !replacement.isEmpty() || !source.isEmpty()) throw invalid("解释不能带修改");
+            }
+            case "OPTION" -> {
+                if (original.isBlank() || replacement.isBlank() || original.equals(replacement)
+                        || !source.isEmpty() || replacement.length() > NarrativeResponse.MAX_OPTION_LENGTH) {
+                    throw invalid("需要原选项及符合长度的替换选项");
+                }
             }
             case "TEXT" -> {
                 if (original.isBlank() || replacement.isBlank() || original.equals(replacement) || !source.isEmpty()

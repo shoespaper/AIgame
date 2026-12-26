@@ -5,6 +5,15 @@ import java.util.Optional;
 
 /** 引擎拥有的权威规则状态。 */
 public interface GameState {
+    /** 当前是否仅接受界面授权的选项。 */
+    default boolean choicesOnly() { return false; }
+
+    /** 生成和已保存建议绑定的额外动作。@param options 当前回合的模型建议 */
+    default List<EngineActionChoice> suggestedChoices(List<String> options) { return List.of(); }
+
+    /** 判断能否替换一条模型建议。@param before 原建议 @param after 新建议 */
+    default boolean allowsOptionChange(String before, String after) { return false; }
+
     /** 当前是否允许确认叙事修订和约定，缺省拒绝未知引擎。 */
     default boolean allowsGmChanges() { return false; }
 

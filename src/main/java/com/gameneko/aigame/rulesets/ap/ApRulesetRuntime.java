@@ -16,6 +16,7 @@ import com.gameneko.aigame.engine.RulesetRuntime;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.gameneko.aigame.engine.EngineActionChoice;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -215,8 +216,12 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             if (start.monsterId() == null || start.monsterId().isBlank()) {
                 return ActionValidation.reject("缺少遭遇怪物素材标识");
             }
+            if (start.others().size() >= ApBattle.MAX_ENEMIES) return ActionValidation.reject("敌人最多 " + ApBattle.MAX_ENEMIES + " 名");
             if (content == null || !content.monsters().containsKey(start.monsterId())) {
                 return ActionValidation.reject("找不到怪物素材：" + start.monsterId());
+            }
+            for (Opponent enemy : start.others()) {
+                if (!content.monsters().containsKey(enemy.monsterId())) return ActionValidation.reject("找不到怪物素材：" + enemy.monsterId());
             }
             return ActionValidation.accept();
         }
@@ -440,9 +445,9 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         String guidance = "";
         if (battle != null && battle.active() && battle.currentActor().player()) {
             String reason = ApBattleRules.retreatBlock(state);
-            guidance = "仍在战斗，不能写已脱战或已到达目的地。"
+            guidance = ApManeuver.instruction(battle.surveyed()) + "仍在战斗，不能写已脱战或已到达目的地。"
                     + (battle.retreatOpen() ? "退路始终畅通，不能又写敌人封住去路。" : "不能擅自打开退路。")
-                    + "只有确认的蓄势事件或待释放状态才表示敌方蓄势，伤势轻重按当前生命比例描写。"
+                    + "待机仅警戒或停步，不回复资源。防御和闪避是姿态，按确认事件描述实际伤害。只有确认的蓄势事件或待释放状态才表示敌方蓄势，伤势轻重按当前生命比例描写。"
                     + (reason.isEmpty() ? "当前可撤退。" : reason + "提案时若玩家想撤退，用 needs_input 解释原因并询问下一步，禁止代为休息或进食。");
             if (battle.currentActor().currentAp() == 0) {
                 guidance += "当前 AP 为零。正文结尾必须明确眼下不能攻击、防御、喝药或撤退，禁止暗示可以马上动手或跑走。"
@@ -477,7 +482,22 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
                     || (actionType.isEmpty() && battle().currentActor().currentAp() == 0));
         }
 
-        /** 战斗、倒下或待交易时只允许咨询。 */
+        /** 战斗时只接受已绑定的选项。 */
+        @Override public boolean choicesOnly() { return battle() != null && battle().active(); }
+
+        /** 从有效建议中生成战术。@param options 已保存的模型建议 */
+        @Override public List<EngineActionChoice> suggestedChoices(List<String> options) {
+            return choicesOnly() ? ApManeuver.choices(battle(), options) : List.of();
+        }
+
+        /** 仅允许调整战术叙述，禁止通过问答提升规则效果。@param before 原建议 @param after 修改建议 */
+        @Override public boolean allowsOptionChange(String before, String after) {
+            return choicesOnly() && ApManeuver.parse(before) != null
+                    && ApManeuver.parse(before).unlocked(battle().surveyed()) && ApManeuver.parse(before) == ApManeuver.parse(after)
+                    && ApManeuver.binding(before) != null && ApManeuver.binding(before).equals(ApManeuver.binding(after));
+        }
+
+        /** 战斗、倒下或待交易时禁止修改正文和规则。 */
         @Override
         public boolean allowsGmChanges() {
             return hpCurrent() > 0 && (battle() == null || !battle().active()) && systems.pendingExchange() == null;
@@ -699,13 +719,25 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     }
     /** 按 GM 指定的素材发起普通遭遇。
      * @param encounterName 遭遇展示名称
+     * @param silhouette 首名敌人剪影
+     * @param others 其他敌人配置
      * @param monsterId 已登记的怪物素材标识
      * @param retreatOpen GM 已根据场景确认的退路是否畅通
      * @param loot GM 在开战时确认的结构化掉落，省略为空
      */
-    public record StartBattle(String encounterName, String monsterId, boolean retreatOpen, List<ApItem> loot) implements ApAction {
+    public record StartBattle(String encounterName, String monsterId, boolean retreatOpen, List<ApItem> loot,
+                              String silhouette, List<Opponent> others) implements ApAction {
+        /** 创建仅含一名对手的遭遇。
+         * @param encounterName 遭遇名称
+         * @param monsterId 怪物类型
+         * @param retreatOpen 退路是否畅通
+         * @param loot 遭遇额外掉落
+         */
+        public StartBattle(String encounterName, String monsterId, boolean retreatOpen, List<ApItem> loot) {
+            this(encounterName, monsterId, retreatOpen, loot, "wolf", List.of());
+        }
         /** 固定本场掉落，防止结算时重新生成。 */
-        public StartBattle { loot = loot == null ? List.of() : List.copyOf(loot); }
+        public StartBattle { others = List.copyOf(others); loot = loot == null ? List.of() : List.copyOf(loot); }
         /** 创建没有额外掉落的遭遇。
          * @param encounterName 遭遇显示名称
          * @param monsterId 已登记怪物 ID
@@ -715,6 +747,8 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         /** 返回开始战斗的动作标识。 */
         public String type() { return "start_battle"; }
     }
+    /** 同场敌方素材。@param monsterId 规则类型 @param silhouette 仅用于显示的剪影 */
+    public record Opponent(String monsterId, String silhouette) {}
     public record BattleAction(ApBattle.ActionKind action, String targetId, String abilityId, String itemId) implements ApAction { public String type() { return "battle_action"; } }
     /** 记录 AP 引擎确认的状态变化，供叙事和接口返回。
      * @param type AP 事件类型

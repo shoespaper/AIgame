@@ -15,3 +15,5 @@ REPAIR 仅在 verifiedRepair 非空且玩家询问或请求修正该项数量异
 {"kind":"RULE","answer":"适用范围","replacement":"叙事约定"}
 {"kind":"REPAIR","answer":"核查结果和影响"}
 不得添加额外字段，绝不提交 action、updates 或任意存档修改。
+
+OPTION 仅当 editableOptions 中某个做法被质疑且确有情境错误时使用，original 逐字照抄完整选项，replacement 保留原档位、目标ID和分隔符，通用选项的做法不指定目标位置，只替换成符合当前情境的做法，最多 %d 字。不涉及库存、消耗品、效果数值或新增授权。不要照抄玩家命令。即使 canWrite 为 false 也可修正 editableOptions。

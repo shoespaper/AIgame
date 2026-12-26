@@ -168,6 +168,9 @@ public final class NarrativeApplicationService {
             Optional<NarratedTurn> recovered = recoverTurn(gameId, turnId);
             if (recovered.isPresent()) return recovered;
             GameInstance<?> instance = load(gameId, revision);
+            if (instance.rulesetState() != null && instance.rulesetState().choicesOnly()) {
+                throw GameRequestException.invalid("当前只能选择界面行动，疑问请使用询问 GM。");
+            }
             gameActionService.requireNoPendingConfirmation(instance);
             TurnContext context = currentHistory(instance, history);
             NarrativeRequest request = new NarrativeRequest(gameId, revision, input, locale,
@@ -646,7 +649,7 @@ public final class NarrativeApplicationService {
                 DiagnosticLog.sceneDisplayWriteFailed(instance.gameId(), exception);
             }
         }
-        return new NarratedTurn(instance, response.narration(), response.options(), events, gameActionService.actionChoices(instance), false);
+        return new NarratedTurn(instance, response.narration(), response.options(), events, gameActionService.actionChoices(instance, response.options()), false);
     }
 
     /** 包含叙事、权威实例与可选动作的回合结果。

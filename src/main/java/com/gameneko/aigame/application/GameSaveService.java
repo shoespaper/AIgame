@@ -63,7 +63,7 @@ public final class GameSaveService {
     /** 核对期望修订号后恢复目标回合前的状态，允许重试刚提交的同一回溯。
      * @param gameId 游戏存档标识
      * @param expectedRevision 玩家在确认弹窗中看到的修订号
-     * @param turnId 待回溯的自由文本回合标识
+     * @param turnId 待回溯的文本或仅选项回合标识
      */
     public PlayState rewind(String gameId, long expectedRevision, UUID turnId) {
         synchronized (repository) {

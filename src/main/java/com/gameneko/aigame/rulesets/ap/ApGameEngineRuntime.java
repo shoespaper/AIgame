@@ -45,7 +45,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     static final String RETREAT = "retreat";
     private static final Set<String> BATTLE_ACTIONS = Set.of(
             "attack", "defend", "use_skill", "cast_spell", "use_item",
-            NARRATIVE_BATTLE_ACTION, BATTLE_REST, INSPECT_ENEMY, RETREAT);
+            NARRATIVE_BATTLE_ACTION, BATTLE_REST, INSPECT_ENEMY, RETREAT, "battle_special");
     private static final int MAX_QUEST_OFFERS = 4;
     private static final String OFFER_AND_ACCEPT_QUEST = "offer_and_accept_quest";
     private static final String EXCHANGE = "exchange_with_npc";
@@ -55,8 +55,12 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             "结合地点、已经发生的剧情和角色等级、装备、已学能力选择合适的任务素材。"
                     + "角色受伤或资源不足且情境允许时，提供补给线索或风险更低的选择。"
                     + "已登记的委托沿用原实例和条件；传闻与尚未开放的委托只作叙事线索。";
+    private static final List<String> SILHOUETTES = List.of("wolf", "boar", "spider", "bat", "goblin", "skeleton", "dragon");
     private static final List<SupportedAction.Parameter> START_BATTLE_PARAMETERS = List.of(
             new SupportedAction.Parameter("monsterId", "text", "本局世界素材 monster_types 中的怪物 ID", true),
+            new SupportedAction.Parameter("silhouette", "text", "首名敌人外观，选最接近的 " + SILHOUETTES, false),
+            new SupportedAction.Parameter("others", "list", "除首名敌人外同场其余敌人，每只一个对象 {monsterId, silhouette}，类型可重复，最多 "
+                    + (ApBattle.MAX_ENEMIES - 1) + " 个，字段填普通字符串", false),
             new SupportedAction.Parameter("loot", "list", "开战时固定的额外掉落物品列表，胜利后按统一背包规则发放。" + ApItemProtocol.instruction(), false),
             new SupportedAction.Parameter("retreatOpen", "flag", "根据开战场景确认有可用退路时填 true；省略按未确认处理，本场沿用该事实", false));
     private static final Set<String> START_BATTLE_FIELDS = START_BATTLE_PARAMETERS.stream()
@@ -197,11 +201,11 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("advance_day", "推进到次日上午，逐餐检查漏餐并触发一次日结，不自动扣食品。战斗中不可推进。", List.of()),
                 new SupportedAction("grant_experience", "获得经验值。", List.of(
                         new SupportedAction.Parameter("amount", "integer", "经验值数量", true))),
-                new SupportedAction("start_battle", "由玩家行动和场景决定是否发生遭遇。结合角色等级、能力和当前生命、法力、口粮、状态，选择符合已知环境的一只怪物。"
+                new SupportedAction("start_battle", "由玩家行动和场景决定是否发生遭遇。结合角色等级、能力和当前生命、法力、口粮、状态，选择符合已知环境的敌人，首名用 monsterId，多名务必在 others 中列出其余敌人。"
                         + "危险可提前发现时，给出足迹、地形等具体线索；情境允许时可给受伤角色绕路或暂缓的机会。"
                         + "有明确畅通退路时务必提交 retreatOpen=true，否则为 false。保留已确认的敌人和危险；玩家主动挑战时按已确认事实选择素材。"
                         + (builtIn ? "AP 按内置怪物规则和本局开局难度生成敌人。" : "AP 按素材模板和本局开局难度生成敌人。")
-                        + "场景中有其他怪物时，当前战斗结束后再决定是否开下一场。",
+                        + "本场总数上限 " + ApBattle.MAX_ENEMIES + " 名，开战前尽量让玩家看清数量和退路。",
                         builtIn ? START_BATTLE_PARAMETERS.stream().map(field -> "monsterId".equals(field.name())
                                 ? new SupportedAction.Parameter(field.name(), "text", "AP 敌人类型："
                                 + String.join("、", content.monsters().keySet().stream().sorted().toList()), true)
@@ -211,7 +215,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("cast_spell", "施放已学法术。", List.of(new SupportedAction.Parameter("abilityId", "text", "技能实例标识", true), new SupportedAction.Parameter("targetId", "text", "战斗目标标识", false))),
                 new SupportedAction(BATTLE_REST, "仅玩家明确选择休息或让过时使用，禁止代替咨询或撤退。战斗中用整回合喘息，恢复最多 3 点行动点，敌方照常行动。lv2饥饿仍可恢复，但不超过有效上限。lv3仅让过回合，不恢复AP。", List.of()),
                 new SupportedAction(RETREAT, "玩家明确立即撤退（含同时询问能否走）且退路已确认、当前至少 " + ApBattleRules.RETREAT_COST + " AP 时使用。仅咨询、行动点不足或退路未确认时用 disposition=needs_input，action=null、updates={}，无scene，回答限制并询问下一步，不占回合。禁止替玩家休息、进食、观望或推进回合。战斗行动含撤退不更新地点、区域、到访记录，成功撤出不代表抵达目的地。", List.of()),
-                new SupportedAction(INSPECT_ENEMY, "玩家明确观察弱点、战斗习惯或预判敌方动作时使用。观察消耗 2 AP；必须根据确认事件描写实际发现及已蓄势的征兆。",
+                new SupportedAction(INSPECT_ENEMY, "玩家明确观察弱点、战斗习惯或预判敌方动作时使用。观察消耗 " + ApBattleRules.BASIC_ATTACK_COST + " AP，首次观察解锁本场战术机会。按确认事件描写发现。",
                         List.of(new SupportedAction.Parameter("targetId", "text", "本场存活敌方单位的标识", true))),
                 new SupportedAction(NARRATIVE_BATTLE_ACTION, "玩家在战斗中选择喊话、虚张声势或随口观望等通用叙事行动时使用本动作。"
                         + "实际行动须提交一次合法战斗动作。仅咨询或无法执行时先用 needs_input，不占回合。"
@@ -234,7 +238,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         new SupportedAction.Parameter("description", "text", "能力的叙事描述", false),
                         new SupportedAction.Parameter(builtIn ? "abilityEffect" : "template_id", "text",
                                 builtIn ? "AP 内置技能或法术的效果类型" : "已注册的 AP 计算模板标识", true))),
-                new SupportedAction("defend", "消耗 2 AP，下一次直接命中的基础防御减免翻倍。", List.of()),
+                new SupportedAction("defend", "消耗 2 AP，至下次自身行动前，直接受击基础减免翻倍。", List.of()),
                 new SupportedAction("learn_ability", "学习一个能力。" + (builtIn ? "可学效果：" + String.join("、", skillRules) : ""), List.of(
                         new SupportedAction.Parameter("abilityId", "text", "能力标识", true))),
                 new SupportedAction("equip_item", "装备当前背包的武器或护甲。按属性区分同名条目，不能唯一确定时用 needs_input 询问。", List.of(
@@ -279,6 +283,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     @Override
     public void validateActionSource(ActionIntent intent, ActionSource source) {
         String type = intent.type().toLowerCase(Locale.ROOT);
+        if ("battle_special".equals(type) && source != ActionSource.PLAYER_CHOICE) throw new IllegalArgumentException("特殊行动须选择本轮选项");
         if (builtIn && Set.of("offer_quest", "offer_quests", "acquire_item").contains(type) && source != ActionSource.NARRATIVE_PROPOSAL) {
             throw new IllegalArgumentException("委托发布和自由拾取须由 GM 的叙事提案发起");
         }
@@ -368,6 +373,16 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         List<EngineActionChoice> choices = new ArrayList<>();
         for (ApBattle.Combatant enemy : state.battle().combatants()) {
             if (enemy.player() || !enemy.alive()) continue;
+            String discovery = !state.battle().surveyed() ? "观察战场并解锁特殊行动"
+                    : state.battle().inspected(enemy.id()) ? "复查敌情，不重复获得弱点暴击" : "寻找目标弱点";
+            ActionIntent inspect = new ActionIntent(INSPECT_ENEMY, enemy.id(), List.of());
+            String label = discovery + " → " + enemy.name() + " · " + ApBattleRules.BASIC_ATTACK_COST + " AP";
+            if (state.battle().canInspect(enemy.id())) {
+                addMoreChoice(state, choices, "inspect:" + enemy.id(), label, inspect);
+            } else {
+                choices.add(new EngineActionChoice("inspect:" + enemy.id(), label, inspect, null,
+                        new EngineActionChoice.Presentation(true, "已观察，目标受伤或改变姿态后可复查")));
+            }
             ActionIntent attack = new ActionIntent("attack", enemy.id(), List.of());
             if (runtime.validate(state, toAction(attack, state, null), content).accepted()) {
                 choices.add(new EngineActionChoice("attack:" + enemy.id(), "攻击" + enemy.name(), attack));
@@ -383,7 +398,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         }
         ApBattle.Combatant player = state.battle().currentActor();
         if (player.player() && player.alive()) {
-            if (player.currentAp() > 0) addMoreBattleChoices(state, choices);
+            addMoreBattleChoices(state, choices);
             ActionIntent retreat = new ActionIntent(RETREAT, "", List.of());
             ActionValidation valid = runtime.validate(state, toAction(retreat, state, null), content);
             choices.add(new EngineActionChoice(RETREAT, "撤退", retreat, null,
@@ -397,19 +412,18 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      * @param choices 累加展示所用的列表
      */
     private void addMoreBattleChoices(ApRulesetRuntime.ApState state, List<EngineActionChoice> choices) {
-        ApBattle.Combatant player = state.battle().currentActor();
-        ApBattle.Combatant enemy = state.battle().combatants().stream()
-                .filter(unit -> !unit.player() && unit.alive()).findFirst().orElseThrow();
         List<Ability> abilities = new ArrayList<>(state.skills());
         abilities.addAll(state.spells());
         for (Ability ability : abilities) {
             boolean spell = "spell".equals(ability.kind());
             String type = spell ? "cast_spell" : "use_skill";
-            String target = ApBattleRules.targetsOpponent(ability) ? enemy.id() : player.id();
-            ActionIntent intent = new ActionIntent(type, ability.id(),
-                    List.of(new ActionIntent.Argument("targetId", new InitializationValue.Text(target))));
-            addMoreChoice(state, choices, type + ":" + ability.id(),
-                    (spell ? "施放" : "使用") + ability.name(), intent);
+            for (ApBattle.Combatant unit : state.battle().combatants()) {
+                if (!unit.alive() || unit.player() == ApBattleRules.targetsOpponent(ability)) continue;
+                ActionIntent intent = new ActionIntent(type, ability.id(),
+                        List.of(new ActionIntent.Argument("targetId", new InitializationValue.Text(unit.id()))));
+                addMoreChoice(state, choices, type + ":" + unit.id() + ":" + ability.id(),
+                        (spell ? "施放" : "使用") + ability.name() + " → " + unit.name(), intent);
+            }
         }
         addItemChoices(state, choices);
     }
@@ -420,10 +434,11 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      */
     private void addItemChoices(ApRulesetRuntime.ApState state, List<EngineActionChoice> choices) {
         for (ApItem item : state.inventory()) {
-            if ("food".equals(item.type()) || !item.effects().usable()) continue;
+            boolean food = item.effects().supplyUnits() > 0;
+            if (food ? !state.choicesOnly() : !item.effects().usable()) continue;
             ActionIntent intent = new ActionIntent("use_item", "", List.of(new ActionIntent.Argument("itemId", new InitializationValue.Text(item.id()))));
             ActionValidation valid = runtime.validate(state, itemAction(state, item.id()), content);
-            String label = "使用「" + item.name() + "」（恢复HP " + item.effects().hpRecovery() + "，SP " + item.effects().spRecovery() + "）";
+            String label = food ? "进食「" + item.name() + "」" : "使用「" + item.name() + "」（恢复HP " + item.effects().hpRecovery() + "，SP " + item.effects().spRecovery() + "）";
             choices.add(new EngineActionChoice("use_item:" + item.id(), label, intent, null,
                     new EngineActionChoice.Presentation(true, valid.accepted() ? null : valid.reason())));
         }
@@ -719,6 +734,12 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         return MissingNode.getInstance();
     }
 
+    /** 校验仅用于外观的素材标识。@param key 模型选择的剪影类型 */
+    private static String silhouette(String key) {
+        if (!SILHOUETTES.contains(key)) throw new IllegalArgumentException("剪影须为 " + SILHOUETTES);
+        return key;
+    }
+
     /** 将 AI 的结构化意图转换成已支持的 AP 动作。
      * @param intent 已解析的动作及其参数
      * @param state 当前 AP 角色状态
@@ -737,8 +758,19 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             case "grant_experience" -> new ApRulesetRuntime.GrantExperience(longArg(intent, "amount", 0));
             case "start_battle" -> {
                 if (!START_BATTLE_FIELDS.containsAll(fields)) throw new IllegalArgumentException("遭遇包含不支持的参数");
-                yield new ApRulesetRuntime.StartBattle("遭遇", textArg(intent, "monsterId", ""), retreatOpen(intent), intent.arguments().stream().anyMatch(a -> a.name().equals("loot")) ? readItems(listArg(intent, "loot")) : List.of());
+                List<ApRulesetRuntime.Opponent> others = new ArrayList<>();
+                if (fields.contains("others")) {
+                    for (JsonNode unit : listArg(intent, "others")) {
+                        if (!unit.path("monsterId").isTextual() || unit.size() != (unit.has("silhouette") ? 2 : 1)) {
+                            throw new IllegalArgumentException("其他敌人只支持 monsterId 和 silhouette");
+                        }
+                        others.add(new ApRulesetRuntime.Opponent(unit.get("monsterId").textValue(), silhouette(unit.path("silhouette").asText("wolf"))));
+                    }
+                }
+                yield new ApRulesetRuntime.StartBattle("遭遇", textArg(intent, "monsterId", ""), retreatOpen(intent),
+                        fields.contains("loot") ? readItems(listArg(intent, "loot")) : List.of(), silhouette(textArg(intent, "silhouette", "wolf")), others);
             }
+            case "battle_special" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SPECIAL, intent.target(), textArg(intent, "kind", ""), "");
             case "attack" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.ATTACK, textArg(intent, "targetId", intent.target()), "", "");
             case "use_skill" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SKILL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");
             case "cast_spell" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SPELL, textArg(intent, "targetId", ""), textArg(intent, "abilityId", intent.target()), "");

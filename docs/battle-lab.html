@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>河堤狼影 · 战斗试玩</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top left,#203b40,transparent 70%),#101720;color:#f4f0e4;font:16px/1.7 system-ui,sans-serif;min-height:100vh}
+main{max-width:850px;margin:auto;padding:8vh 22px}small,a{color:#8cd5c8;letter-spacing:.1em}
+h1{font:700 clamp(36px,6vw,58px)/1.2 serif;margin:.4em 0}p,span{color:#b7c8ce}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:16px;margin:32px 0}
+button{cursor:pointer;display:flex;flex-direction:column;align-items:start;gap:12px;text-align:left;background:#14232ee8;border:1px solid #445764;color:inherit;border-radius:12px;padding:24px;width:100%;height:100%;font:inherit}
+button:hover,button:focus-visible{border-color:#e7bf7a;background:#23343c}strong{font-size:22px}em{color:#ffce89;font:600 14px system-ui;background:#483121;border-radius:5px;padding:3px 8px}b{color:#8cd5c8;margin-top:auto;font-size:14px}
+</style>
+<main><small>AP 冒险　 /　 战斗试玩</small><h1>河堤狼影</h1>
+<p>角色与世界已初始化。每次点击都在新标签页打开一份独立存档，返回这里就能再开一局。</p>
+<section>
+<form method="post" target="_blank" action="/battle-lab/start"><button><small>01　/　开战</small><strong>三狼夹击</strong><span>第 1 轮，生命 34 / 34，行动点 8。点选一头狼，查看可用的特殊行动。</span><b>进入战场　↗</b></button></form>
+<form method="post" target="_blank" action="/battle-lab/charge"><button><small>02　/　敌方状态</small><strong>灰背狼的扑击</strong><em>◆ 蓄力中 · 第 3 轮释放</em><span>现在轮到你。第三头狼还剩 19 点生命。</span><b>查看蓄力　↗</b></button></form>
+<form method="post" target="_blank" action="/battle-lab/history"><button><small>03　/　回溯</small><strong>撤退之后</strong><span>打开历史记录，在撤退旁点「重选战斗行动」可恢复战场。首条「回到开战前」会退出战斗。</span><b>练习回溯　↗</b></button></form>
+<form method="post" target="_blank" action="/battle-lab/ready"><button><small>04　/　自由探索</small><strong>遭遇之前</strong><span>尤恩就在身边，三头狼从芦苇里冲出来。自由输入你的做法，由 GM 判断是否开战。</span><b>从遭遇前开始　↗</b></button></form>
+</section>
+<p>创建副本、查看状态和回溯均不调用模型。提交行动或询问 GM 会使用本机模型配置，可能产生费用。</p>
+<a href="http://127.0.0.1:5199/battle-lab">打开本机试玩入口</a>
+</main>
+<script>if(location.protocol==='file:')document.querySelectorAll('button').forEach(button=>button.disabled=true)</script></html>

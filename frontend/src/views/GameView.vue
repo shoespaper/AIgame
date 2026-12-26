@@ -16,7 +16,7 @@ import LogExportButton from '../components/LogExportButton.vue'
 import StatusSidebar from '../components/StatusSidebar.vue'
 import SceneBackgroundPanel from '../components/SceneBackgroundPanel.vue'
 import SceneArtwork from '../components/SceneArtwork.vue'
-import { isApBattleActive, isApDefeated, parseApBattlePoints } from '../components/statusPresentation'
+import { isApBattleActive, isApDefeated, parseApBattlePoints, parseInventory, parseQuests } from '../components/statusPresentation'
 import SavesView from './SavesView.vue'
 
 const route = useRoute(); const router = useRouter(); const store = useGameStore()
@@ -34,7 +34,6 @@ const backgroundPeriod = ref<ScenePeriod>('DAY')
 const compactLayout = window.matchMedia('(max-width: 1000px)')
 const showStatus = ref(!compactLayout.matches)
 const showBackground = ref(!compactLayout.matches)
-const statusToggle = ref<HTMLButtonElement | null>(null)
 const showHistory = ref(false)
 const historyToggle = ref<HTMLButtonElement | null>(null)
 const historyClose = ref<HTMLButtonElement | null>(null)
@@ -63,7 +62,23 @@ const battleHint = computed(() => defeated.value ? '本场战败，未获得胜�
   : battlePoints.value?.current === 0
   ? store.game?.actionChoices.find(choice => choice.id === 'retreat')?.presentation?.unavailableReason ?? ''
   : '')
-const otherChoices = computed(() => (store.game?.actionChoices ?? []).filter(choice => !choice.id.startsWith('accept_quest:') && !choice.id.startsWith('equip_item:')))
+/** 按实例标识补充行动菜单文案，提交时保留服务端原始选项。 */
+const actionLabels = computed(() => {
+  const labels = new Map<string, string>()
+  const game = store.game
+  if (game?.rulesetId !== 'ap') return labels
+  for (const quest of parseQuests(game.rulesetState)) {
+    const accept = quest.advance ? '接取并领取预付' : '接取'
+    labels.set(`accept_quest:${quest.id}`, [
+      `${accept}「${quest.title}」`, quest.giverName, quest.region, quest.advance,
+    ].filter(Boolean).join(' · '))
+  }
+  for (const item of parseInventory(game.rulesetState)) {
+    labels.set(`equip_item:${item.id}`, [`装备「${item.name}」`, item.typeLabel, item.damage, item.effectHint].filter(Boolean).join(' · '))
+    labels.set(`use_item:${item.id}`, [`使用一份「${item.name}」`, item.effectHint, `持有 ×${item.count}`].filter(Boolean).join(' · '))
+  }
+  return labels
+})
 const exchangeCard = ref<InstanceType<typeof ExchangeConfirmation> | null>(null)
 const pendingConfirmation = computed(() => store.pendingConfirmation?.confirmation)
 const settledExchange = computed(() => pendingConfirmation.value ? null : exchangeReceipt(store.narration?.confirmedEvents))
@@ -229,10 +244,6 @@ function choose(label: string) { answer.value = label }
  * @param choice 当前游戏状态提供的执行选项
  */
 async function execute(choice: EngineActionChoice) {
-  if (showStatus.value && compactLayout.matches) {
-    showStatus.value = false
-    statusToggle.value?.focus({ preventScroll: true })
-  }
   try { await store.speak(choice.label, choice.id) } catch { /* store 会暴露用户可见错误 */ }
 }
 
@@ -298,7 +309,7 @@ watch(gameId, async (id, _, onCleanup) => {
   <section v-else-if="store.game?.gameId === gameId" class="visual-novel">
     <div class="novel-layout" :class="{ 'has-status': showStatus, 'has-background-settings': showBackground }">
       <nav class="side-rail left-rail" aria-label="游戏工具">
-        <button ref="statusToggle" class="rail-button" type="button" :aria-expanded="showStatus"
+        <button class="rail-button" type="button" :aria-expanded="showStatus"
           aria-controls="game-status" :aria-label="showStatus ? '折叠状态栏' : '展开状态栏'"
           :title="showStatus ? '折叠状态栏' : '展开状态栏'" @click="toggleSidebar('status')">
           <span class="panel-icon" aria-hidden="true"></span>
@@ -311,7 +322,7 @@ watch(gameId, async (id, _, onCleanup) => {
       </nav>
       <StatusSidebar v-show="showStatus" id="game-status" class="status-panel-slot" aria-label="游戏状态"
         :ruleset-state="store.game.rulesetState" :world="store.game.world" :ruleset-id="store.game.rulesetId"
-        :action-choices="store.game.actionChoices" :acting="turnBusy || !!pendingConfirmation" @execute="execute" />
+        :action-choices="store.game.actionChoices" />
       <div class="novel-main">
         <section class="novel-stage" aria-label="当前场景">
           <SceneArtwork v-if="background" class="stage-image" :src="sceneAssetUrl(gameId, background.id)"
@@ -410,7 +421,7 @@ watch(gameId, async (id, _, onCleanup) => {
           </div>
           <form class="novel-input" @submit.prevent="send">
             <div class="novel-input-tools">
-              <ActionPopover v-if="!defeated && !pendingConfirmation && store.game.rulesetId" :choices="otherChoices"
+              <ActionPopover v-if="!defeated && !pendingConfirmation && store.game.rulesetId" :choices="store.game.actionChoices" :labels="actionLabels"
                 :acting="turnBusy" :hint="battleHint" @execute="execute" />
               <button ref="historyToggle" class="quiet-button history-button compact-control" type="button"
                 :aria-expanded="showHistory" aria-controls="game-history"

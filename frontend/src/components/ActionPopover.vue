@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { EngineActionChoice } from '../api/types'
 
-const props = defineProps<{ choices: EngineActionChoice[]; acting: boolean; hint: string }>()
+const props = defineProps<{ choices: EngineActionChoice[]; labels: ReadonlyMap<string, string>; acting: boolean; hint: string }>()
 const emit = defineEmits<{ execute: [choice: EngineActionChoice] }>()
 const open = ref(false)
 const anchor = ref<HTMLElement | null>(null)
@@ -75,15 +75,15 @@ onUnmounted(() => {
       :aria-expanded="open" aria-controls="available-actions" @click="toggle">行动</button>
     <section v-if="open" id="available-actions" ref="panel" class="action-popover"
       aria-labelledby="available-actions-title" tabindex="-1">
-      <h3 id="available-actions-title">当前可执行</h3>
+      <h3 id="available-actions-title">行动 · 点击立即执行</h3>
       <div v-if="available.length" class="action-list">
         <button v-for="choice in available" :key="choice.id" class="secondary-button compact-control" type="button"
-          :disabled="acting" @click="execute(choice)">{{ choice.label }}</button>
+          :disabled="acting" @click="execute(choice)">{{ labels.get(choice.id) ?? choice.label }}</button>
       </div>
       <p v-else-if="!hint && !unavailable.length">当前没有可执行的行动。</p>
       <p v-if="hint">{{ hint }}</p>
       <p v-for="choice in unavailable.filter(row => row.presentation?.unavailableReason !== hint)" :key="choice.id">
-        {{ choice.label }} · {{ choice.presentation?.unavailableReason }}
+        {{ labels.get(choice.id) ?? choice.label }} · {{ choice.presentation?.unavailableReason }}
       </p>
     </section>
   </div>
@@ -98,7 +98,7 @@ onUnmounted(() => {
   background: var(--surface); box-shadow: 0 8px 22px #0009;
 }
 .action-popover h3 { margin: 0 0 8px; font-size: 14px; }
-.action-popover p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.action-popover p { overflow-wrap: anywhere; margin: 6px 0 0; color: var(--muted); font-size: 12px; }
 .action-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .action-list button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 </style>

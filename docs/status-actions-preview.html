@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>状态与行动 · 游玩页草图</title>
+<style>
+*{box-sizing:border-box}body{background:#10161e;color:#e2e8ee;font:15px/1.7 system-ui;margin:5vh auto;padding:16px;max-width:980px}
+main{display:grid;grid-template-columns:270px 1fr;gap:14px}aside,article,#actions{background:#19232e;border:1px solid #364454;border-radius:12px;padding:20px}
+article{position:relative;display:flex;flex-direction:column;justify-content:end;min-height:400px;background:linear-gradient(165deg,#304854,#121b27 78%)}
+h2,b{color:#e3c68a;font-size:16px}summary,button{cursor:pointer}details{border-top:1px solid #364454;padding:14px 0}
+small,footer{color:#a9baca}button,input{font:inherit;border-radius:7px;background:#243647;border:1px solid #506477;color:inherit;padding:7px 11px;text-align:left}button:hover{border-color:#e3c68a}
+nav{display:flex;gap:8px}input{min-width:0;flex:1}#actions{position:absolute;bottom:75px;left:20px;width:min(360px,calc(100% - 40px));max-height:280px;overflow:auto;box-shadow:0 8px 22px #0008}
+#actions button{display:block;margin:8px 0;width:100%}footer{margin-top:16px;font-size:13px}
+@media(max-width:650px){main{grid-template-columns:1fr}body{margin:0}}
+</style>
+<main>
+<aside><h2>角色状态</h2>生命 <span id="hp">20</span> / 34　精力 8 / 8
+<h2>任务</h2><details open><summary>渡口寻人 · <b id="quest">可接取</b></summary>林舟 · 北渡口<br>找到失踪的船工，向林舟汇报。<br><small id="advance">接取即得 10 铜币</small></details>
+<h2>背包</h2><details open><summary>山草药剂 ×<span id="count">2</span></summary><small>恢复HP 5</small></details>
+霜纹甲 · 减伤 +3 <b id="armor"></b></aside>
+<article><div hidden id="actions"><b>行动 · 点击立即执行</b>
+<button id="accept">接取并领取预付「渡口寻人」 · 林舟 · 北渡口 · 10 铜币</button>
+<button id="equip">装备「霜纹甲」 · 护甲 · 减伤 +3</button>
+<button id="use">使用一份「山草药剂」 · 恢复HP 5 · 持有 ×2</button>
+<small>接取「渡口寻人」 · 许芦 · 南渡口 · 暂不可接取（原因示例）</small></div>
+<b>北渡口 · 黄昏</b><p role="status" id="story">林舟把一盏风灯递给你。“沿着石阶下去，看看还有没有脚印。”</p>
+<nav><button id="toggle" aria-expanded="false" aria-controls="actions">行动</button><input placeholder="告诉 GM 你想做什么" readonly></nav></article>
+</main>
+<footer>交互草图 · 展开左侧详情或点击「行动」试用。仅本页模拟，刷新复原。输入框仅示意。</footer>
+<script>
+/** 按元素标识读取草图控件。 @param id 控件标识 */
+const el = id => document.getElementById(id)
+/** 切换菜单并同步展开状态。 @param open 是否展开 */
+function menu(open) {
+  el('actions').hidden = !open
+  el('toggle').setAttribute('aria-expanded', String(open))
+}
+el('toggle').onclick = () => menu(el('actions').hidden)
+document.onkeydown = event => { if (event.key === 'Escape') menu(false) }
+document.onclick = event => { if (!event.target.closest('#actions,#toggle')) menu(false) }
+el('actions').onclick = event => {
+  const button = event.target.closest('button')
+  if (!button) return
+  el('story').textContent = '已模拟执行 · ' + button.textContent.split(' · ')[0]
+  if (button.id === 'accept') {
+    el('quest').textContent = '进行中'
+    el('advance').textContent = '已预付 10 铜币'
+  }
+  if (button.id === 'equip') el('armor').textContent = '已装备'
+  if (button.id === 'use') {
+    el('hp').textContent = Number(el('hp').textContent) + 5
+    const count = Number(el('count').textContent) - 1
+    el('count').textContent = count
+    button.textContent = '使用一份「山草药剂」 · 恢复HP 5 · 持有 ×' + count
+    if (!count) el('count').closest('details').remove()
+  }
+  if (button.id !== 'use' || !Number(el('count')?.textContent)) button.remove()
+  menu(false)
+  el('toggle').focus()
+}
+</script>
+</html>

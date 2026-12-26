@@ -11,7 +11,6 @@ import {
   parseQuests,
   parseRules,
   type NpcView,
-  type QuestView,
 } from './statusPresentation'
 
 const props = defineProps<{
@@ -19,9 +18,7 @@ const props = defineProps<{
   world: WorldState
   rulesetId: string | null
   actionChoices?: EngineActionChoice[]
-  acting?: boolean
 }>()
-const emit = defineEmits<{ execute: [choice: EngineActionChoice] }>()
 
 /** 规则状态根对象（直接复用，类型为通用 JSON）。 */
 const state = computed(() => props.rulesetState)
@@ -34,14 +31,6 @@ const abilities = computed(() => parseAbilities(state.value))
 const npcGroups = computed(() => parseNpcGroups(state.value))
 const quests = computed(() => parseQuests(state.value))
 const availableChoices = computed(() => new Map((props.actionChoices ?? []).map(choice => [choice.id, choice])))
-
-/** 选择与当前任务实例绑定的接取动作。
- * @param quest 当前面板显示的任务
- */
-function acceptQuest(quest: QuestView) {
-  const choice = availableChoices.value.get(`accept_quest:${quest.id}`)
-  if (choice && !choice.presentation?.unavailableReason) emit('execute', choice)
-}
 const rules = computed(() => parseRules(state.value, props.rulesetId))
 
 /** 合并位置与区域为「地点」展示文案。 */
@@ -119,8 +108,6 @@ function questStatusClass(statusKey: string): string {
               <small v-if="quest.advance && ['AVAILABLE', 'ACTIVE'].includes(quest.statusKey)">放弃或逾期保留预付，不发验收奖励。</small>
               <div class="kv-row"><span class="kv-key">目标</span><span class="kv-val">{{ quest.goal }}</span></div>
               <div v-if="quest.handInInstructions" class="kv-row"><span class="kv-key">交付</span><span class="kv-val">{{ quest.handInInstructions }}</span></div>
-              <button v-if="availableChoices.has(`accept_quest:${quest.id}`)" class="secondary-button" type="button"
-                :disabled="acting || !!availableChoices.get(`accept_quest:${quest.id}`)?.presentation?.unavailableReason" @click="acceptQuest(quest)">{{ quest.advance ? '接取并领取预付' : '接取' }}</button>
               <p v-if="availableChoices.get(`accept_quest:${quest.id}`)?.presentation?.unavailableReason" class="side-empty">{{ availableChoices.get(`accept_quest:${quest.id}`)?.presentation?.unavailableReason }}</p>
               <p v-if="quest.statusKey === 'ACTIVE'" class="side-empty">完成后向{{ quest.giverName }}汇报。</p>
             </div>
@@ -183,11 +170,6 @@ function questStatusClass(statusKey: string): string {
                   <strong>{{ item.name }} · {{ item.typeLabel }}{{ item.damage ? ' · ' + item.damage : '' }}</strong>
                   <span>×{{ item.count }}{{ item.effectHint ? ' · ' + item.effectHint : '' }}</span>
                   <small v-if="item.equipped">已装备</small>
-                  <button v-else-if="availableChoices.has('equip_item:' + item.id)" type="button" class="secondary-button"
-                    :disabled="acting" @click="emit('execute', availableChoices.get('equip_item:' + item.id)!)">立即装备</button>
-                  <button v-if="availableChoices.has('use_item:' + item.id)" type="button" class="secondary-button"
-                    :disabled="acting || !!availableChoices.get('use_item:' + item.id)?.presentation?.unavailableReason"
-                    @click="emit('execute', availableChoices.get('use_item:' + item.id)!)">立即使用一份</button>
                   <small v-if="availableChoices.get('use_item:' + item.id)?.presentation?.unavailableReason">{{ availableChoices.get('use_item:' + item.id)?.presentation?.unavailableReason }}</small>
                 </div>
               </template>

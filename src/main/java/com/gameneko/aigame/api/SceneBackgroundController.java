@@ -127,12 +127,6 @@ public final class SceneBackgroundController {
         return backgrounds.rebind(gameId, id, binding);
     }
 
-    /** 返回本地素材图片。 @param gameId 使用该世界书的存档 @param id 素材标识 */
-    @GetMapping(SCENE + "/assets/{id}/image")
-    public ResponseEntity<byte[]> image(@PathVariable String gameId, @PathVariable UUID id) {
-        return picture(backgrounds.image(gameId, id), CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate());
-    }
-
     /** 以文件实际媒体类型返回已验证的图片。
      * @param picture 本地已验证的图片
      * @param cache 缓存策略

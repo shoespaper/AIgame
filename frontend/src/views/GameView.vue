@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ApiError, sceneAssetUrl } from '../api/client'
+import { ApiError, libraryImageUrl } from '../api/client'
 import type { EngineActionChoice, HistoryTurn, SceneAsset, ScenePeriod } from '../api/types'
 import { useGameStore } from '../stores/game'
 import { useDisplaySettings } from '../stores/displaySettings'
@@ -32,6 +32,7 @@ const answerField = ref<HTMLInputElement | null>(null)
 const currentWorld = computed(() => store.game?.world)
 const sceneKey = computed(() => [currentWorld.value?.currentRegion, currentWorld.value?.location].join(' / '))
 const background = ref<SceneAsset | null>(null)
+const backgroundLibrary = ref('')
 const backgroundPeriod = ref<ScenePeriod>('DAY')
 const compactLayout = window.matchMedia('(max-width: 1000px)')
 const showStatus = ref(!compactLayout.matches)
@@ -197,8 +198,10 @@ function closeHistory() {
 /** 更新当前场景背景与显示时段。
  * @param asset 服务端匹配的素材，缺图时为空
  * @param period 当前剧情对应的画面时段
+ * @param libraryId 原图所属素材库，清空背景时为空字符串
  */
-function showSceneArt(asset: SceneAsset | null, period: ScenePeriod) {
+function showSceneArt(asset: SceneAsset | null, period: ScenePeriod, libraryId: string) {
+  backgroundLibrary.value = libraryId
   background.value = asset
   backgroundPeriod.value = period
 }
@@ -385,7 +388,7 @@ watch(gameId, async (id, _, onCleanup) => {
         :action-choices="store.game.actionChoices" />
       <div class="novel-main">
         <section class="novel-stage" :class="{ fighting: battle }" aria-label="当前场景">
-          <SceneArtwork v-if="background" class="stage-image" :src="sceneAssetUrl(gameId, background.id)"
+          <SceneArtwork v-if="background" class="stage-image" :src="libraryImageUrl(backgroundLibrary, background.id)"
             :period="backgroundPeriod" :sky-mask="background.skyMask" alt="" />
           <BattleStage :inert="showHistory" :battle="battle" :choices="store.game.actionChoices"
             :playback="playback" :events="store.narration?.confirmedEvents" @finished="finishBattlePlayback"

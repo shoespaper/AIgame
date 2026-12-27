@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -33,12 +34,15 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-/** 管理每局场景、玩家触发的生图任务和同一世界书内共享的背景素材。 */
+/** 管理每局场景、玩家触发的生图任务和按来源库引用的背景素材。 */
 @Service
 public final class SceneBackgroundService {
     private static final int MAX_ACTIVE_JOBS = 3;
     private static final int MASK_PIXELS = 720 * 405;
     private static final int MAX_MASK_SEEDS = 128;
+    /** 同库默认项缺失时按最早保存时间选择，时间相同则按稳定标识区分。 */
+    private static final Comparator<Asset> SAVED_ORDER = Comparator
+            .comparing(Asset::createdAt, Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(Asset::id);
     private final GameRepository games;
     private final ImageModelSettings settings;
     private final ImageGenerationClient client;
@@ -76,7 +80,8 @@ public final class SceneBackgroundService {
         Scene next = new Scene(changed ? UUID.randomUUID() : previous.id(), instance.worldState().location(),
                 instance.worldState().currentRegion(), description.type(), description.description(),
                 changed ? null : previous.selectedType(), changed ? null : previous.assetId(),
-                changed ? null : previous.appliedPeriod());
+                changed ? null : previous.appliedPeriod(), description.skyVisible(), description.enclosed(),
+                changed ? null : previous.manual());
         if (!next.equals(previous)) write(scenePath(instance.gameId()), next);
         if (description.typeLabel() != null) registerTypeLabel(instance.worldId(), description.type(), description.typeLabel());
     }
@@ -105,17 +110,16 @@ public final class SceneBackgroundService {
         Index index = index(libraryId);
         String type = typeOf(scene);
         List<Asset> assets = availableAssets(libraryId, index);
-        Period period = displayPeriod(game.worldState());
-        Asset match = matchBackground(scene, index, assets, period);
+        Period period = displayPeriod(scene, game.worldState());
+        Match match = resolveBackground(scene, libraryId, index, assets, period);
         String description = scene.description() == null
                 ? ("为视觉小说绘制宽幅环境背景。地点：" + Objects.toString(scene.location(), "当前场景")
-                    + "。区域：" + Objects.toString(scene.region(), "未指定") + "。时刻："
-                    + Objects.toString(game.worldState().time(), "未指定") + "。空景，无文字。")
+                    + "。区域：" + Objects.toString(scene.region(), "未指定") + "。空景，无文字。")
                 : ("为视觉小说绘制宽幅环境背景。地点：" + Objects.toString(scene.location(), "当前场景")
-                    + "。" + scene.description() + "。空景，无文字。");
+                    + "。" + scene.description().replaceFirst("[。！？.!?]+$", "") + "。空景，无文字。");
         Config config = settings.read();
-        return new View(scene.id(), type, description, match, assets, index.defaults(), index.typeLabels(), period,
-                config.view().keyConfigured());
+        return new View(scene.id(), type, description, match.asset(), assets, index.defaults(), index.typeLabels(), period,
+                config.view().keyConfigured(), scene.skyVisible(), libraryId, match.libraryId(), scene.manual() != null);
     }
 
     /** 纠正当前场景的视觉类型或手动应用已有素材。
@@ -126,10 +130,16 @@ public final class SceneBackgroundService {
         GameInstance<?> game = game(gameId);
         Scene scene = requireCurrent(game, update.sceneContextId());
         String type = update.sceneType() == null ? scene.selectedType() : requireType(update.sceneType());
-        if (update.assetId() != null) requireAsset(index(key(game.worldId())), update.assetId());
+        AssetRef manual = update.manual();
+        if (manual != null) {
+            if (manual.libraryId() == null || manual.assetId() == null || update.sceneType() != null) {
+                throw GameRequestException.invalid("选择背景时请同时提供来源库和素材标识，不要同时修改场景类型。");
+            }
+            requireAsset(index(manual.libraryId()), manual.assetId());
+            if (!Files.isRegularFile(assetFile(manual.libraryId(), manual.assetId()))) throw missing("背景图片已不存在。");
+        }
         write(scenePath(gameId), new Scene(scene.id(), scene.location(), scene.region(), scene.gmType(),
-                scene.description(), type, update.assetId(),
-                update.assetId() == null ? null : displayPeriod(game.worldState())));
+                scene.description(), type, null, null, scene.skyVisible(), scene.enclosed(), manual));
         return view(gameId);
     }
 
@@ -153,11 +163,14 @@ public final class SceneBackgroundService {
             return job(gameId, request.requestId());
         }
         Scene origin = requireCurrent(game, request.sceneContextId());
+        if (origin.enclosed() && period != Period.BASE) {
+            throw GameRequestException.invalid("封闭场景使用通用底图，请刷新场景后再生成。");
+        }
         UUID libraryId = key(game.worldId());
         Index index = index(libraryId);
         List<Asset> assets = availableAssets(libraryId, index);
         Asset existing = request.period() == null
-                ? matchBackground(origin, index, assets, displayPeriod(game.worldState()))
+                ? resolveBackground(origin, libraryId, index, assets, displayPeriod(origin, game.worldState())).asset()
                 : matchType(origin, index, assets, period, false);
         if (existing != null) {
             throw GameRequestException.invalid("当前场景已有可用背景。");
@@ -240,11 +253,11 @@ public final class SceneBackgroundService {
             write(indexPath(libraryId), new Index(assets, defaults, index.typeLabels()));
         }
         Scene scene = current(game);
-        Period currentPeriod = displayPeriod(game.worldState());
+        Period currentPeriod = displayPeriod(scene, game.worldState());
         if (scene.id().equals(job.sceneContextId()) && !assetId.equals(scene.assetId())
                 && fitsPeriod(saved, currentPeriod)) {
             write(scenePath(gameId), new Scene(scene.id(), scene.location(), scene.region(), scene.gmType(),
-                    scene.description(), scene.selectedType(), assetId, currentPeriod));
+                    scene.description(), scene.selectedType(), assetId, currentPeriod, scene.skyVisible(), scene.enclosed(), null));
         }
         Path path = jobPath(gameId, id);
         write(path, job.finish(State.SAVED, null, job.mediaType(), job.width(), job.height(), job.transparentPixels()));
@@ -277,21 +290,13 @@ public final class SceneBackgroundService {
         String oldKey = defaultKey(original.sceneType(), periodOrBase(original.period()));
         String key = defaultKey(type, period);
         if (!oldKey.equals(key) && defaults.remove(oldKey, id)) {
-            assets.stream().filter(asset -> defaultKey(asset.sceneType(), periodOrBase(asset.period())).equals(oldKey)).findFirst()
+            assets.stream().filter(asset -> defaultKey(asset.sceneType(), periodOrBase(asset.period())).equals(oldKey)).min(SAVED_ORDER)
                     .ifPresent(asset -> defaults.put(oldKey, asset.id()));
         }
         if (binding.makeDefault()) defaults.put(key, id);
         else defaults.putIfAbsent(key, id);
         write(indexPath(libraryId), new Index(assets, defaults, index.typeLabels()));
         return updated;
-    }
-
-    /** 返回当前世界书中的素材图片。
-     * @param gameId 用于确定世界书的存档标识
-     * @param id 素材标识
-     */
-    public synchronized Picture image(String gameId, UUID id) {
-        return libraryImage(key(game(gameId).worldId()), id);
     }
 
     /** 按已有素材索引列出所有非空库。世界书删除后仍可按库标识查看已保存的图片。
@@ -368,7 +373,7 @@ public final class SceneBackgroundService {
         String location = game.worldState().location();
         String region = game.worldState().currentRegion();
         if (scene != null && sameLocation(scene, game)) return scene;
-        Scene next = new Scene(UUID.randomUUID(), location, region, null, null, null, null, null);
+        Scene next = new Scene(UUID.randomUUID(), location, region, null, null, null, null, null, false, false, null);
         write(file, next);
         return next;
     }
@@ -394,6 +399,35 @@ public final class SceneBackgroundService {
      */
     private List<Asset> availableAssets(UUID libraryId, Index index) {
         return index.assets().stream().filter(asset -> Files.isRegularFile(assetFile(libraryId, asset.id()))).toList();
+    }
+
+    /** 优先使用本场景手选图，再查本世界，缺图时才跨库按精确类型和时段查找。
+     * @param scene 当前场景及玩家选图
+     * @param libraryId 本局世界书的素材库标识
+     * @param index 本库索引
+     * @param assets 本库仍可读取的图片清单
+     * @param period 当前画面时段，封闭场景为通用底图
+     */
+    private Match resolveBackground(Scene scene, UUID libraryId, Index index, List<Asset> assets, Period period) {
+        AssetRef manual = scene.manual();
+        if (manual != null) {
+            List<Asset> source = manual.libraryId().equals(libraryId) ? assets : index(manual.libraryId()).assets();
+            Asset selected = source.stream().filter(asset -> asset.id().equals(manual.assetId())).findFirst().orElse(null);
+            if (selected != null && Files.isRegularFile(assetFile(manual.libraryId(), selected.id()))) {
+                return new Match(manual.libraryId(), selected);
+            }
+        }
+        Asset local = matchBackground(scene, index, assets, period);
+        String type = typeOf(scene);
+        if (local != null || type == null) return new Match(libraryId, local);
+        return libraries(List.of()).stream().filter(library -> !library.id().equals(libraryId))
+                .flatMap(library -> library.assets().stream()
+                        .filter(asset -> type.equals(asset.sceneType()) && fitsPeriod(asset, period))
+                        .map(asset -> new Match(library.id(), asset)))
+                .min(Comparator.comparing((Match candidate) -> periodOrBase(candidate.asset().period()) != period)
+                        .thenComparing(candidate -> candidate.asset().createdAt(), Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Match::libraryId).thenComparing(candidate -> candidate.asset().id()))
+                .orElse(new Match(libraryId, null));
     }
 
     /** 按玩家选择、同地点时段图和通用图、同类型时段图和通用图匹配背景。
@@ -427,18 +461,20 @@ public final class SceneBackgroundService {
         String type = typeOf(scene);
         if (type == null) return null;
         UUID defaultId = index.defaults().get(defaultKey(type, period));
-        List<Asset> matches = available.stream().filter(asset -> asset.sceneType().equals(type)
+        return available.stream().filter(asset -> asset.sceneType().equals(type)
                 && periodOrBase(asset.period()) == period
                 && (!localOnly || (scene.location() != null && Objects.equals(asset.location(), scene.location())
-                && Objects.equals(asset.region(), scene.region())))).toList();
-        return matches.stream().filter(asset -> asset.id().equals(defaultId)).findFirst()
-                .orElse(matches.isEmpty() ? null : matches.getFirst());
+                && Objects.equals(asset.region(), scene.region()))))
+                .min(Comparator.comparing((Asset asset) -> !asset.id().equals(defaultId)).thenComparing(SAVED_ORDER))
+                .orElse(null);
     }
 
-    /** 将权威世界时间投影为画面时段。
+    /** 封闭场景固定复用通用底图，其他场景按权威世界时间选择画面时段。
+     * @param scene 当前画面的展示信息
      * @param world 已确认的世界状态
      */
-    private static Period displayPeriod(WorldState world) {
+    private static Period displayPeriod(Scene scene, WorldState world) {
+        if (scene.enclosed()) return Period.BASE;
         if (world.period() != null) return world.period() == WorldState.Period.EVENING ? Period.NIGHT : Period.DAY;
         return switch (Objects.toString(world.time(), "").strip()) {
             case "黎明", "清晨", "拂晓" -> Period.DAWN;
@@ -611,7 +647,11 @@ public final class SceneBackgroundService {
 
     /** 单个游戏当前场景的展示元数据，appliedPeriod 记录玩家应用素材时的画面时段。 */
     private record Scene(UUID id, String location, String region, String gmType, String description, String selectedType,
-                         UUID assetId, Period appliedPeriod) {}
+                         UUID assetId, Period appliedPeriod, boolean skyVisible, boolean enclosed, AssetRef manual) {}
+    /** 本场景手动引用的原始素材，库和图片标识共同确定来源。 */
+    public record AssetRef(UUID libraryId, UUID assetId) {}
+    /** 匹配结果包含取图所需的来源库，无图片时素材为空。 */
+    private record Match(UUID libraryId, Asset asset) {}
     /** 单个世界书的素材清单、默认素材和中文类型名称。 */
     private record Index(List<Asset> assets, Map<String, UUID> defaults, Map<String, String> typeLabels) {
         /** 将缺省的中文类型名集合读为空映射。 */
@@ -619,16 +659,17 @@ public final class SceneBackgroundService {
             typeLabels = typeLabels == null ? Map.of() : Map.copyOf(typeLabels);
         }
     }
-    /** 向界面返回当前场景、素材匹配和可用状态。 */
+    /** 向界面返回当前场景、素材匹配和可用状态。画面时段 BASE 表示封闭场景，独立于剧情时间。 */
     public record View(UUID sceneContextId, String sceneType, String prompt, Asset background, List<Asset> assets,
-                       Map<String, UUID> defaults, Map<String, String> typeLabels, Period period, boolean imageModelConfigured) {}
+                       Map<String, UUID> defaults, Map<String, String> typeLabels, Period period, boolean imageModelConfigured,
+                       boolean skyVisible, UUID libraryId, UUID backgroundLibraryId, boolean manualSelection) {}
     /** 独立于存档的图片素材库，世界书已不在目录时名称为空。 */
     public record Library(UUID id, String worldName, Map<String, String> typeLabels, List<Asset> assets) {}
     /** 素材 ID、场景类型与可展示的文件属性。 */
     public record Asset(UUID id, String sceneType, String name, String mediaType, int width, int height, Instant createdAt,
                         String location, String region, Period period, SkyMask skyMask) {}
-    /** 选择当前场景类型或图片的请求。 */
-    public record Selection(UUID sceneContextId, String sceneType, UUID assetId) {}
+    /** 选择类型或手动引用素材，二者都为空时恢复自动匹配。 */
+    public record Selection(UUID sceneContextId, String sceneType, AssetRef manual) {}
     /** 创建任务的去重信息和绘图输入。 */
     public record Generate(UUID requestId, UUID sceneContextId, String prompt, Period period, boolean requestSky) {}
     /** 保存或修改素材绑定的请求。 */

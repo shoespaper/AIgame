@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
-import { sceneTypeLabel } from './sceneTypes'
+import { computed, nextTick, ref } from 'vue'
+import { sceneTypeGroups, sceneTypeLabel } from './sceneTypes'
 
-defineProps<{ id: string; types: string[]; labels: Record<string, string> }>()
+const props = defineProps<{ id: string; types: string[]; labels: Record<string, string> }>()
+const groups = computed(() => [
+  { id: 'current', label: '当前世界', ids: props.types },
+  ...sceneTypeGroups.map(group => ({
+    id: group.id, label: group.label,
+    ids: Object.keys(group.types).filter(id => !props.types.includes(id)),
+  })),
+].filter(group => group.ids.length))
 const type = defineModel<string>({ required: true })
 const custom = ref(false)
 const customInput = ref<HTMLInputElement | null>(null)
@@ -26,7 +33,9 @@ async function changeType(event: Event) {
   <div class="scene-type-select">
     <select :id="id" :value="custom ? customOption : type" @change="changeType">
       <option value="" disabled>请选择场景类型</option>
-      <option v-for="key in types" :key="key" :value="key">{{ sceneTypeLabel(key, labels) }}</option>
+      <optgroup v-for="group in groups" :key="group.id" :label="group.label">
+        <option v-for="key in group.ids" :key="key" :value="key">{{ sceneTypeLabel(key, labels, true) }}</option>
+      </optgroup>
       <option :value="customOption">输入自定义类型</option>
     </select>
     <label v-if="custom" class="custom-type">

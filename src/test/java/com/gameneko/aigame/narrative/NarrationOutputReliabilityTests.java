@@ -134,7 +134,7 @@ class NarrationOutputReliabilityTests {
         server.expect(requestTo("https://model.test/chat/completions")).andRespond(modelReply(mapper, """
                 {"narration":"你走进镇子。","action":null,"options":["走向街口"],
                  "updates":{"scene":{"type":"cave","description":"岩洞"}},
-                 "scene":{"type":"town","description":"石路","changed":false}}
+                 "scene":{"type":"town","description":"石路","changed":false,"skyVisible":true}}
                 """));
         server.expect(requestTo("https://model.test/chat/completions")).andRespond(modelReply(mapper, """
                 {"narration":"商贩抬起头。","action":null,"options":["询问近况"],
@@ -143,7 +143,7 @@ class NarrationOutputReliabilityTests {
         DefaultNarrationService service = new DefaultNarrationService(
                 new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model"));
         NarrativeResponse opening = service.proposeOpeningOnce(request(), List.of(), null);
-        assertEquals(new SceneDescription("town", null, "石路", false), opening.scene());
+        assertEquals(new SceneDescription("town", null, "石路", false, true, false), opening.scene());
         assertTrue(opening.updates().isEmpty());
         NarrativeResponse response = service.describeConfirmedTurnOnce(request(), null);
         assertEquals("商贩抬起头。", response.narration());
@@ -174,9 +174,37 @@ class NarrationOutputReliabilityTests {
 
         NarrativeResponse response = service.describeConfirmedTurnOnce(request(), null);
         assertEquals("你走下台阶。", response.narration());
-        assertEquals(new SceneDescription("dungeon_corridor", length == 32 ? label : null, "石砌通道", false),
+        assertEquals(new SceneDescription("dungeon_corridor", length == 32 ? label : null, "石砌通道", false, false, false),
                 response.scene());
         server.verify();
+    }
+
+    /** 仅布尔真值可预选透明天空，其他值不影响场景和正文。 */
+    @Test
+    void skyVisibilityRequiresExplicitBoolean() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        for (String value : List.of("false", "null", "1", "\"true\"")) {
+            SceneDescription scene = SceneDescription.parse(mapper.readTree("""
+                    {"type":"cave","description":"岩壁","skyVisible":%s}
+                    """.formatted(value)));
+            assertEquals(new SceneDescription("cave", null, "岩壁", false, false, false), scene);
+        }
+    }
+
+    /** 封闭空间不请求透明天空，看不到天空的露天场景仍可随昼夜变化。 */
+    @Test
+    void enclosedSceneUsesLocalLighting() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        assertEquals(new SceneDescription("mine", null, "灯下的岩壁", false, false, true),
+                SceneDescription.parse(mapper.readTree("""
+                        {"type":"mine","description":"灯下的岩壁","skyVisible":true,"enclosed":true}
+                        """)));
+        for (String value : List.of("false", "null", "1", "\"true\"")) {
+            assertEquals(new SceneDescription("forest", null, "树荫", false, false, false),
+                    SceneDescription.parse(mapper.readTree("""
+                            {"type":"forest","description":"树荫","skyVisible":false,"enclosed":%s}
+                            """.formatted(value))));
+        }
     }
 
     /** 验证服务端对越界模型响应抛出异常，而不是静默降级。 */

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>场景分类与素材复用</title>
+<style>
+body{background:#151f25;color:#f6eddc;font:16px/1.6 system-ui;margin:8vh auto;padding:0 18px;max-width:430px}
+main{background:#24343e;border:1px solid #526771;border-radius:18px;padding:24px}
+h1{margin:0;font-size:22px}small,output{color:#cfba90}
+button,select,input{display:block;box-sizing:border-box;width:100%;padding:10px;margin:10px 0 16px;font:inherit;border-radius:8px;background:#17252d;color:inherit;border:1px solid #75858b}
+button{cursor:pointer}button:first-of-type{background:#f3d6a0;color:#18262d}button:disabled{opacity:.5;cursor:default}[hidden]{display:none}
+</style>
+<main>
+<small>交互草图 · 白天 · 公会门前</small>
+<h1>场景背景</h1>
+<section id="start">
+<p>当前场景暂无背景。</p>
+<button onclick="showPanel('assets')">使用已有素材</button>
+<button onclick="showPanel('generate')">生成当前场景背景</button>
+</section>
+<section id="assets" hidden>
+<label>选择已有素材<select><option>旧城石板街 · 街道</option></select></label>
+<button onclick="finishPreview(true)">应用</button>
+<button onclick="showPanel('start')">返回</button>
+</section>
+<section id="generate" hidden>
+<label>当前场景类型<select id="category">
+<option value="" disabled selected>请选择场景类型</option>
+<optgroup label="当前世界"><option value="street">街道 · street</option></optgroup>
+<optgroup label="聚落与街景"><option value="town">城镇 · town</option><option value="village">村庄 · village</option><option value="square">广场 · square</option><option value="market">集市 · market</option><option value="yard">庭院 · yard</option><option value="port">港口 · port</option></optgroup>
+<optgroup label="建筑内部"><option value="hall">大厅 · hall</option><option value="room">房间 · room</option><option value="corridor">走廊 · corridor</option><option value="shop">店铺 · shop</option><option value="workshop">工坊 · workshop</option></optgroup>
+<optgroup label="野外与地貌"><option value="road">道路 · road</option><option value="forest">森林 · forest</option><option value="grassland">草原 · grassland</option><option value="mountain">山地 · mountain</option><option value="desert">沙漠 · desert</option><option value="snowfield">雪原 · snowfield</option><option value="swamp">沼泽 · swamp</option></optgroup>
+<optgroup label="水域与岸边"><option value="river">河流 · river</option><option value="lakeside">湖畔 · lakeside</option><option value="coast">海岸 · coast</option><option value="sea">海面 · sea</option></optgroup>
+<optgroup label="探索地点"><option value="camp">营地 · camp</option><option value="ruins">遗迹 · ruins</option><option value="cave">洞穴 · cave</option><option value="mine">矿井 · mine</option><option value="tunnel">隧道 · tunnel</option></optgroup>
+<option value=":custom">输入自定义类型</option>
+</select></label>
+<input id="custom" hidden placeholder="自定义类型 ID" aria-label="自定义类型 ID">
+<label>画面时段<select id="period"><option value="follow">跟随剧情 · 白天</option><option value="base">通用底图</option><option>清晨</option><option>白天</option><option>黄昏</option><option>夜晚</option></select></label>
+<button id="submitPreview" disabled>生成预览</button>
+<button onclick="showPanel('start')">取消</button>
+</section>
+<output id="result">试选街道，切换时段查看复用条件。</output>
+</main>
+<script>
+const category = document.querySelector('#category')
+const custom = document.querySelector('#custom')
+const period = document.querySelector('#period')
+const submitPreview = document.querySelector('#submitPreview')
+const result = document.querySelector('#result')
+/** 切换演示面板。 @param id 要显示的面板标识 */
+function showPanel(id) {
+  document.querySelectorAll('section').forEach(panel => panel.hidden = panel.id !== id)
+  result.textContent = ''
+}
+/** 演示确认结果。 @param reuse 是否直接使用已有图片 */
+function finishPreview(reuse) {
+  showPanel('start')
+  result.textContent = reuse ? '模拟应用旧城石板街，无需生图。' : '演示到此结束，未调用生图模型。'
+}
+/** 根据类型和时段更新操作。 */
+function updatePreview() {
+  custom.hidden = category.value !== ':custom'
+  const id = custom.hidden ? category.value : custom.value.trim()
+  const reuse = id === 'street' && ['follow','base'].includes(period.value)
+  submitPreview.disabled = !id
+  submitPreview.textContent = reuse ? '使用匹配背景' : '生成预览'
+  submitPreview.onclick = () => finishPreview(reuse)
+}
+document.querySelector('#generate').oninput = updatePreview
+</script>
+</html>

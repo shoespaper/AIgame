@@ -172,7 +172,16 @@ aigame.templates.enabled=false
 | `data/scene-backgrounds/` | 场景图片、预览与背景绑定。 |
 | `logs/dev/` | 应用、HTTP、游戏、模型摘要与模型原文独立滚动。 |
 
-内置内容位于 `src/main/resources/`：正式包不预置世界书，新世界可通过对话构建。世界模板为 `world/templates/isekai.json`，AP 预置规则为 `rulesets/ap/template-rules.json`。
+`src/main/resources/` 随应用打包，存放 `prompts/` 提示词、`rulesets/ap/` 内置规则、`world/templates/` 内置模板和日志配置。正式包不预置世界书。玩家创建的内容和运行时设置写入外部 `data/`，备份时应连同存档、世界书和素材目录一起保留，避免跨库引用失效。
+
+场景素材按来源库存放，浏览时按场景类型检索。详见[图片素材库](docs/image-library.md)。
+
+| 路径（相对 `data/scene-backgrounds/`） | 用途 |
+| --- | --- |
+| `worlds/<库标识>/index.json` | 记录图片的类型、时段、地点、遮罩、默认项及本库类型名称。库标识由世界书 ID 的 UTF-8 字节稳定生成。 |
+| `worlds/<库标识>/<素材标识>.png` | 每张原图仅在来源库保存一份。改变分类只更新索引。 |
+| `games/<存档标识对应的 UUID>.json` | 每局当前场景和手选的来源库、图片标识。 |
+| `jobs/<存档标识对应的 UUID>/` | 生图任务状态与待保存的预览。 |
 
 模型密钥保存在本地设置文件中，不应随代码提交。模型调用日志包含实际发送的提示词、用户消息和回复原文，分享日志前请检查其中的个人内容与世界设定。
 

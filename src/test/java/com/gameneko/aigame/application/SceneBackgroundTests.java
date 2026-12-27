@@ -8,6 +8,7 @@ import com.gameneko.aigame.application.ImageModelSettings.Change;
 import com.gameneko.aigame.application.ImageModelSettings.Config;
 import com.gameneko.aigame.application.ImageModelSettings.Protocol;
 import com.gameneko.aigame.application.SceneBackgroundService.Asset;
+import com.gameneko.aigame.application.SceneBackgroundService.AssetRef;
 import com.gameneko.aigame.application.SceneBackgroundService.Binding;
 import com.gameneko.aigame.application.SceneBackgroundService.Generate;
 import com.gameneko.aigame.application.SceneBackgroundService.Job;
@@ -206,8 +207,11 @@ class SceneBackgroundTests {
             when(repository.load(anyString())).thenAnswer(invocation -> Optional.ofNullable(records.get(invocation.getArgument(0))));
             SceneBackgroundService service = new SceneBackgroundService(repository, settings, new ImageGenerationClient(mapper),
                     mapper, directory.resolve("assets").toString());
-            SceneDescription corridor = new SceneDescription("dungeon_corridor", "地下城走廊", "潮湿的石砌通道", false);
+            SceneDescription corridor = new SceneDescription("dungeon_corridor", "地下城走廊", "潮湿的石砌通道。", false, false, true);
             service.observe(records.get("first"), corridor);
+            assertFalse(service.view("first").skyVisible());
+            assertEquals(Period.BASE, service.view("first").period());
+            assertTrue(service.view("first").prompt().endsWith("潮湿的石砌通道。空景，无文字。"));
             assertEquals("地下城走廊", service.view("first").typeLabels().get("dungeon_corridor"));
             assertEquals("地下城走廊", service.view("second").typeLabels().get("dungeon_corridor"));
             assertTrue(service.view("other").typeLabels().isEmpty());
@@ -220,11 +224,13 @@ class SceneBackgroundTests {
             assertFalse(mapper.writeValueAsString(settings.read().view()).contains("mock-key"));
             assertTrue(settings.save(new Change(change.protocol(), change.baseUrl(), change.model(), change.size(), "", false, null)).keyConfigured());
             assertTrue(service.view("first").imageModelConfigured());
+            assertThrows(GameRequestException.class, () -> service.start("first",
+                    new Generate(UUID.randomUUID(), firstScene, "地下走廊", Period.NIGHT, false)));
             assertEquals(0, calls.get());
             assertEquals(request.requestId(), service.start("first", request).id());
             assertEquals(request.requestId(), service.start("first", request).id());
             records.put("first", game("first", "world-one", "林间", 2));
-            service.observe(records.get("first"), new SceneDescription("forest_path", null, "密林", false));
+            service.observe(records.get("first"), new SceneDescription("forest_path", null, "密林", false, false, false));
             assertNotEquals(firstScene, service.view("first").sceneContextId());
             release.countDown();
             awaitReady(service, "first", request.requestId(), Duration.ofSeconds(5));
@@ -236,13 +242,18 @@ class SceneBackgroundTests {
             assertFalse(hasFile(directory.resolve("assets/jobs"), request.requestId() + ".png"));
             assertEquals(asset, service.save("first", request.requestId(), binding));
             assertNull(service.view("first").background());
-            SceneDescription renamed = new SceneDescription("dungeon_corridor", "地宫通道", "石壁上的火把", false);
+            SceneDescription renamed = new SceneDescription("dungeon_corridor", "地宫通道", "石壁上的火把", false, false, true);
             service.observe(records.get("second"), renamed);
             service.observe(records.get("other"), renamed);
             assertEquals(asset.id(), service.view("second").background().id());
+            records.put("second", game("second", "world-one", "北城地宫", 2, "夜晚"));
+            assertEquals(Period.BASE, service.view("second").period());
+            assertEquals(asset.id(), service.view("second").background().id());
             assertEquals("地下城走廊", service.view("second").typeLabels().get("dungeon_corridor"));
             assertEquals("地宫通道", service.view("other").typeLabels().get("dungeon_corridor"));
-            assertNull(service.view("other").background());
+            assertEquals(asset.id(), service.view("other").background().id());
+            assertEquals(service.view("first").libraryId(), service.view("other").backgroundLibraryId());
+            assertTrue(service.view("other").assets().isEmpty());
             UUID secondScene = service.view("second").sceneContextId();
             Generate matchingRequest = new Generate(UUID.randomUUID(), secondScene, "另一张地下城走廊背景", Period.BASE, false);
             GameRequestException matched = assertThrows(GameRequestException.class, () -> service.start("second", matchingRequest));
@@ -282,7 +293,7 @@ class SceneBackgroundTests {
             repository.save(before);
             repository.saveTurn(before, after, new TurnEntry(new TurnInput(turnId, "我进入走廊。", true), 1,
                     new Narration("你走进去。", List.of("观察"), false), List.of(), List.of()));
-            service.observe(after, new SceneDescription("dungeon_corridor", "地下城走廊", "石墙", false));
+            service.observe(after, new SceneDescription("dungeon_corridor", "地下城走廊", "石墙", false, false, false));
             UUID sceneId = service.view(id).sceneContextId();
             Generate request = new Generate(UUID.randomUUID(), sceneId, "宽幅地下城走廊", Period.BASE, false);
             service.start(id, request);
@@ -298,7 +309,8 @@ class SceneBackgroundTests {
             assertTrue(view.assets().contains(asset));
             assertEquals(asset.id(), view.defaults().get("dungeon_corridor"));
             assertEquals(State.SAVED, service.job(id, request.requestId()).state());
-            assertEquals(asset.id(), service.select(id, new Selection(view.sceneContextId(), null, asset.id())).background().id());
+            assertEquals(asset.id(), service.select(id, new Selection(view.sceneContextId(), null,
+                    new AssetRef(view.libraryId(), asset.id()))).background().id());
         } finally {
             server.stop(0);
         }
@@ -325,7 +337,7 @@ class SceneBackgroundTests {
         service.start(gameId, new Generate(id, service.view(gameId).sceneContextId(), prompt, Period.BASE, false));
         awaitReady(service, gameId, id, Duration.ofMinutes(4));
         Asset asset = service.save(gameId, id, new Binding("town", "雨夜边镇", false, Period.BASE, null));
-        Picture picture = service.image(gameId, asset.id());
+        Picture picture = service.libraryImage(service.view(gameId).libraryId(), asset.id());
         assertEquals(asset.id(), service.view(gameId).background().id());
         assertEquals("image/png", picture.mediaType());
         assertTrue(picture.width() > picture.height());
@@ -373,7 +385,7 @@ class SceneBackgroundTests {
                     "1K", "mock-key", false, null));
             SceneBackgroundService service = new SceneBackgroundService(repository, settings,
                     new ImageGenerationClient(mapper), mapper, directory.resolve("alpha-library").toString());
-            service.observe(game, new SceneDescription("town", "小镇", "城门上空", false));
+            service.observe(game, new SceneDescription("town", "小镇", "城门上空", false, true, false));
             UUID request = UUID.randomUUID();
             service.start(id, new Generate(request, service.view(id).sceneContextId(), "城门", Period.BASE, true));
             awaitReady(service, id, request, Duration.ofSeconds(5));
@@ -381,6 +393,7 @@ class SceneBackgroundTests {
             SkyMask mask = new SkyMask(SkyMode.ALPHA, null, null);
             service.save(id, request, new Binding("town", "城门", true, Period.BASE, mask));
             assertEquals(mask, service.view(id).background().skyMask());
+            assertTrue(service.view(id).skyVisible());
             assertEquals(2, service.job(id, request).transparentPixels());
             assertEquals("opaque", settings.read().advanced().background());
         } finally { server.stop(0); }
@@ -408,7 +421,7 @@ class SceneBackgroundTests {
             settings.save(new Change(Protocol.OPENAI, base(server) + "/v1", "mock-image", "auto", "mock-key", false, null));
             String root = directory.resolve("sky-library").toString();
             SceneBackgroundService service = new SceneBackgroundService(repository, settings, new ImageGenerationClient(mapper), mapper, root);
-            service.observe(current.get(), new SceneDescription("town", "小镇", "可见屋顶上的天空", false));
+            service.observe(current.get(), new SceneDescription("town", "小镇", "可见屋顶上的天空", false, true, false));
             UUID scene = service.view(id).sceneContextId();
             Generate base = new Generate(UUID.randomUUID(), scene, "通用底图", Period.BASE, true);
             service.start(id, base);
@@ -436,7 +449,8 @@ class SceneBackgroundTests {
             assertEquals(Period.NIGHT, reopened.view(id).period());
             assertEquals(nighttime.id(), reopened.view(id).background().id());
             // 本时段已有差分时，仍允许玩家主动切换到通用图，刷新后保持选择。
-            assertEquals(daytime.id(), reopened.select(id, new Selection(scene, null, daytime.id())).background().id());
+            assertEquals(daytime.id(), reopened.select(id, new Selection(scene, null,
+                    new AssetRef(reopened.view(id).libraryId(), daytime.id()))).background().id());
             assertEquals(daytime.id(), service.view(id).background().id());
             current.set(game(id, "sky-world", "城门", 2, "黄昏"));
             assertEquals(daytime.id(), reopened.view(id).background().id());

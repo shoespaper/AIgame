@@ -17,40 +17,86 @@
   i { display: block; aspect-ratio: 16/9; margin-bottom: 12px; background: linear-gradient(155deg, transparent 53%, #1d343c 53%), linear-gradient(210deg, transparent 58%, #36545d 58%), linear-gradient(var(--sky), #f0cea6); }
   dialog { width: min(85vw, 850px); }
   dialog::backdrop { background: #000b; }
-  small { display: block; margin-top: 6px; }
+  small { float: right; margin-left: 10px; }
+  section button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  section button[hidden], option[hidden] { display: none; }
   dialog button { float: right; }
+  #apply { float: none; background: #c5a96a; color: #101a20; margin-top: 18px; }
+  #selection { margin-top: 14px; padding: 12px; border: 1px solid #39535f; }
+  #selection i { width: min(100%, 320px); }
 </style>
 <nav><b>AIgame</b> 总览　 创建新冒险　 世界书　 存档 <b>图片素材库</b> 设置</nav>
+<div id="selection">
+  <button id="mode">使用已有素材</button>
+  <button id="reset" hidden>恢复自动匹配</button>
+  <output id="status">游戏示例 · 湖之国 · 自动匹配静水湖</output>
+  <div id="art"></div>
+</div>
 <header>
   <h1>图片素材库</h1>
-  <select aria-label="世界书"><option value="">全部世界书</option><option value="lake">湖之国</option><option value="hill">山间记事</option></select>
-  <input type="search" placeholder="搜索名称、场景类型或地点">
+  <select aria-label="按场景大类筛选"><option value="">全部场景</option><option value="water">水域与岸边（3）</option><option value="landscape">野外与地貌（1）</option></select>
+  <select aria-label="按场景类型筛选"><option value="">全部类型</option><option data-group="water" value="lakeside">湖畔</option><option data-group="water" value="coast">海岸</option><option data-group="landscape" value="mountain">山地</option></select>
+  <input type="search" placeholder="搜索名称、类型、地点或世界书">
 </header>
 <section>
-  <button data-world="lake"><i style="--sky:#6489aa"></i>静水湖<small>湖之国 · 湖畔 · 白天</small></button>
-  <button data-world="hill"><i style="--sky:#ae584a"></i>雾隐山<small>山间记事 · 山道 · 黄昏</small></button>
-  <button data-world="lake"><i style="--sky:#313d6c"></i>渡口<small>湖之国 · 码头 · 清晨</small></button>
+  <button data-world="湖之国" data-group="water" data-type="lakeside"><i style="--sky:#6489aa"></i><small>湖畔 · 白天</small>静水湖</button>
+  <button data-world="山间记事" data-group="landscape" data-type="mountain"><i style="--sky:#ae584a"></i><small>山地 · 黄昏</small>雾隐山</button>
+  <button data-world="湖之国" data-group="water" data-type="coast"><i style="--sky:#313d6c"></i><small>海岸 · 清晨</small>渡口</button>
+  <button data-world="山间记事" data-group="water" data-type="lakeside"><i style="--sky:#66798d"></i><small>湖畔 · 通用底图</small>松风岭北湖</button>
 </section>
 <p hidden>没有匹配的图片。<button>清除筛选</button></p>
-<dialog><button>关闭</button><article></article></dialog>
+<dialog><button>关闭</button><article></article><button id="apply" hidden>应用到当前场景</button></dialog>
 <script>
-  const world = document.querySelector('select')
+  const category = document.querySelector('[aria-label="按场景大类筛选"]')
+  const type = document.querySelector('[aria-label="按场景类型筛选"]')
   const query = document.querySelector('input')
   const dialog = document.querySelector('dialog')
   const cards = document.querySelectorAll('section button')
-  /** 按示例世界和文字同步显示匹配卡片。 */
+  const mode = document.querySelector('#mode')
+  const apply = document.querySelector('#apply')
+  const reset = document.querySelector('#reset')
+  const statusText = document.querySelector('#status')
+  const art = document.querySelector('#art')
+  /** 切换独立浏览和游戏选图示例。 @param picking 是否显示应用入口 */
+  function setMode(picking) {
+    apply.hidden = !picking
+    mode.textContent = picking ? '返回独立浏览' : '使用已有素材'
+    document.querySelector('h1').textContent = picking ? '选择已有背景' : '图片素材库'
+  }
+  mode.onclick = () => setMode(apply.hidden)
+  reset.onclick = () => {
+    reset.hidden = true
+    statusText.textContent = '游戏示例 · 湖之国 · 自动匹配静水湖'
+    art.replaceChildren()
+  }
+  setMode(location.hash === '#picker')
+  /** 按场景大类、类型和文字同步显示匹配卡片。 */
   function filter() {
+    for (const option of type.querySelectorAll('[data-group]')) {
+      option.hidden = Boolean(category.value && option.dataset.group !== category.value)
+    }
     for (const card of cards) {
-      card.hidden = Boolean(world.value && card.dataset.world !== world.value) || !card.textContent.includes(query.value.trim())
+      card.hidden = Boolean(category.value && card.dataset.group !== category.value)
+        || Boolean(type.value && card.dataset.type !== type.value)
+        || ![card.textContent, card.dataset.world, card.dataset.type].some(value => value.includes(query.value.trim().toLowerCase()))
     }
     document.querySelector('p').hidden = Boolean(document.querySelector('section button:not([hidden])'))
   }
-  world.onchange = query.oninput = filter
-  document.querySelector('p button').onclick = () => { world.value = query.value = ''; filter() }
+  category.onchange = () => { type.value = ''; filter() }
+  type.onchange = query.oninput = filter
+  document.querySelector('p button').onclick = () => { category.value = type.value = query.value = ''; filter() }
   for (const card of cards) card.onclick = () => {
-    dialog.querySelector('article').replaceChildren(...card.cloneNode(true).childNodes)
+    dialog.querySelector('article').replaceChildren(...card.cloneNode(true).childNodes, ' · ' + card.dataset.world)
+    apply.onclick = () => {
+      statusText.textContent = '当前场景已引用 · ' + card.dataset.world + ' · ' + card.textContent
+      art.replaceChildren(card.querySelector('i').cloneNode(true))
+      reset.hidden = false
+      dialog.close()
+      setMode(false)
+    }
     dialog.showModal()
   }
   dialog.querySelector('button').onclick = () => dialog.close()
+  dialog.onclick = event => { if (event.target === dialog) dialog.close() }
 </script>
 </html>

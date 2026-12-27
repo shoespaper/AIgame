@@ -1879,7 +1879,7 @@ class AIgameApplicationTests {
         openApInTown(gameId);
         GameInstance<?> before = gameRepository.load(gameId).orElseThrow();
         when(narrativeProvider.respond(any())).thenReturn(new NarrativeResponse("商人抬头问好。", null,
-                List.of("继续商量"), Map.of(), new SceneDescription("shop", "商铺", "木柜台", true)));
+                List.of("继续商量"), Map.of(), new SceneDescription("shop", "商铺", "木柜台", true, false, false)));
         List<JsonNode> events = stream(mockMvc, gameId, UUID.randomUUID(), "和商人打招呼。");
         assertEquals(List.of("started", "committed", "complete"), eventTypes(events));
         assertEquals("商人抬头问好。", events.getLast().at("/result/narration").asText());

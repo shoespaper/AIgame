@@ -12,14 +12,18 @@ import java.util.regex.Pattern;
  * @param typeLabel 可空的中文分类名，用于界面展示
  * @param description 用于绘制场景的可见环境描述
  * @param changed 是否在同一命名地点发生了明确的场景切换
+ * @param skyVisible 画面是否明确能看到天空，缺省或无法判断时为假
+ * @param enclosed 是否为光照不随外界昼夜变化的封闭空间
  */
-public record SceneDescription(String type, String typeLabel, String description, boolean changed) {
+public record SceneDescription(String type, String typeLabel, String description, boolean changed, boolean skyVisible,
+                               boolean enclosed) {
     private static final int MAX_DESCRIPTION = 320;
     private static final int MAX_TYPE_LABEL = 32;
     private static final Pattern HAN = Pattern.compile("\\p{IsHan}");
 
     /** 规范化可选的中文分类名，分类名无效时仍保留场景提议。 */
     public SceneDescription {
+        if (enclosed) skyVisible = false;
         if (typeLabel != null) {
             typeLabel = typeLabel.strip();
             if (typeLabel.codePointCount(0, typeLabel.length()) > MAX_TYPE_LABEL || !HAN.matcher(typeLabel).find()
@@ -55,6 +59,9 @@ public record SceneDescription(String type, String typeLabel, String description
         JsonNode changed = node.path("changed");
         if (!WorldbookDefinition.isValidTypeId(type) || description.isEmpty() || description.length() > MAX_DESCRIPTION
                 || (!changed.isMissingNode() && !changed.isBoolean())) return null;
-        return new SceneDescription(type, node.path("typeLabel").textValue(), description, changed.asBoolean(false));
+        JsonNode sky = node.path("skyVisible");
+        JsonNode enclosed = node.path("enclosed");
+        return new SceneDescription(type, node.path("typeLabel").textValue(), description, changed.asBoolean(false),
+                sky.isBoolean() && sky.booleanValue(), enclosed.isBoolean() && enclosed.booleanValue());
     }
 }

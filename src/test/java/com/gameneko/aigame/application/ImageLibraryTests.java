@@ -3,11 +3,17 @@ package com.gameneko.aigame.application;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.gameneko.aigame.application.SceneBackgroundService.Asset;
+import com.gameneko.aigame.application.SceneBackgroundService.AssetRef;
 import com.gameneko.aigame.application.SceneBackgroundService.Library;
 import com.gameneko.aigame.application.SceneBackgroundService.Period;
+import com.gameneko.aigame.application.SceneBackgroundService.Selection;
+import com.gameneko.aigame.application.SceneBackgroundService.View;
 import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.content.WorldBook;
 import com.gameneko.aigame.content.WorldDefinition;
+import com.gameneko.aigame.engine.GameInstance;
+import com.gameneko.aigame.engine.WorldState;
+import com.gameneko.aigame.narrative.SceneDescription;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -18,14 +24,16 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
-/** 验证全局图片素材库只读取已登记的本地原图，不依赖玩家存档。 */
+/** 验证独立素材浏览和游戏内跨库引用。 */
 class ImageLibraryTests {
     @TempDir Path root;
     private final ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
@@ -61,6 +69,51 @@ class ImageLibraryTests {
         assertThatThrownBy(() -> service.libraryImage(forest, missing.id())).isInstanceOf(GameRequestException.class);
         verifyNoInteractions(games);
         assertThat(root.resolve("games")).doesNotExist();
+    }
+
+    /** 本库底图优先于外库时段图，手选可跨时段，换场不能继续提交旧选择。 */
+    @Test
+    void manualReferenceSurvivesReloadWithoutCopyingOrRebinding() throws IOException {
+        GameInstance<?> game = GameInstance.narrativeOnly("game", new WorldState("forest", "1", 1, "设定", "",
+                "林地", "区域", "", 1, "白天", Map.of(), "", List.of(), List.of(), Map.of(), List.of()));
+        when(games.load("game")).thenReturn(Optional.of(game));
+        ImageModelSettings settings = new ImageModelSettings(mapper, root.resolve("settings.json").toString());
+        ImageGenerationClient client = mock(ImageGenerationClient.class);
+        SceneBackgroundService service = new SceneBackgroundService(games, settings, client, mapper, root.toString());
+        UUID local = service.view("game").libraryId();
+        UUID remote = UUID.randomUUID();
+        Asset base = asset(Period.BASE);
+        Asset day = asset(Period.DAY);
+        Asset night = asset(Period.NIGHT);
+        Path source = writeIndex(remote, List.of(day, night));
+        Files.write(source.resolve(day.id() + ".png"), new byte[]{1});
+        Files.write(source.resolve(night.id() + ".png"), new byte[]{2});
+        String original = Files.readString(source.resolve("index.json"));
+        service.observe(game, new SceneDescription("grove", null, "林地", false, false, false));
+        assertThat(service.view("game").background()).isEqualTo(day);
+        Path target = writeIndex(local, List.of(base));
+        Files.write(target.resolve(base.id() + ".png"), new byte[]{3});
+        View view = service.view("game");
+        assertThat(view.background()).isEqualTo(base);
+        UUID context = view.sceneContextId();
+        Selection selection = new Selection(context, null, new AssetRef(remote, night.id()));
+        assertThatThrownBy(() -> service.select("game", new Selection(context, null, new AssetRef(local, night.id()))))
+                .isInstanceOf(GameRequestException.class);
+        assertThat(service.select("game", selection).background()).isEqualTo(night);
+        SceneBackgroundService reopened = new SceneBackgroundService(games, settings, client, mapper, root.toString());
+        assertThat(reopened.view("game").backgroundLibraryId()).isEqualTo(remote);
+        assertThat(reopened.view("game").manualSelection()).isTrue();
+        assertThat(target.resolve(night.id() + ".png")).doesNotExist();
+        assertThat(Files.readString(source.resolve("index.json"))).isEqualTo(original);
+        assertThat(reopened.select("game", new Selection(context, null, null)).background()).isEqualTo(base);
+        reopened.select("game", selection);
+        Files.delete(source.resolve(night.id() + ".png"));
+        assertThat(reopened.view("game").background()).isEqualTo(base);
+        assertThatThrownBy(() -> reopened.select("game", selection)).isInstanceOf(GameRequestException.class);
+        reopened.observe(game, new SceneDescription("cave", null, "洞穴", true, false, true));
+        assertThat(reopened.view("game").manualSelection()).isFalse();
+        assertThatThrownBy(() -> reopened.select("game", selection)).isInstanceOf(GameRequestException.class);
+        verifyNoInteractions(client);
     }
 
     /** 构造同名素材。

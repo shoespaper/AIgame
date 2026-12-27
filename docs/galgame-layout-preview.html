@@ -296,7 +296,7 @@
             </select>
           </label>
           <p id="image-time-note"></p>
-          <label><input type="checkbox" id="request-sky" checked> 请求透明天空</label>
+          <label><input type="checkbox" id="request-sky"> 请求透明天空</label>
           <small id="sky-request-note">本次使用透明 PNG，不改全局设置。请在预览中检查镂空范围。</small>
           <fieldset>
             <legend>绘图风格</legend>
@@ -658,7 +658,7 @@
     const replaceSky = element('replace-sky')
     const showSkyMask = element('show-sky-mask')
     const periods = {
-      base: { name: '通用底图', prompt: '中性自然光，避免极端日影和显眼的天空色，方便多个时段复用' },
+      base: { name: '通用底图', prompt: '按现场已有光源表现明暗、光照范围和阴影，不额外添加光源' },
       dawn: { name: '清晨', prompt: '清晨的柔光，天色刚亮' },
       day: { name: '白天', prompt: '明亮的白天，自然光均匀' },
       dusk: { name: '黄昏', prompt: '黄昏的暖色斜光，阴影渐长' },
@@ -696,18 +696,19 @@
       const scene = sceneExamples[sceneType.value]
       const period = requestedPeriod()
       imageTime.disabled = !scene.sky
+      if (!scene.sky) imageTime.value = 'base'
       const style = backgroundForm.elements.namedItem('image-style').value
       const light = element('image-light').value
       const extra = element('extra-prompt').value.trim()
       element('composed-prompt').value = [
-        scene.composition, scene.sky && periods[period].prompt,
+        scene.composition, periods[period].prompt,
         element('request-sky').checked && '仅镂空可见的天空，保留地面、山脊、远处建筑、树枝、屋顶、室内和窗框',
         style, light, extra, '宽幅视觉小说背景，空景，无文字',
       ].filter(Boolean).join('。') + '。'
       const available = library[sceneType.value].has(period)
       element('sky-request-note').hidden = available || !element('request-sky').checked
       element('image-time-note').textContent = !scene.sky
-        ? '无窗室内，所有时段共用同一张图。'
+        ? '封闭场景使用通用底图，按现场光源绘制。'
         : available
         ? `「${periods[period].name}」已有素材，可以直接使用。`
         : period === 'base' ? '一张底图可用在多个时段。' : `保存后优先在${periods[period].name}匹配这张图。`
@@ -882,7 +883,7 @@
 
     /** 打开当前地点的生图配置，默认跟随剧情时段。 */
     function openBackgroundForm() {
-      element('request-sky').checked = true
+      element('request-sky').checked = Boolean(sceneExamples[activeScene].sky)
       sceneType.value = activeScene
       imageTime.value = 'follow'
       renderPrompt()
@@ -1044,6 +1045,9 @@
       renderMatchedArt()
     })
 
+    sceneType.addEventListener('input', () => {
+      element('request-sky').checked = Boolean(sceneExamples[sceneType.value].sky)
+    })
     backgroundForm.addEventListener('input', renderPrompt)
     demoScene.addEventListener('input', () => {
       activeScene = demoScene.value

@@ -156,10 +156,6 @@ export function getSceneImageJob(gameId: string, id: string): Promise<ImageJob> 
 export function scenePreviewUrl(gameId: string, id: string): string {
   return `${apiRoot}${scenePath(gameId)}/jobs/${encodeURIComponent(id)}/preview`
 }
-/** 生成当地素材图片地址。 @param gameId 游戏存档标识 @param id 已保存的素材标识 */
-export function sceneAssetUrl(gameId: string, id: string): string {
-  return `${apiRoot}${scenePath(gameId)}/assets/${encodeURIComponent(id)}/image`
-}
 /** 保存或改绑背景。 @param gameId 游戏存档标识 @param id 任务或素材标识 @param binding 玩家输入 @param generated 是否保存生成任务 */
 export function saveSceneBinding(gameId: string, id: string, binding: SceneBinding, generated: boolean): Promise<SceneAsset> {
   const encoded = encodeURIComponent(id)

@@ -138,6 +138,10 @@ export interface ImageLibrary {
 }
 /** 当前场景与同世界书的素材。 */
 export interface SceneBackground {
+  libraryId: string
+  backgroundLibraryId: string
+  manualSelection: boolean
+  skyVisible: boolean
   sceneContextId: string
   sceneType: string | null
   prompt: string
@@ -166,7 +170,9 @@ export interface ImageJob {
 /** 提交生成请求前确认的绘图描述和标识。 */
 export interface SceneGeneration { requestId: string; sceneContextId: string; prompt: string; period: ScenePeriod; requestSky: boolean }
 /** 玩家发起的场景匹配选择。 */
-export interface SceneSelection { sceneContextId: string; sceneType?: string; assetId?: string }
+/** 手选素材的来源库和库内图片标识。 */
+export interface AssetRef { libraryId: string; assetId: string }
+export interface SceneSelection { sceneContextId: string; sceneType?: string; manual?: AssetRef }
 /** 背景名称、类型和默认项设置。 */
 export interface SceneBinding { name: string; sceneType: string; makeDefault: boolean; period: ScenePeriod; skyMask: SkyMask | null }
 /** 只读的存档上下文，开场没有回合标识和玩家输入。 */

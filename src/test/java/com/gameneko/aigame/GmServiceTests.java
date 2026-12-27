@@ -11,6 +11,9 @@ import com.gameneko.aigame.application.port.GameRepository.Correction;
 import com.gameneko.aigame.application.port.GameRepository.Narration;
 import com.gameneko.aigame.application.port.GameRepository.TurnEntry;
 import com.gameneko.aigame.application.port.GameRepository.TurnInput;
+import com.gameneko.aigame.content.ContentCatalog;
+import com.gameneko.aigame.content.WorldContentException;
+import com.gameneko.aigame.content.WorldDefinition;
 import com.gameneko.aigame.engine.ActionIntent;
 import com.gameneko.aigame.engine.CharacterProfile;
 import com.gameneko.aigame.engine.ConfirmedEvent;
@@ -40,6 +43,8 @@ import java.util.Queue;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** 使用确定性问答模型和真实文件存档验证隔离与确认。 */
 class GmServiceTests {
@@ -49,19 +54,38 @@ class GmServiceTests {
     private final UUID turn = UUID.randomUUID();
     private FileGameRepository repository;
     private GmService service;
+    private final ContentCatalog content = mock(ContentCatalog.class);
+    private String consultationInput;
 
     /** 构造一个错误代答的已归档回合。 */
     @BeforeEach
     void prepare() {
         repository = new FileGameRepository(mapper, root, new ClasspathGameStateTypeResolver());
+        when(content.world("isekai_grey")).thenReturn(new WorldDefinition("isekai_grey", "1.0", "灰烬界", "明砂遇水会发光。"));
         service = new GmService(repository, new GameSaveService(repository),
-                new NarrativeApplicationService(repository, null, null, null),
-                new GmConsultation((stage, instruction, input) -> replies.remove()), mapper);
+                new NarrativeApplicationService(repository, content, null, null), content,
+                new GmConsultation((stage, instruction, input) -> {
+                    consultationInput = input;
+                    return replies.remove();
+                }), mapper);
         WorldState world = new WorldState("isekai_grey", "1.0", 0, "灰烬界", null,
                 "白栎镇", "forest", null, 1, "清晨", Map.of(), "", List.of(), List.of(), Map.of(), List.of());
         GameInstance<?> before = GameInstance.narrativeOnly("demo", world);
         repository.saveOpening(before, new Narration("初见。", List.of(), false));
         append(before, turn);
+    }
+
+    /** 模拟问答回复，核对设定按本局读取，目录缺失时不会阻断对原文的咨询。 */
+    @Test
+    void includesWorldSettingWithoutRequiringIt() throws Exception {
+        replies.add(mapper.createObjectNode().put("kind", "ANSWER").put("answer", "说明"));
+        service.ask("demo", question(1));
+        assertEquals("明砂遇水会发光。", mapper.readTree(consultationInput).path("worldSetting").asText());
+        when(content.world("isekai_grey")).thenThrow(new WorldContentException("世界书已删除"));
+        replies.add(mapper.createObjectNode().put("kind", "ANSWER").put("answer", "仅依据原文"));
+        service.ask("demo", question(1));
+        assertNull(mapper.readTree(consultationInput).path("worldSetting").textValue());
+        assertEquals(1, repository.load("demo").orElseThrow().revision());
     }
 
     /** 提交测试回合。@param before 初态 @param id 回合标识 */

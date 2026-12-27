@@ -221,7 +221,9 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         + "实际行动须提交一次合法战斗动作。仅咨询或无法执行时先用 needs_input，不占回合。"
                         + "本动作消耗 1 AP 和本回合的行动机会，不施加伤害或状态。引擎自动轮转，确认后结合玩家原文描写行动与回应。"
                         + "涉及战术观察、攻击、技能、道具等规则效果时，使用相应的结构化动作。", List.of()),
-                new SupportedAction("register_npc", "仅登记尚未登记且需要持续互动的 NPC，不提供库存或初始金额。已有商人沿用原 npcId，到货或新增商品不重复登记。", List.of(
+                new SupportedAction("register_npc", "仅登记尚未登记且需要持续互动的 NPC。临时带路、同行或提供线索本身不要求登记，"
+                        + "不要用登记人物代替玩家要求的出发或探索。涉及正式委托、交易时仍遵循对应动作的登记前提。"
+                        + "不提供库存或初始金额。已有商人沿用原 npcId，到货或新增商品不重复登记。", List.of(
                         new SupportedAction.Parameter("npcId", "text", "人物 ID", true),
                         new SupportedAction.Parameter("npcType", "text", builtIn ? "叙事人物类别，默认 other" : "世界人物素材类别", !builtIn),
                         new SupportedAction.Parameter("name", "text", "人物名称", true))),

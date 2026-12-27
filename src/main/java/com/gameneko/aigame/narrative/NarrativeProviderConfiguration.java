@@ -85,8 +85,7 @@ public class NarrativeProviderConfiguration {
             2. "action": %s
             3. "options": an array of short strings, each a suggested next action for the player (each at most %d characters, including punctuation).
             4. "updates": %s%s
-            Output length guidance and structural limits:
-            - narration: for story scenes normally 300 to 600 Chinese characters, opening scenes may use up to 1000. Important dialogue or scene transitions may extend to 1000.
+            Structural limits:
             - options: 1 to %d items with text. %s
             Start the reply immediately with `{"narration":` and end with `}`. Output only the JSON object, with no Markdown or leading whitespace.
             """;

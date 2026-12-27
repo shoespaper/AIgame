@@ -8,6 +8,8 @@ import com.gameneko.aigame.application.port.GameRepository.History;
 import com.gameneko.aigame.application.port.GameRepository.Kind;
 import com.gameneko.aigame.application.port.GameRepository.Narration;
 import com.gameneko.aigame.application.port.GameRepository.TurnEntry;
+import com.gameneko.aigame.content.ContentCatalog;
+import com.gameneko.aigame.content.WorldContentException;
 import com.gameneko.aigame.engine.ConfirmedEvent;
 import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.engine.GameState.Repair;
@@ -31,6 +33,7 @@ public final class GmService {
     private final GameRepository repository;
     private final GameSaveService saves;
     private final NarrativeApplicationService turns;
+    private final ContentCatalog content;
     private final GmConsultation model;
     private final ObjectMapper mapper;
     private final LinkedHashMap<UUID, Pending> pending = new LinkedHashMap<>();
@@ -39,14 +42,16 @@ public final class GmService {
      * @param repository 存档与锁
      * @param saves 读取同一修订的状态及时间线
      * @param turns 正文回合生命周期
+     * @param content 按本局世界标识读取世界设定的目录
      * @param model 问答协议
      * @param mapper 序列化只读上下文
      */
     public GmService(GameRepository repository, GameSaveService saves, NarrativeApplicationService turns,
-                     GmConsultation model, ObjectMapper mapper) {
+                     ContentCatalog content, GmConsultation model, ObjectMapper mapper) {
         this.repository = repository;
         this.saves = saves;
         this.turns = turns;
+        this.content = content;
         this.model = model;
         this.mapper = mapper;
     }
@@ -92,6 +97,12 @@ public final class GmService {
         context.put("day", world.day());
         context.put("time", world.time());
         context.put("location", world.location());
+        try {
+            context.put("worldSetting", content.world(instance.worldId()).descriptionHint());
+        } catch (WorldContentException missing) {
+            // 世界书删除或暂时无法读取时，仍可根据本局记录答疑。
+            context.put("worldSetting", world.settingDescription());
+        }
         context.put("character", instance.character());
         context.put("currentPlayerState", instance.rulesetState());
         if (turn != null) {

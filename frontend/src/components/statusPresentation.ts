@@ -197,6 +197,7 @@ function battleSentence(event: JsonMap, actor: string, target: string): string {
     case 'DODGE': return `${actor}准备闪避。`
     case 'CHARGE': return `${actor}正在蓄力。`
     case 'REST': return `${actor}休息了一回合。`
+    case 'RETREAT': return event.outcome === 'ESCAPED' ? `${actor}撤出了战斗。` : ''
     case 'FOCUS': return `${actor}集中精神。`
     case 'WAIT':
     case 'NARRATIVE': return ''
@@ -211,6 +212,9 @@ function battleSentence(event: JsonMap, actor: string, target: string): string {
     return damage ? `${action}，虽然失手，仍对${target}造成了 ${damage} 点伤害。` : `${action}，但没能命中${target}。`
   }
   if (damage) {
+    if (event.action === 'SPECIAL' && !event.power && event.outcome === 'SUCCESS') {
+      return `${action}，对敌方合计造成 ${damage} 点伤害。`
+    }
     const verb = event.outcome === 'CRITICAL' ? '击中了弱点，' : move ? '，' : ''
     return `${action}${verb}对${target}造成了 ${damage} 点伤害。`
   }
@@ -224,11 +228,11 @@ function battleSentence(event: JsonMap, actor: string, target: string): string {
 
 /** 按 AP 战斗规则展示实际参战者，只读取已公开的战术提示。
  * @param state 服务端返回的 AP 规则状态，可为空
+ * @param includeEnded 是否读取刚结束的战场以播放末轮
  */
-export function parseApBattle(state: JsonMap | null) {
+export function parseApBattle(state: JsonMap | null, includeEnded = false) {
   const battle = asMap(asMap(state?.systems)?.battle)
-  if (battle?.active !== true) return null
-  const actorId = asStr(asList(battle.turnOrder)[asNum(battle.turnIndex, -1)])
+  if (!battle || (!includeEnded && battle.active !== true)) return null
   const tactics = asMap(battle.tactics)
   const units = asList(battle.combatants).flatMap(entry => {
     const unit = asMap(entry)
@@ -240,25 +244,37 @@ export function parseApBattle(state: JsonMap | null) {
     const charging = charge ? { cue: asStr(charge.cue), round: asNum(charge.releaseRound) } : null
     if (tactic?.weakness === 'READY') effects.push('弱点已发现 · 普攻命中暴击')
     return [{
-      id, charging, silhouette: asStr(tactic?.silhouette, 'wolf'), name: asStr(unit.name), player: unit.player, acting: id === actorId, effects,
+      id, charging, silhouette: asStr(tactic?.silhouette, 'wolf'), name: asStr(unit.name), player: unit.player,
+      defending: unit.defending === true, effects,
       hp: asNum(unit.hp), maxHp: asNum(unit.maxHp),
       sp: asNum(unit.sp), maxSp: asNum(unit.maxSp),
       ap: asNum(unit.currentAp), maxAp: asNum(unit.maxAp),
     }]
   })
   const log = asList(battle.log).map(asMap)
-  const surveyed = log.some(event => event?.actorId === 'player' && event.action === 'INSPECT')
-  const lastAction = log.map(event => asStr(event?.actorId)).lastIndexOf(actorId)
+  const playerId = units.find(unit => unit.player)?.id
+  if (!playerId) return null
+  const surveyed = log.some(event => event?.actorId === playerId && event.action === 'INSPECT')
+  const lastAction = log.map(event => asStr(event?.actorId)).lastIndexOf(playerId)
   const feedback = lastAction < 0 ? [] : log.slice(lastAction).flatMap(event => {
     if (!event) return []
     const actor = units.find(unit => unit.id === event.actorId)
     const target = units.find(unit => unit.id === event.targetId)
     if (!actor || !target) return []
     const text = battleSentence(event, actor.name, target.name)
-    return text ? [{ actorId: actor.id, text }] : []
+    return text ? [{
+      actorId: actor.id, targetId: target.id, text, action: asStr(event.action), outcome: asStr(event.outcome),
+      damage: asNum(event.damage), healing: asNum(event.healing), spirit: asNum(asMap(event.itemUse)?.spRecovery),
+      collective: event.action === 'SPECIAL' && !event.power && event.outcome === 'SUCCESS' && !!event.damage,
+    }] : []
   })
-  return { round: asNum(battle.round), units, feedback, surveyed }
+  return { round: asNum(battle.round), name: asStr(battle.encounterName), units, feedback, surveyed,
+    logSize: log.length, lastAction, result: asStr(battle.result) }
 }
+
+/** 只在当前提交收到新日志时暂存动作前后的展示快照。 */
+export type BattleView = NonNullable<ReturnType<typeof parseApBattle>>
+export interface BattlePlayback { id: string; before: BattleView; after: BattleView }
 
 /** 判断玩家是否已战败且生命耗尽。@param state 当前规则状态 */
 export function isApDefeated(state: JsonMap | null): boolean {

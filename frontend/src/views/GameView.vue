@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, sceneAssetUrl } from '../api/client'
 import type { EngineActionChoice, HistoryTurn, SceneAsset, ScenePeriod } from '../api/types'
@@ -7,6 +7,7 @@ import { useGameStore } from '../stores/game'
 import { useDisplaySettings } from '../stores/displaySettings'
 import { useNarrationPlayback } from '../components/useNarrationPlayback'
 import BattleStage from '../components/BattleStage.vue'
+import type { BattlePlayback } from '../components/statusPresentation'
 import ActionPopover from '../components/ActionPopover.vue'
 import ExchangeConfirmation from '../components/ExchangeConfirmation.vue'
 import { exchangeReceipt } from '../components/exchangePresentation'
@@ -48,16 +49,41 @@ const page = ref(0)
 const readingPane = ref<HTMLElement | null>(null)
 const pages = computed(() => paragraphs(store.narration?.narration ?? ''))
 const hasNext = computed(() => page.value + 1 < pages.value.length)
-const turnBusy = computed(() => gmWriting.value || store.acting || !!store.pendingTurn || store.rewinding)
+const playback = shallowRef<BattlePlayback | null>(null)
+const turnBusy = computed(() => !!playback.value || gmWriting.value || store.acting || !!store.pendingTurn || store.rewinding)
 const { solid, fading, playing, finish } = useNarrationPlayback(
   () => ({ text: pages.value[page.value] ?? '', receiptOnly: !!store.narration?.receiptOnly }),
   () => turnBusy.value || showHistory.value || store.game?.gameId !== gameId.value,
   followText,
 )
 const canAdvance = computed(() => !turnBusy.value && (playing.value || hasNext.value))
-const prompt = computed(() => store.acting ? '正在回应…' : store.pendingTurn ? '正在等待本轮确认。'
+const prompt = computed(() => playback.value ? '正在播放战斗结果…' : store.acting ? '正在回应…' : store.pendingTurn ? '正在等待本轮确认。'
   : !pages.value[page.value] ? '告诉 GM 你想做什么。' : '')
-const battle = computed(() => store.game?.rulesetId === 'ap' ? parseApBattle(store.game.rulesetState) : null)
+const battle = computed(() => playback.value?.before ??
+  (store.game?.rulesetId === 'ap' ? parseApBattle(store.game.rulesetState) : null))
+
+// 同步捕获提交回执，此时请求仍在途。最终描写和重连回执不会再次跨过原修订号。
+watch(() => store.game, (next, previous) => {
+  const request = store.pendingTurn
+  if (!next || !previous || next.gameId !== previous.gameId || store.loading) { playback.value = null; return }
+  if (!request?.choiceId || request.gameId !== next.gameId || next.gameId !== gameId.value ||
+      next.rulesetId !== 'ap' || previous.revision !== request.expectedRevision ||
+      next.revision <= previous.revision || showHistory.value || store.rewinding ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const before = parseApBattle(previous.rulesetState)
+  if (!before) return
+  const after = parseApBattle(next.rulesetState, true)
+  if (after?.feedback.length && after.lastAction === before.logSize) {
+    playback.value = { id: request.id, before, after }
+  }
+}, { flush: 'sync' })
+
+/** 仅结束当前序列，避免旧战场异步回调清除新回合。
+ * @param id 已结束的请求标识
+ */
+function finishBattlePlayback(id: string) {
+  if (playback.value?.id === id) playback.value = null
+}
 const battlePoints = computed(() => store.game?.rulesetId === 'ap' ? parseApBattlePoints(store.game.rulesetState) : null)
 const defeated = computed(() => store.game?.rulesetId === 'ap' && isApDefeated(store.game.rulesetState))
 const battleHint = computed(() => defeated.value ? '本场战败，未获得胜利奖励。可查看历史记录。'
@@ -311,6 +337,7 @@ async function restoreAnswer(id: string, text: string) {
 }
 
 watch(gameId, async (id, _, onCleanup) => {
+  playback.value = null
   error.value = ''
   answer.value = ''
   background.value = null
@@ -361,6 +388,7 @@ watch(gameId, async (id, _, onCleanup) => {
           <SceneArtwork v-if="background" class="stage-image" :src="sceneAssetUrl(gameId, background.id)"
             :period="backgroundPeriod" :sky-mask="background.skyMask" alt="" />
           <BattleStage :inert="showHistory" :battle="battle" :choices="store.game.actionChoices"
+            :playback="playback" :events="store.narration?.confirmedEvents" @finished="finishBattlePlayback"
             :female="store.game.character?.gender === '女'" :busy="turnBusy" :revision="store.game.revision" @execute="execute">
             <template #tools>
               <button ref="battleHistoryToggle" type="button" :aria-expanded="showHistory" aria-controls="game-history"
@@ -533,7 +561,8 @@ watch(gameId, async (id, _, onCleanup) => {
 .battle-label { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--accent); border-radius: 10px; color: var(--accent-strong); font: 11px/1.4 system-ui, sans-serif; vertical-align: middle; }
 .battle-rest-hint { margin: 0; color: var(--muted); font-size: 13px; }
 .novel-stage.fighting { flex-direction: column; align-items: stretch; justify-content: space-between; padding: 8px; gap: 8px; }
-.fighting .novel-narration { min-height: 96px; padding: 8px 13px; box-shadow: 0 5px 16px #07122040; }
+.fighting .novel-narration { min-height: 96px; padding: 10px 3%; border: 0; border-block: 1px solid #d7bb824f; border-radius: 0; color: #f4efde; }
+.fighting .narration-heading strong { color: #f5d797; letter-spacing: 2px; }
 .fighting .narration-heading { padding-right: 106px; font-size: 13px; flex-wrap: wrap; gap: 4px; }
 .fighting .advance-button { top: 4px; right: 8px; bottom: auto; }
 .fighting .narration-body { margin: 6px 0 0; }

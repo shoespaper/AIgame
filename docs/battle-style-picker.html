@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>松风岭 · 月下交锋</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#23303d,#0d1016 75%);color:#eae7df;font:14px/1.55 "Microsoft YaHei",sans-serif;min-height:100vh}
+main{width:min(1160px,96%);margin:auto;padding:2vh 0}
+header,footer,.bar,.plan,aside,nav,summary{display:flex;align-items:center;gap:12px}
+header{margin-bottom:16px;flex-wrap:wrap}
+header strong{letter-spacing:3px;margin-right:auto}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid #ffffff26;background:#ffffff06;padding:8px 14px;border-radius:5px}
+button:enabled:hover,button:focus-visible{border-color:var(--gold,#ffdc95);outline-offset:2px}
+header button[aria-pressed=true]{background:#f1ddbb;color:#241f18}
+label,footer{color:#adb8c6;font-size:13px}
+input{accent-color:#e2c187}
+article{--gold:#f5d797;--line:#d7bb824f;--base:#121a23;--ink:#f4efde;--dim:#bcc5cb;background:var(--base);color:var(--ink);border:1px solid var(--line);box-shadow:0 24px 65px #0006;display:grid;grid-template-areas:"bar" "stage" "story" "nav" "plan";overflow:hidden;border-radius:10px}
+.bar{grid-area:bar;padding:12px 2%;border-bottom:1px solid var(--line);letter-spacing:1px}
+.bar b,.story b,.plan b,nav svg{color:var(--gold)}
+.bar span{margin-right:auto}
+.bar button{padding:3px 8px;border-color:transparent;color:var(--dim)}
+.stage{grid-area:stage;position:relative;isolation:isolate;height:clamp(330px,47vh,520px);background:linear-gradient(#09111d80,transparent 50%,#09111ec9),url(sky-samples/lake.png) center 69%/cover,#8198ac}
+.stage:after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 75px #070e16a6;pointer-events:none;z-index:-1}
+.unit{position:absolute;width:22%;bottom:13%;padding:0;background:none;border:none;color:white;--hp:#ff8b78;--aura:#ffcb7a}
+#wolf{left:4%}
+#bat{left:31%;bottom:26%;width:18%}
+#hero{right:5%;width:25%;bottom:6%;--hp:#7ae3bf;--aura:#a0ebff}
+.stats{display:block;width:min(180px,100%);margin:auto;text-align:left;padding:7px 11px;background:#09111de8;border:1px solid #ffffff38;border-radius:5px;font-size:12px;font-variant-numeric:tabular-nums}
+.stats strong{display:block;letter-spacing:1px;font-size:15px}
+.stats i{display:block;margin:5px 0;height:5px;background:#ffffff30}
+.stats u{display:block;height:100%;background:var(--hp);transition:width .4s;box-shadow:0 0 8px var(--hp)}
+.stats em{display:block;color:#ffc07d;font-style:normal}
+.body{display:block;position:relative;margin:auto;width:min(100%,23vh);aspect-ratio:1}
+#hero .body{width:min(100%,27vh)}
+#bat .body{width:min(95%,20vh)}
+.body:before{content:"";position:absolute;inset:82% 5% 6%;background:#03061280;border-radius:50%;box-shadow:0 0 10px #0008}
+#hero .body:before{top:91%;bottom:-2%}
+#bat .body:before{transform:translateY(155%)}
+.sprite{display:block;width:100%;height:100%;background:url(battle-silhouettes.png) var(--pos)/300% 300%;filter:drop-shadow(0 0 3px #cfeaffaa);transform-origin:bottom;animation:breathe 3s ease-in-out infinite alternate}
+#bat .sprite{animation:float 2s ease-in-out infinite alternate}
+.unit[aria-pressed=true] .stats{border-color:#ffdb8a}
+.unit[aria-pressed=true] .stats strong:before{content:"◆ ";color:#ffdb8a}
+.unit[aria-pressed=true] .body:before{outline:2px solid #ffd88b;box-shadow:0 0 18px #ffcf68}
+.unit:hover .sprite{filter:drop-shadow(0 0 7px white)}
+.story{grid-area:story;padding:12px 3%;background:linear-gradient(100deg,#ffffff08,transparent);border-block:1px solid var(--line);font-size:16px;line-height:1.8;min-height:96px}
+.story div{font-size:13px;color:var(--dim);margin-bottom:5px}
+.story b{margin-right:14px;letter-spacing:2px}
+nav{grid-area:nav;padding:14px 2%;gap:8px;display:grid;grid-template-columns:repeat(8,1fr)}
+nav button{display:flex;justify-content:center;align-items:center;gap:8px;padding:12px 2px;border-color:var(--line);font-weight:bold}
+svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+nav button[aria-pressed=true],.primary{background:var(--gold);color:var(--base)}
+nav button[aria-pressed=true] svg{color:inherit}
+.plan{grid-area:plan;padding:10px 2%;border-top:1px solid var(--line);min-height:67px;background:#0002}
+.plan div{flex:1}
+.plan small{display:block;color:var(--dim);font-size:13px}
+.primary{font-weight:bold;white-space:nowrap;padding:10px 24px}
+.primary:hover{filter:brightness(1.12)}
+button:disabled{cursor:default}
+footer{margin-top:14px;justify-content:space-between;flex-wrap:wrap}
+@keyframes breathe{to{transform:scaleY(.976)}}
+@keyframes float{to{transform:translateY(-9%)}}
+.fx{position:absolute;pointer-events:none;z-index:9;translate:-50% -50%;color:#fff5cb;text-shadow:0 2px 5px #12121e,0 0 10px currentColor;font:bold 34px Georgia,"Microsoft YaHei";white-space:nowrap}
+.fx svg{width:100px;height:100px;filter:drop-shadow(0 0 10px currentColor);stroke-width:1}
+.slash{height:7px;width:min(250px,38vw);background:white;clip-path:polygon(0 50%,55% 0,100% 50%,45% 100%);box-shadow:0 0 16px currentColor}
+.spark{width:4px;height:12px;background:currentColor;box-shadow:0 0 9px currentColor}
+dialog{background:#18222d;color:white;width:min(420px,90%);border:1px solid #b29260;padding:24px;line-height:1.9}
+dialog::backdrop{background:#060914bb}
+@media(max-width:950px){
+nav{grid-template-columns:repeat(4,1fr);padding:8px;gap:5px}
+nav button{flex-direction:row;clip-path:none;padding:8px 0;gap:4px}
+}
+@media(max-width:650px){
+header{gap:6px}header strong{width:100%}header button{padding:6px 8px}
+.bar{gap:4px;letter-spacing:0;font-size:12px}.bar button{padding:3px}
+.stage{height:328px}
+.unit,#bat{width:33%;bottom:auto;top:5%}
+#wolf{left:2%}#bat{left:39%}
+#hero{width:69%;display:flex;align-items:end;top:auto;bottom:4%;right:2%}
+#hero .body{width:51%}
+#hero .stats{width:49%}
+.stats{font-size:11px;padding:5px}.stats strong{font-size:13px}
+.story{font-size:14px;min-height:90px}
+.plan{padding:9px;gap:6px}.primary{padding:9px}
+nav svg{width:18px}nav button{font-size:13px}
+}
+.stage{overflow:hidden}
+.art{position:absolute;inset:0;pointer-events:none;z-index:5;transform-origin:center;display:block}
+.art svg{display:block;width:100%;height:100%;overflow:visible;stroke-width:1.3}
+.guard{left:-42%;right:42%;color:#aff5ff;filter:drop-shadow(0 0 7px #259cff)}
+.seal{top:78%;height:33%;filter:drop-shadow(0 0 5px currentColor)}
+.mote{inset:auto;width:9%;height:9%;filter:drop-shadow(0 0 4px currentColor)}
+.wind{color:#ffe5a6;filter:drop-shadow(0 0 3px #ffb568)}
+.samples button{font-size:13px}
+.quiet *{animation:none!important;transition:none!important}
+</style>
+<main>
+<header><strong>月下交锋</strong><div class="samples">动效预览　<button data-demo="defend">护盾</button> <button data-demo="item">治疗</button> <button data-demo="rest">休息</button> <button data-demo="escape">撤退</button></div><label><input id="quiet" type="checkbox"> 减少动态</label></header>
+<article>
+<div class="bar"><b>松风岭 · 湖畔</b><span>第 03 轮　我方行动</span><button id="history">历史记录</button><button id="ask">询问 GM</button></div>
+<section class="stage" aria-label="战场"></section>
+<section class="story" aria-live="polite"><div><b>GM</b><span id="report"></span></div><span id="line"></span></section>
+<nav aria-label="行动"></nav>
+<section class="plan"><div><b id="title"></b><small id="hint"></small></div><button id="reset">重置</button><button class="primary" id="go">确认执行</button></section>
+</article>
+<footer><span>点击上方预览可直接重播，战场下方指令仍需确认。</span><span>单回合演示 · 不连接服务，不写存档</span></footer>
+<dialog><p></p><form method="dialog"><button>返回战场</button></form></dialog>
+</main>
+<script>
+/** 获取界面元素。@param selector CSS 选择器 */
+const el=selector=>document.querySelector(selector)
+const stage=el('.stage'),article=el('article'),menu=el('nav'),go=el('#go'),quiet=el('#quiet')
+const actors={
+ wolf:{name:'灰脊狼',pos:'100% 0',hp:32,max:42,ap:'4/6'},
+ bat:{name:'夜翼蝠',pos:'100% 50%',hp:18,max:24,ap:'3/5'},
+ hero:{name:'伊芙 · 我方',pos:'50% 0',hp:46,max:60,ap:'5/8'}
+}
+const actions={
+ attack:['攻击','普通攻击','M3 21l6-6m-5-3 8 8M8 14 17 3l4-1-1 5-10 9',12],
+ skill:['技能','霜刃 · 消耗 2 SP','M12 2v20M3 7l18 10M3 17 21 7M8 4l4 3 4-3M8 20l4-3 4 3',17],
+ item:['物品','饮用治疗药剂 × 1','M9 3h6M10 3v6L5 15q-2 6 4 6h6q6 0 4-6l-5-6V3M6 14q3-2 6 0t6 0M12 15v4m-2-2h4'],
+ special:['险攻','险攻 · 失手也会消耗回合','M12 2 3 12l9 10 9-10zM12 7v6m0 3v1',20],
+ defend:['防御','架盾 · 减轻本轮伤害','M12 2 3 6v6q1 6 9 10 8-4 9-10V6zM12 6l2 4 4 1-4 1-2 5-2-5-4-1 4-1z'],
+ inspect:['观察','观察战场 · 解锁特殊行动','M2 12Q12-2 22 12 12 26 2 12M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0'],
+ rest:['休息','短暂休息 · 恢复行动点','M17 3A10 10 0 1 0 21 17 10 10 0 0 1 17 3Z'],
+ escape:['撤退','沿栈桥撤出 · 消耗 2 AP','M2 8h7M1 12h6M3 16h6M9 4l8 8-8 8 3-8zM15 4l8 8-8 8']
+}
+let target='wolf',action='attack',busy=false,done=false,surveyed=false,run=0
+/** 绘制指令图标。@param key 动作标识 */
+function icon(key){return '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+actions[key][2]+'"/></svg>'}
+/** 更新状态条。@param id 单位标识 @param hp 剩余生命 @param ap 行动点文本 @param sp 剩余精神 */
+function stats(id,hp,ap=actors[id].ap,sp=8){
+ const a=actors[id]
+ el('#'+id+' .stats').innerHTML='<strong>'+a.name+'</strong><i><u style="width:'+100*hp/a.max+'%"></u></i>HP '+hp+'/'+a.max+'　AP '+ap+(id==='hero'?'<br>SP '+sp+'/12':id==='wolf'&&hp?' <em>◆ 蓄力 · 第 4 轮释放</em>':'')
+}
+/** 刷新选中指令和目标，保留确认前的改选机会。 */
+function preview(){
+ for(const b of document.querySelectorAll('[data-demo]'))b.setAttribute('aria-pressed',b.dataset.demo===action)
+ for(const id of ['wolf','bat'])el('#'+id).setAttribute('aria-pressed',id===target)
+ for(const button of menu.children)button.setAttribute('aria-pressed',button.dataset.key===action)
+ const locked=action==='special'&&!surveyed
+ el('#title').textContent=locked?'特殊行动尚未解锁':actions[action][1]+(actions[action][3]||action==='inspect'?'　→ '+actors[target].name:'')
+ el('#hint').textContent=locked?'先观察战场，再选择险攻。':'占用一回合 · 确认前可改选'
+ go.textContent=locked?'改选观察':'确认执行'
+}
+/** 恢复示例初态。@param keep 是否保留观察后的解锁示例 */
+function reset(keep=false){
+ run++;busy=done=go.disabled=false;surveyed=keep;action=keep?'special':'attack'
+ stage.replaceChildren();menu.replaceChildren()
+ for(const [id,a] of Object.entries(actors)){
+  const unit=document.createElement('button')
+  unit.id=id;unit.className='unit';unit.style.setProperty('--pos',a.pos)
+  unit.innerHTML='<span class="stats"></span><span class="body"><span class="sprite"></span></span>'
+  unit.onclick=()=>{if(id==='hero')action='attack';else target=id;preview()}
+  stage.append(unit);stats(id,a.hp)
+ }
+ for(const key of Object.keys(actions)){
+  const button=document.createElement('button')
+  button.dataset.key=key;button.innerHTML=icon(key)+(key==='special'&&!surveyed?'特殊行动':actions[key][0])
+  button.onclick=()=>{action=key;preview()};menu.append(button)
+ }
+ el('#report').textContent=keep?'已观察 · 险攻可用':'灰脊狼正在蓄力　·　夜翼蝠造成 4 点伤害'
+ el('#line').textContent='木板在脚下轻轻一颤。灰脊狼压低前爪，喉间滚过一声低吼。你握紧剑柄，听见头顶又一次响起振翅声。'
+ preview()
+}
+/** 播放一次动作。@param node 动画节点 @param frames 关键帧 @param ms 时长毫秒 */
+function animate(node,frames,ms){
+ if(quiet.checked)return
+ return node.animate(frames,{duration:ms,easing:'ease-out'})
+}
+/** 在单位中心生成临时特效。@param id 单位标识 @param html 图标或示例文字 @param color 颜色 @param kind 样式名 @param frames 关键帧 @param ms 毫秒 */
+function effect(id,html,color,kind,frames,ms){
+ if(quiet.checked)return
+ const rect=el('#'+id+' .body').getBoundingClientRect(),base=stage.getBoundingClientRect()
+ const node=document.createElement('span')
+ node.className='fx '+kind;node.innerHTML=html
+ Object.assign(node.style,{left:rect.left+rect.width/2-base.left+'px',top:rect.top+rect.height/2-base.top+'px',color})
+ stage.append(node)
+ animate(node,frames,ms).onfinish=()=>node.remove()
+}
+/** 按当前方案调整停顿。@param ms 基准毫秒 */
+function delay(ms){return new Promise(resolve=>setTimeout(resolve,quiet.checked?0:ms))}
+/** 沿目标方向突进并复位。@param from 行动单位标识 @param to 受击单位标识 */
+function dash(from,to){
+ const body=el('#'+from+' .body'),a=body.getBoundingClientRect(),b=el('#'+to+' .body').getBoundingClientRect()
+ const guarding=action==='defend'&&to==='hero'
+ const scale=guarding?1:.66
+ const x=(b.left+b.width/2-a.left-a.width/2)*scale-(guarding?b.width*.42+a.width*.25:0),y=(b.top+b.height/2-a.top-a.height/2)*scale
+ const node=body
+ el('#'+from).style.zIndex=3
+ const motion=animate(node,[{translate:'0px'},{translate:-x*.08+'px 0',offset:.22},{translate:x+'px '+y+'px',offset:.44},{translate:x+'px '+y+'px',offset:.59},{translate:'0px'}],570)
+ if(motion)motion.onfinish=()=>node.closest('.unit').style.zIndex=''
+}
+/** 表现命中或格挡。@param id 目标标识 @param value 伤害值 @param color 特效颜色 */
+function hit(id,value,color){
+ const body=el('#'+id+' .body')
+ animate(body,[{filter:'brightness(4)',translate:'-7px'},{translate:'8px'},{translate:'-4px'},{translate:'0px',filter:'brightness(1)'}],260)
+ for(const deg of (action==='skill'||action==='special')&&id!=='hero'?[-40,40]:[id==='hero'?38:-38]){
+  effect(id,'',color,'slash',[{transform:'rotate('+deg+'deg) scaleX(0)'},{transform:'rotate('+deg+'deg) scaleX(1)',offset:.3},{transform:'rotate('+deg+'deg) scaleX(1.3)',opacity:0}],320)
+ }
+ for(let n=0;n<14;n++){
+  const rot='rotate('+n*137+'deg)'
+  effect(id,'',color,'spark',[{transform:rot},{transform:rot+' translateY('+(45+n*5)+'px)',opacity:0}],300+n*15)
+ }
+ effect(id,'−'+value,color,'',[{transform:'scale(.4)'},{transform:'translateY(-33px) scale(1.4)',offset:.25},{transform:'translateY(-80px)',opacity:0}],850)
+}
+/** 在角色局部坐标中绘制一层临时矢量动画。
+ * @param kind 样式类名 @param paths 图形内容，使用 100 单位画布
+ * @param frames 动画关键帧 @param ms 持续毫秒 @param lag 延迟毫秒
+ * @param style 图层位置和颜色
+ */
+function layer(kind,paths,frames,ms,lag=0,style={}){
+ if(quiet.checked)return
+ const node=document.createElement('span')
+ node.className='art '+kind
+ node.setAttribute('aria-hidden','true')
+ node.innerHTML='<svg viewBox="0 0 100 100" preserveAspectRatio="none">'+paths+'</svg>'
+ Object.assign(node.style,style)
+ el('#hero .body').append(node)
+ node.animate(frames,{duration:ms,delay:lag,fill:'both'}).onfinish=()=>node.remove()
+}
+/** 展开冰蓝盾面，保留至敌方撞击。 */
+function guard(){
+ const facets=Array.from({length:12},(_,n)=>'<path transform="rotate('+n*30+' 50 50)" d="M47 9 50 2 53 9 50 7Z" fill="#ffe7a2" stroke="none"/>').join('')
+ layer('guard',`
+  <defs><radialGradient id="ice"><stop stop-color="#e4ffff" stop-opacity=".85"/><stop offset=".4" stop-color="#2a93ff" stop-opacity=".3"/><stop offset=".89" stop-color="#1765b7" stop-opacity=".7"/><stop offset="1" stop-color="#c1fcff"/></radialGradient></defs>
+  <circle cx="50" cy="50" r="45" fill="url(#ice)" stroke-width=".6"/>
+  <circle cx="50" cy="50" r="40" stroke-dasharray="8 2 1 2" stroke-width=".7"/>${facets}
+  <path d="M50 12Q62 22 80 23L77 52Q74 72 50 86Q26 72 23 52L20 23Q38 22 50 12Z" fill="#103b72aa" stroke="#fff2bb" stroke-width="2"/>
+  <path d="M50 18 74 27 72 51Q70 66 50 79L28 51 26 27Z" fill="#78dbff55"/>
+  <path d="M50 19V78L29 51 27 28Z" fill="#a3ecff55" stroke="none"/>
+  <path d="M50 24 55 42 73 46 55 51 50 70 45 51 27 46 45 42Z" fill="#fff1b7" stroke="white"/>
+  <path d="M50 37 56 46 50 55 44 46Z" fill="#198ed6"/>`,
+  [{transform:'scale(.1) rotateY(80deg)',opacity:0},{transform:'scale(1.1) rotateY(30deg)',opacity:1,offset:.21},{transform:'scale(.95) rotateY(35deg)',offset:.32},{transform:'scale(.95) rotateY(35deg)',offset:.64},{transform:'translateX(7%) scale(.88) rotateY(30deg)',offset:.69},{transform:'scale(1.04) rotateY(30deg)',opacity:1,offset:.82},{transform:'scale(1.15)',opacity:0}],1360)
+}
+/** 在盾面触点放出冲击环和向外飞溅的晶片。 */
+function block(){
+ layer('guard','<circle cx="50" cy="50" r="44" stroke="white" stroke-width="3" fill="#aefbff66"/>',[{transform:'scale(.2)'},{transform:'scale(1.5)',opacity:0}],390)
+ for(let i=0;i<16;i++){
+  const angle=i*22.5,dir='rotate('+angle+'deg)'
+  layer('mote','<path d="M50 0 85 65 50 100 20 55Z" fill="currentColor"/>',[{transform:dir},{transform:dir+' translateY(-570%) scale(.2)',opacity:0}],320+i*12,0,{left:'1%',top:'44%',color:i%3?'#b8fbff':'#ffdd90'})
+ }
+ effect('hero','格挡 −1','#b2faff','',[{transform:'translate(-20%,0) scale(.6)'},{transform:'translate(-20%,-32px)',offset:.26},{transform:'translate(-20%,-80px)',opacity:0}],850)
+}
+/** 生命使用叶片与花瓣，行动点使用金色星芒。@param healing 是否恢复生命 */
+function recover(healing){
+ const color=healing?'#7dffb6':'#ffda7e'
+ const petals=Array.from({length:8},(_,i)=>'<path transform="rotate('+i*45+' 50 50)" d="M50 50Q27 31 50 10Q73 31 50 50Z" fill="currentColor" fill-opacity=".13"/>').join('')
+ layer('seal','<g transform-origin="50 50"><animateTransform attributeName="transform" type="rotate" from="0" to="100" dur="1.3s"/><circle cx="50" cy="50" r="48" stroke-width="2"/><circle cx="50" cy="50" r="43" stroke-dasharray="2 4"/>'+petals+'</g>',[{transform:'scale(.2)',opacity:0},{transform:'scale(1.25)',opacity:1,offset:.3},{opacity:1,offset:.7},{transform:'scale(1.45)',opacity:0}],1220,0,{color})
+ layer('',`<defs><linearGradient id="rise" x2="0" y2="1"><stop stop-color="${color}" stop-opacity="0"/><stop offset="1" stop-color="${color}" stop-opacity=".65"/></linearGradient></defs><path d="M5 0H95L84 92Q50 104 16 92Z" fill="url(#rise)" stroke="none"/>`,[{transform:'scaleY(.05)',opacity:0},{transform:'scaleY(1)',opacity:1,offset:.45},{opacity:0}],1050,0,{transformOrigin:'bottom'})
+ for(let i=0;i<22;i++){
+  const leaf=healing&&i%2
+  const shape=leaf?'<path fill="currentColor" d="M8 88Q-8 18 95 5Q90 94 8 88Z"/><path stroke="white" stroke-width="5" d="M8 88Q38 48 70 32"/>':'<path fill="currentColor" d="M50 0Q55 45 100 50Q55 55 50 100Q45 55 0 50Q45 45 50 0Z"/>'
+  const x=Math.sin(i*4)*190
+  layer('mote',shape,[{transform:'scale(0)',opacity:0},{transform:'translate('+x+'%,-310%) rotate(40deg)',opacity:1,offset:.35},{transform:'translate('+(-x)+'%,-'+(690+i%5*95)+'%) rotate(140deg) scale(.35)',opacity:0}],760+i%4*80,i*17,{left:(7+i*37%80)+'%',top:'87%',color:i%3?color:'#fffbe0'})
+ }
+}
+/** 先压低重心再向右撤离，风痕和扬尘留在起步位置。 */
+function retreat(){
+ const sprite=el('#hero .sprite')
+ for(let i=0;i<3;i++){
+  const ghost=sprite.cloneNode()
+  ghost.setAttribute('aria-hidden','true')
+  Object.assign(ghost.style,{position:'absolute',inset:0,animation:'none',filter:'sepia(1) brightness(2.5)'})
+  sprite.parentNode.append(ghost)
+  ghost.animate([{transform:'translateX(0) scaleX(-1)',opacity:0},{opacity:.46,offset:.15},{transform:'translateX('+(28+26*i)+'%) scaleX(-1)',opacity:0}],{delay:240+i*85,duration:520,fill:'both'}).onfinish=()=>ghost.remove()
+ }
+ animate(sprite,[{transform:'scaleX(-1)',opacity:1},{transform:'translateX(-6%) scale(-1,.88)',offset:.28},{transform:'translate(75%,-8%) scaleX(-1)',opacity:1,offset:.62},{transform:'translateX(165%) scaleX(-1)',opacity:0}],840)
+ sprite.style.opacity=0
+ layer('wind','<path d="M-24 72Q4 38 111 46Q14 49-24 72M-38 81Q19 62 98 71Q23 67-38 81M-16 41Q21 20 77 27Q24 26-16 41" fill="currentColor" stroke="none"/>',[{transform:'scaleX(.1)',opacity:0},{transform:'scaleX(1.2)',opacity:1,offset:.4},{transform:'translateX(60%) scaleX(1.6)',opacity:0}],630,220)
+ for(let i=0;i<12;i++){
+  layer('mote','<circle cx="50" cy="50" r="48" fill="#ffe3af" stroke="none"/>',[{opacity:.6,transform:'scale(.3)'},{opacity:0,transform:'translate(-'+(100+i*30)+'%,-'+(i%5*70)+'%) scale(2.6)'}],580,230+i*23,{left:(20+i*5)+'%',top:'89%',filter:'blur(3px)'})
+ }
+ animate(el('#hero'),[{opacity:1},{opacity:1,offset:.68},{opacity:0}],1080)
+}
+/** 演示单次已知结果，中途换方案时丢弃旧序列。 */
+async function play(){
+ if(busy)return
+ if(done){reset(action==='inspect');return}
+ if(action==='special'&&!surveyed){action='inspect';preview();return}
+ const token=++run,a=actions[action],victim=actors[target],damage=a[3],hero=el('#hero')
+ busy=true;go.disabled=true;go.textContent='演示中…'
+ for(const button of article.querySelectorAll('.unit,nav button'))button.disabled=true
+ const hp=action==='item'?58:46,ap=action==='rest'?'8/8':action==='escape'?'3/8':'5/8',sp=action==='skill'?6:8
+ const lines={attack:'剑锋掠过，'+victim.name+'向后退去。',skill:'一道冰蓝色的剑光划过，霜花在'+victim.name+'身上绽开。',special:'你舍身踏入空隙，一剑斩向'+victim.name+'。',item:'药液温热，胸口的闷痛渐渐散去。',defend:'你架起护盾，利爪划过盾面，留下一道浅痕。',inspect:'你看清了'+victim.name+'的动作，找到了冒险进攻的空隙。',rest:'你稳住呼吸，让酸麻的手臂松弛片刻。',escape:'你趁着两只野兽错身的瞬间，沿栈桥退入松林。'}
+ const result={item:'生命 +12',rest:'AP +3',inspect:'已解锁险攻',escape:'撤退成功 · AP −2',defend:'防御生效'}
+ const report=el('#report'),line=el('#line')
+ report.textContent=a[0];line.textContent='…'
+ if(damage){
+  dash('hero',target);await delay(255);if(token!==run)return
+  const actual=Math.min(damage,victim.hp)
+  hit(target,actual,action==='skill'?'#8df5ff':'#ffdc88')
+  stats(target,victim.hp-actual);stats('hero',hp,ap,sp)
+  report.textContent=victim.name+' −'+actual+' HP'
+  if(actual===victim.hp){el('#'+target).style.opacity='.25';report.textContent+=' · 已击败'}
+ }else{
+  if(action==='defend')guard()
+  if(action==='inspect')effect(target,icon(action),'#91ffd2','',[{transform:'scale(.25)',opacity:0},{transform:'scale(1)',opacity:1,offset:.3},{opacity:1,offset:.7},{transform:'scale(1.25)',opacity:0}],780)
+  if(action==='escape'){
+   if(!quiet.checked)retreat()
+   await delay(1080);if(token!==run)return
+   hero.style.opacity=0
+  }
+  if(action==='item'||action==='rest'){
+   if(!quiet.checked)recover(action==='item')
+   await delay(400);if(token!==run)return
+   effect('hero',action==='item'?'+12 HP':'+3 AP',action==='item'?'#8affbf':'#ffdf8f','',[{transform:'scale(.5)'},{transform:'translateY(-28px)',offset:.3},{transform:'translateY(-70px)',opacity:0}],810)
+  }
+  stats('hero',hp,ap,sp);report.textContent=result[action]
+ }
+ await delay(action==='escape'?0:620);if(token!==run)return
+ if(action!=='escape'&&!(target==='bat'&&damage>=victim.hp)){
+  dash('bat','hero');await delay(255);if(token!==run)return
+  const loss=action==='defend'?1:4
+  if(action==='defend')block();else hit('hero',loss,'#ff937c')
+  stats('hero',hp-loss,ap,sp)
+  report.textContent+='　·　夜翼蝠造成 '+loss+' 点伤害'
+  await delay(480);if(token!==run)return
+ }
+ line.textContent=lines[action];busy=false;done=true;go.disabled=false
+ el('#title').textContent='本轮演示结束';el('#hint').textContent=action==='inspect'?'可切换到已观察的示例初态。':'返回初态可试其他行动。'
+ go.textContent=action==='inspect'?'体验险攻':'再试一轮'
+}
+/** 显示辅助入口说明。@param message 弹窗文本 */
+function explain(message){el('dialog p').textContent=message;el('dialog').showModal()}
+quiet.checked=matchMedia('(prefers-reduced-motion: reduce)').matches
+quiet.onchange=()=>article.classList.toggle('quiet',quiet.checked)
+for(const b of document.querySelectorAll('[data-demo]'))b.onclick=()=>{
+ reset();action=b.dataset.demo;preview();play()
+}
+el('#reset').onclick=()=>reset()
+go.onclick=play
+el('#history').onclick=()=>explain('第 2 轮 · 灰脊狼开始蓄力，夜翼蝠造成 4 点伤害。此处仅示意历史记录入口。')
+el('#ask').onclick=()=>explain('正式游戏可在这里询问 GM。原型页不会发送消息。')
+quiet.onchange();reset()
+</script>
+</html>

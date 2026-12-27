@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { deleteGame, listGames, loadGameCatalog } from '../api/client'
-import type { SaveMetadata } from '../api/types'
+import { deleteGame, listGames, loadGameCatalog, loadSaveContext } from '../api/client'
+import type { SaveContextEntry, SaveMetadata } from '../api/types'
 import { useGameStore } from '../stores/game'
 
 const router = useRouter()
@@ -15,6 +15,11 @@ const listError = ref('')
 const loadingId = ref('')
 const loadError = ref<{ gameId: string; message: string } | null>(null)
 const notice = ref('')
+const details = ref<HTMLDialogElement | null>(null)
+const selected = ref<SaveMetadata | null>(null)
+const context = ref<SaveContextEntry[] | null>(null)
+const contextError = ref('')
+let pendingContext: AbortController | null = null
 const target = ref<SaveMetadata | null>(null)
 const deleting = ref(false)
 const deleteError = ref('')
@@ -81,12 +86,42 @@ async function loadSave(save: SaveMetadata, event: MouseEvent) {
   }
 }
 
+/** 打开只读详情，重新读取时取消此前的请求。
+ * @param save 要查看的存档摘要
+ */
+async function showDetails(save: SaveMetadata) {
+  if (busy.value || !details.value) return
+  pendingContext?.abort()
+  const controller = new AbortController()
+  pendingContext = controller
+  selected.value = save
+  context.value = null
+  contextError.value = ''
+  if (!details.value.open) details.value.showModal()
+  try {
+    const entries = await loadSaveContext(save.gameId, controller.signal)
+    if (!controller.signal.aborted) context.value = entries
+  } catch (cause) {
+    if (!controller.signal.aborted) {
+      contextError.value = cause instanceof Error ? cause.message : '请稍后重试。'
+    }
+  }
+}
+
+/** 关闭详情后丢弃未完成的请求和上一份记录。 */
+function clearDetails() {
+  pendingContext?.abort()
+  pendingContext = null
+  selected.value = null
+  context.value = null
+}
+
 /** 显示包含目标存档信息的删除确认框。
  * @param save 待确认删除的存档摘要
  * @param event 点击事件，用于关闭弹窗后恢复焦点
  */
 async function askDelete(save: SaveMetadata, event: MouseEvent) {
-  if (busy.value || !save.loadable || !dialog.value) return
+  if (busy.value || !dialog.value) return
   deleteTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   target.value = save
   deleteError.value = ''
@@ -119,7 +154,7 @@ async function handleClose() {
     trigger?.focus()
     return
   }
-  const buttons = Array.from(list.value?.querySelectorAll<HTMLButtonElement>('[data-save-load]') ?? [])
+  const buttons = Array.from(list.value?.querySelectorAll<HTMLButtonElement>('[data-save-details]') ?? [])
   const neighbor = buttons.slice(index).find(button => !button.disabled)
     ?? buttons.slice(0, index).reverse().find(button => !button.disabled)
   const nextFocus = neighbor ?? heading.value
@@ -129,7 +164,7 @@ async function handleClose() {
 /** 删除目标存档，成功后更新列表和本地缓存，失败时保留弹窗供重试。 */
 async function confirmDelete() {
   const save = target.value
-  if (!save?.loadable || deleting.value) return
+  if (!save || deleting.value) return
   deleting.value = true
   deleteError.value = ''
   notice.value = ''
@@ -158,7 +193,10 @@ onMounted(() => {
     worldNames.value = new Map<string, string>(catalog.worlds.map(({ id, name }) => [id, name]))
   }).catch(() => { /* 目录不可用时仍可用世界标识加载或删除存档。 */ })
 })
-onBeforeUnmount(() => { active = false })
+onBeforeUnmount(() => {
+  active = false
+  clearDetails()
+})
 </script>
 
 <template>
@@ -166,7 +204,7 @@ onBeforeUnmount(() => { active = false })
     <div class="section-heading">
       <div>
         <h1 id="archive-title" ref="heading" tabindex="-1">游戏存档</h1>
-        <p class="lede">继续上次的冒险，或删除不再需要的存档。</p>
+        <p class="lede">查看最近的对话，继续冒险或删除存档。</p>
       </div>
       <button class="quiet-button" type="button" @click="router.push('/')">返回首页</button>
     </div>
@@ -194,17 +232,21 @@ onBeforeUnmount(() => { active = false })
                 <span>第 {{ save.day }} 天</span>
                 <span>版本 {{ save.revision }}</span>
               </template>
-              <span v-else>当前版本无法读取，原文件已保留</span>
+              <span v-else>当前版本无法加载</span>
               <span>{{ savedTime(save.updatedAt) }}</span>
             </div>
             <div class="archive-id">{{ save.gameId }}</div>
           </div>
           <div class="archive-actions">
-            <button class="secondary-button archive-load" type="button" data-save-load :disabled="busy || !save.loadable"
+            <button class="secondary-button archive-load" type="button" :disabled="busy || !save.loadable"
                     :aria-label="`${save.loadable ? '加载' : '不可用'} ${worldName(save)} ${save.gameId}`" @click="loadSave(save, $event)">
               {{ !save.loadable ? '不可用' : loadingId === save.gameId ? '加载中…' : '加载' }}
             </button>
-            <button v-if="save.loadable" class="quiet-button archive-delete" type="button" :disabled="busy"
+            <button class="secondary-button" type="button" data-save-details :disabled="busy"
+                    :aria-label="`详情 ${worldName(save)} ${save.gameId}`" @click="showDetails(save)">
+              详情
+            </button>
+            <button class="quiet-button archive-delete" type="button" :disabled="busy"
                     :aria-label="`删除 ${worldName(save)} ${save.gameId}`" @click="askDelete(save, $event)">
               删除
             </button>
@@ -221,12 +263,45 @@ onBeforeUnmount(() => { active = false })
       <p class="success-message archive-notice" role="status">{{ notice }}</p>
     </template>
 
+    <dialog ref="details" class="archive-dialog context-dialog" aria-labelledby="context-title" @close="clearDetails">
+      <div class="context-header">
+        <h2 id="context-title">存档详情</h2>
+        <button class="quiet-button" type="button" autofocus @click="details?.close()">关闭</button>
+      </div>
+      <template v-if="selected">
+        <div class="archive-target">
+          <strong>{{ worldName(selected) }} · {{ savedTime(selected.updatedAt) }}</strong>
+          <div class="archive-id">{{ selected.gameId }}</div>
+        </div>
+        <p v-if="!selected.loadable">当前版本无法加载这份存档，仅展示可读取的记录。</p>
+        <div v-if="contextError" role="alert">
+          <p class="form-error">无法读取最近的对话。{{ contextError }}</p>
+          <button type="button" class="quiet-button" @click="showDetails(selected)">重新读取</button>
+        </div>
+        <p v-else-if="!context" role="status">正在读取最近的对话…</p>
+        <p v-else-if="!context.length">这份存档还没有开场或回合记录。</p>
+        <template v-else>
+          <p v-if="context.some(entry => entry.turnId)">最近 {{ context.length }} 轮 · 最新在前</p>
+          <div class="context-list" tabindex="0" role="region" aria-label="最近的对话">
+            <article v-for="entry in context" :key="entry.turnId ?? 'opening'">
+              <div v-if="entry.turnId" class="player-line"><b>你</b>{{ entry.text }}</div>
+              <b>{{ entry.receiptOnly ? '系统回执' : entry.turnId ? 'GM' : '开场' }}</b>
+              <div>{{ entry.narration }}</div>
+            </article>
+          </div>
+        </template>
+      </template>
+    </dialog>
+
     <dialog ref="dialog" class="archive-dialog" aria-labelledby="delete-save-title"
             aria-describedby="delete-save-description delete-save-target" @cancel="handleCancel" @close="handleClose">
       <h2 id="delete-save-title">删除这份存档？</h2>
       <p id="delete-save-description">此操作会永久删除这份存档及其游戏进度，无法恢复。</p>
       <div v-if="target" id="delete-save-target" class="archive-target">
-        <strong>{{ worldName(target) }} · 第 {{ target.day }} 天 · 版本 {{ target.revision }}</strong>
+        <strong>{{ worldName(target) }}
+          <template v-if="target.loadable"> · 第 {{ target.day }} 天 · 版本 {{ target.revision }}</template>
+          <template v-else> · {{ savedTime(target.updatedAt) }}</template>
+        </strong>
         <div class="archive-id">{{ target.gameId }}</div>
       </div>
       <p v-if="deleteError" class="form-error" role="alert">无法删除存档。{{ deleteError }}</p>
@@ -261,7 +336,7 @@ onBeforeUnmount(() => { active = false })
 .archive-actions button { min-height: 42px; }
 .archive-load { color: var(--accent-strong); background: #29271f; border-color: #796943; }
 .archive-load:hover:not(:disabled) { background: #3a3222; border-color: var(--accent); }
-.archive-row.archive-unavailable { color: var(--muted); border-color: var(--line); filter: grayscale(1); }
+.archive-row.archive-unavailable { color: var(--muted); border-color: var(--line); }
 .archive-unavailable .archive-load { color: var(--muted); background: transparent; border-color: var(--line); cursor: not-allowed; opacity: 1; }
 .archive-delete { color: #f1a698; }
 .archive-delete:hover:not(:disabled) { color: #ffbbad; background: #2b2020; border-color: #6c4741; }
@@ -282,7 +357,15 @@ onBeforeUnmount(() => { active = false })
 .archive-confirm:hover:not(:disabled) { color: #281512; background: #ffbbad; border-color: #ffbbad; }
 .archive button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
 
-@media (max-width: 560px) {
+.archive-dialog.context-dialog { width: min(680px, calc(100% - 32px)); }
+.context-header { display: flex; align-items: center; justify-content: space-between; }
+.context-list { max-height: 50dvh; overflow: auto; margin-top: 12px; overscroll-behavior: contain; }
+.context-list article { padding: 14px 10px 14px 0; border-top: 1px solid var(--line); line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.context-list b { display: block; color: var(--accent-strong); font-size: 13px; }
+.context-list .player-line { margin-bottom: 12px; }
+.context-list .player-line b { color: var(--teal); }
+
+@media (max-width: 620px) {
   .archive-row { grid-template-columns: 1fr; gap: 10px; padding: 14px; }
   .archive-row .archive-actions { padding-top: 9px; border-top: 1px solid var(--line); }
 }

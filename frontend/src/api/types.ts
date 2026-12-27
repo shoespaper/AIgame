@@ -169,6 +169,13 @@ export interface SceneGeneration { requestId: string; sceneContextId: string; pr
 export interface SceneSelection { sceneContextId: string; sceneType?: string; assetId?: string }
 /** 背景名称、类型和默认项设置。 */
 export interface SceneBinding { name: string; sceneType: string; makeDefault: boolean; period: ScenePeriod; skyMask: SkyMask | null }
+/** 只读的存档上下文，开场没有回合标识和玩家输入。 */
+export interface SaveContextEntry {
+  turnId: string | null
+  text: string | null
+  narration: string
+  receiptOnly: boolean
+}
 /** 存档列表摘要。无法加载时仅展示可辨认的世界、存档标识与时间。 */
 export interface SaveMetadata {
   gameId: string

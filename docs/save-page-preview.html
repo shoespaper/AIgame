@@ -51,7 +51,7 @@
       border-radius: 10px;
     }
     .save:hover, .save:focus-within { border-color: #53615b; }
-    .save.unavailable { color: var(--muted); border-color: var(--line); filter: grayscale(1); }
+    .save.unavailable { color: var(--muted); border-color: var(--line); }
     .unavailable .load { color: var(--muted); background: transparent; border-color: var(--line); cursor: not-allowed; }
     .save-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
     .save-name h3 { margin: 0; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
@@ -59,7 +59,7 @@
     .save-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
     .save-meta > :not(:last-child)::after { content: '·'; margin: 0 9px; color: #82928e; }
     .save-id { margin-top: 5px; color: var(--muted); font: 11px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; }
-    .actions { display: flex; align-items: center; gap: 8px; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .button { min-height: 42px; padding: 7px 15px; border: 1px solid transparent; border-radius: 7px; font-size: 13px; font-weight: 650; }
     .load { border-color: #796943; background: #29271f; color: var(--gold); }
     .load:hover:not(:disabled) { background: #3a3222; border-color: #b6a171; }
@@ -113,7 +113,7 @@
   <main>
     <section id="archive" aria-labelledby="archive-title">
       <h1 id="archive-title" tabindex="-1">游戏存档</h1>
-      <p class="lede">继续上次的冒险，或删除不再需要的存档。</p>
+      <p class="lede">查看最近的对话，继续冒险或删除存档。</p>
 
       <div class="list-heading">
         <h2 id="list-title" tabindex="-1">全部存档 <span id="count"></span></h2>
@@ -139,6 +139,15 @@
     </section>
   </main>
 
+  <dialog id="details" aria-labelledby="details-title">
+    <form method="dialog">
+      <h2 id="details-title">存档详情</h2>
+      <div id="details-target" class="target"></div>
+      <p id="context" style="white-space:pre-wrap"></p>
+      <div class="actions"><button class="button secondary" autofocus>关闭</button></div>
+    </form>
+  </dialog>
+
   <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description delete-target">
     <form method="dialog">
       <h2 id="delete-title">删除这份存档？</h2>
@@ -163,6 +172,7 @@
       </div>
       <div class="actions">
         <button class="button load" type="button">加载</button>
+        <button class="button secondary details" type="button">详情</button>
         <button class="button delete" type="button">删除</button>
       </div>
     </li>
@@ -170,10 +180,11 @@
 
   <script>
     const saves = [
-      { gameId: 'game-8f21c4d0', worldName: '余烬大陆', loadable: true, engineId: 'AP', day: 12, revision: 38, updatedAt: '2026-11-25T21:40:00+08:00' },
-      { gameId: 'game-a6d0b271', worldName: '雾港纪事', loadable: true, engineId: null, day: 4, revision: 11, updatedAt: '2026-11-24T19:18:00+08:00' },
-      { gameId: 'game-d03e7b4c', worldName: '余烬大陆', loadable: false, updatedAt: '2026-11-23T16:05:00+08:00' },
-      { gameId: 'game-f96a20e3', worldName: '群星边境', loadable: true, engineId: null, day: 1, revision: 1, updatedAt: '' },
+      { gameId: 'game-8f21c4d0', context: '最近 2 轮 · 最新在前\n\n你　我把信递给守卫。\nGM　他仔细看过火漆，朝门楼挥了挥手。\n\n你　走近城门。\nGM　守卫伸手拦下了你。', worldName: '余烬大陆', loadable: true, engineId: 'AP', day: 12, revision: 38, updatedAt: '2026-11-25T21:40:00+08:00' },
+      { gameId: 'game-a6d0b271', context: '你　我望向码头。\n系统回执　已到达东码头。', worldName: '雾港纪事', loadable: true, engineId: null, day: 4, revision: 11, updatedAt: '2026-11-24T19:18:00+08:00' },
+      { gameId: 'game-d03e7b4c', context: '当前版本无法加载这份存档，仅展示可读取的记录。\n\n你　沿山道往北走。\nGM　风雪掩住了前面的车辙。', worldName: '余烬大陆', loadable: false, updatedAt: '2026-11-23T16:05:00+08:00' },
+      { gameId: 'game-f96a20e3', context: '开场　舷窗外，第一艘运输船缓缓驶离。', worldName: '群星边境', loadable: true, engineId: null, day: 1, revision: 1, updatedAt: '' },
+      { gameId: 'game-34d280eb', worldName: '未知世界', loadable: false, updatedAt: '', context: '无法读取最近的对话。' },
     ];
 
     const archive = document.querySelector('#archive');
@@ -201,13 +212,20 @@
         row.querySelector('.updated').textContent = save.updatedAt ? `保存于 ${dateFormat.format(new Date(save.updatedAt))}` : '保存时间未知';
         row.querySelector('.save-id').textContent = save.gameId;
 
+        const deleteButton = row.querySelector('.delete');
+        deleteButton.setAttribute('aria-label', `删除 ${save.worldName} ${save.gameId}`);
+        deleteButton.addEventListener('click', () => requestDeletion(save, deleteButton));
+        row.querySelector('.details').addEventListener('click', () => {
+          document.querySelector('#details-target').textContent = `${save.worldName} · ${save.gameId}`;
+          document.querySelector('#context').textContent = save.context;
+          document.querySelector('#details').showModal();
+        });
         const loadButton = row.querySelector('.load');
         if (!save.loadable) {
           row.classList.add('unavailable');
           row.querySelector('.engine').remove();
-          row.querySelector('.day').textContent = '当前版本无法读取，原文件已保留';
+          row.querySelector('.day').textContent = '当前版本无法加载';
           row.querySelector('.revision').remove();
-          row.querySelector('.delete').remove();
           loadButton.disabled = true;
           loadButton.textContent = '不可用';
           list.append(row);
@@ -218,9 +236,6 @@
         row.querySelector('.revision').textContent = `版本 ${save.revision}`;
         loadButton.setAttribute('aria-label', `加载 ${save.worldName} ${save.gameId}`);
         loadButton.addEventListener('click', () => showLoadedSave(save, loadButton));
-        const deleteButton = row.querySelector('.delete');
-        deleteButton.setAttribute('aria-label', `删除 ${save.worldName} ${save.gameId}`);
-        deleteButton.addEventListener('click', () => requestDeletion(save, deleteButton));
         list.append(row);
       }
     }
@@ -247,7 +262,8 @@
     function requestDeletion(save, trigger) {
       deletionTarget = { save, trigger };
       dialog.returnValue = '';
-      document.querySelector('#target-world').textContent = `${save.worldName} · 第 ${save.day} 天 · 版本 ${save.revision}`;
+      document.querySelector('#target-world').textContent = save.loadable ? `${save.worldName} · 第 ${save.day} 天 · 版本 ${save.revision}`
+        : `${save.worldName} · ${save.updatedAt ? dateFormat.format(new Date(save.updatedAt)) : '保存时间未知'}`;
       document.querySelector('#target-id').textContent = save.gameId;
       dialog.showModal();
       dialog.querySelector('[value="cancel"]').focus();
@@ -266,7 +282,7 @@
       saves.splice(index, 1);
       renderSaves();
       status.textContent = `已删除「${save.worldName}」存档 ${save.gameId}。`;
-      const buttons = Array.from(list.querySelectorAll('.load'));
+      const buttons = Array.from(list.querySelectorAll('.details'));
       const neighbor = buttons.slice(index).find(button => !button.disabled)
         ?? buttons.slice(0, index).reverse().find(button => !button.disabled);
       (neighbor ?? archiveTitle).focus();

@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import type { GmChange, GmOverview, GmQuestion, GmReply } from './types'
 import type { CreationProgress, NarrationStreamEvent, NarrationTurnRequest } from './types'
 import type { ImageJob, ImageLibrary, ImageSettings, ImageSettingsChange, ImageParameterProfile, ImageProtocol, SceneAsset, SceneBackground, SceneBinding, SceneGeneration, SceneSelection } from './types'
-import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, RewindResponse, WorldState, NarrativeSettings, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookEdit, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
+import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, RewindResponse, WorldState, NarrativeSettings, SaveContextEntry, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookEdit, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
 
 const apiRoot = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
@@ -221,6 +221,13 @@ export function saveGame(gameId: string, expectedRevision: number): Promise<void
  */
 export async function deleteGame(gameId: string): Promise<void> {
   await fetchApi(gamePath(gameId), { method: 'DELETE' })
+}
+/** 按存档标识读取最近上下文。
+ * @param gameId 选定的存档标识
+ * @param signal 关闭详情时取消请求的信号
+ */
+export function loadSaveContext(gameId: string, signal: AbortSignal): Promise<SaveContextEntry[]> {
+  return request(`${gamePath(gameId)}/context`, { signal })
 }
 export function loadWorldProjection(gameId: string): Promise<WorldState> { return request<WorldState>(`${gamePath(gameId)}/save`) }
 export function getNarrativeSettings(): Promise<NarrativeSettings> { return request<NarrativeSettings>('/settings/narrative') }

@@ -198,7 +198,16 @@ public final class FileGameRepository implements GameRepository {
      */
     @Override
     public synchronized History history(String gameId) {
-        return decodeHistory(gameId, readTimeline(gameId));
+        ObjectNode envelope = readEnvelope(gameId);
+        if (envelope == null) {
+            throw new GameRequestException(GameRequestException.Code.SAVE_NOT_FOUND, "Save not found: " + gameId);
+        }
+        // 详情可以独立于引擎状态读取，但不能展示其他存档的历史。
+        if (!gameId.equals(envelope.path("gameId").textValue())
+                || !gameId.equals(envelope.at("/state/gameId").textValue())) {
+            throw timelineReadFailure(gameId, new IOException("Save identity mismatch"));
+        }
+        return decodeHistory(gameId, timelineOf(gameId, envelope));
     }
 
     /** 解码游玩页需要的回合历史，列表检查时直接复用已读取的信封。

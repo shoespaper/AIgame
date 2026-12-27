@@ -87,6 +87,29 @@ public final class GameSaveService {
      */
     public record PlayState(GameInstance<?> instance, History history) {}
 
+    /** 按时间倒序返回最近五轮记录，尚无回合时展示开场。
+     * @param gameId 列表中选定的存档标识
+     */
+    public List<ContextEntry> recentContext(String gameId) {
+        History history = repository.history(gameId);
+        if (history.turns().isEmpty()) {
+            Narration opening = history.opening();
+            return opening == null ? List.of() : List.of(new ContextEntry(null, null, opening.narration(), opening.receiptOnly()));
+        }
+        return history.turns().reversed().stream().limit(5)
+                .map(turn -> new ContextEntry(turn.input().id(), turn.input().text(),
+                        turn.display().narration(), turn.display().receiptOnly()))
+                .toList();
+    }
+
+    /** 仅供预览的玩家输入和已保存正文。
+     * @param turnId 回合标识，开场为空
+     * @param text 玩家原文或按钮文字，开场为空
+     * @param narration 生效的正文或系统回执
+     * @param receiptOnly 是否为系统回执
+     */
+    public record ContextEntry(UUID turnId, String text, String narration, boolean receiptOnly) {}
+
     /** 永久删除指定游戏存档。
      * @param gameId 游戏存档标识
      */

@@ -4,6 +4,7 @@ import com.gameneko.aigame.application.GameRequestException;
 
 import com.gameneko.aigame.application.GameActionService;
 import com.gameneko.aigame.application.GameSaveService;
+import com.gameneko.aigame.application.GameSaveService.ContextEntry;
 import com.gameneko.aigame.application.GameSaveService.PlayState;
 import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.logging.DiagnosticLog;
@@ -119,6 +120,14 @@ public final class GameSaveController {
             return new SaveMetadata(save.gameId(), save.worldId(), save.engineId(), save.day(),
                     save.revision(), updatedAt, save.loadable());
         }).toList();
+    }
+
+    /** 只读预览当前时间线，不加载引擎或生成行动选项。
+     * @param gameId 列表中选定的存档标识
+     */
+    @GetMapping("/{gameId}/context")
+    public List<ContextEntry> recentContext(@PathVariable String gameId) {
+        return saveService.recentContext(gameId);
     }
 
     /** 按游戏标识永久删除存档，重复删除返回相同的成功状态。

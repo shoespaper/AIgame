@@ -1,16 +1,13 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { deleteWorldbook, getWorldbook, loadGameCatalog, updateWorldbook } from '../api/client'
-import type { GameCatalog, WorldbookDetail } from '../api/types'
-
-const TONE_LABELS: Record<string, string> = { light: '轻松', balanced: '平衡', hardcore: '硬核' }
+import type { GameCatalog, WorldbookEdit } from '../api/types'
 
 const catalog = ref<GameCatalog | null>(null)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
-const editing = ref<WorldbookDetail | null>(null)
-const form = reactive({ name: '', type: '', tone: 'balanced', templateId: '', descriptionHint: '', worldTropesText: '', originContextsText: '', factionsText: '' })
+const editing = ref<{ id: string; name: string; form: WorldbookEdit } | null>(null)
 
 /** 加载世界书列表。 */
 async function load() {
@@ -24,27 +21,8 @@ async function startEdit(worldId: string) {
   busy.value = true; error.value = ''; notice.value = ''
   try {
     const detail = await getWorldbook(worldId)
-    editing.value = detail
-    form.name = detail.name
-    form.type = detail.type
-    form.tone = detail.tone
-    form.templateId = detail.templateId || ''
-    form.descriptionHint = detail.descriptionHint
-    form.worldTropesText = detail.worldTropes.join('\n')
-    form.originContextsText = detail.originContexts.join('\n')
-    form.factionsText = detail.factions.map((faction) => `${faction.type}：${faction.desc_hint}`).join('\n')
+    editing.value = { id: worldId, name: detail.name, form: detail }
   } catch (cause) { error.value = cause instanceof Error ? cause.message : '无法读取世界书详情。' } finally { busy.value = false }
-}
-
-/** 将多行文本解析为势力列表。
- * @param text 每行「名称：描述」的原始文本
- */
-function parseFactions(text: string): { type: string; desc_hint: string }[] {
-  return text.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
-    const index = line.includes('：') ? line.indexOf('：') : line.indexOf(':')
-    if (index < 0) return { type: line, desc_hint: '' }
-    return { type: line.slice(0, index).trim(), desc_hint: line.slice(index + 1).trim() }
-  })
 }
 
 /** 覆盖保存当前编辑的世界书。 */
@@ -52,13 +30,7 @@ async function saveEdit() {
   if (!editing.value || busy.value) return
   busy.value = true; error.value = ''; notice.value = ''
   try {
-    await updateWorldbook(editing.value.id, {
-      id: editing.value.id, name: form.name, type: form.type, templateId: form.type === editing.value.type ? form.templateId : '',
-      tone: form.tone as WorldbookDetail['tone'], descriptionHint: form.descriptionHint,
-      factions: parseFactions(form.factionsText),
-      originContexts: form.originContextsText.split('\n').map((line) => line.trim()).filter(Boolean),
-      worldTropes: form.worldTropesText.split('\n').map((line) => line.trim()).filter(Boolean),
-    })
+    await updateWorldbook(editing.value.id, editing.value.form)
     editing.value = null
     notice.value = '世界书已更新。'
     await load()
@@ -89,29 +61,24 @@ onMounted(() => { void load() })
     <form v-if="editing" class="form-panel world-edit-panel" @submit.prevent="saveEdit">
       <div class="panel-heading"><p class="panel-kicker">EDIT</p><h2>编辑「{{ editing.name }}」</h2></div>
       <div class="form-grid">
-        <label class="field"><span>世界名称</span><input v-model="form.name" maxlength="200" /></label>
-        <label class="field"><span>世界类型</span>
-          <input v-model.trim="form.type" required maxlength="64" spellcheck="false" />
+        <label class="field wide"><span>世界名称</span>
+          <input v-model="editing.form.name" required maxlength="200" :disabled="busy" />
         </label>
-        <label class="field"><span>故事基调</span>
-          <select v-model="form.tone"><option v-for="(label, value) in TONE_LABELS" :key="value" :value="value">{{ label }}</option></select>
+        <label class="field wide"><span>世界设定</span>
+          <textarea v-model="editing.form.descriptionHint" rows="16" :disabled="busy"
+            placeholder="描述这个世界的历史、地理、势力与故事氛围。" />
         </label>
       </div>
-      <label class="field wide"><span>世界背景</span><textarea v-model="form.descriptionHint" rows="3" placeholder="用几句话描述这个世界。" /></label>
-      <label class="field wide"><span>世界规则（每行一条）</span><textarea v-model="form.worldTropesText" rows="3" /></label>
-      <label class="field wide"><span>出身起点（每行一条）</span><textarea v-model="form.originContextsText" rows="3" /></label>
-      <label class="field wide"><span>主要势力（每行「名称：描述」）</span><textarea v-model="form.factionsText" rows="4" /></label>
       <div class="form-actions">
         <button class="quiet-button" type="button" :disabled="busy" @click="editing = null">取消</button>
         <button class="primary-button" type="submit" :disabled="busy">{{ busy ? '保存中…' : '保存修改' }}</button>
       </div>
     </form>
 
-    <div class="save-list">
+    <div v-else class="save-list">
       <div v-for="world in catalog?.worlds || []" :key="world.id" class="save-row world-row">
         <div class="world-row-main">
           <strong>{{ world.name }}</strong>
-          <span>{{ world.type }}</span>
           <small>{{ world.description || '暂无描述' }}</small>
         </div>
         <div class="world-row-actions">

@@ -1,6 +1,5 @@
 package com.gameneko.aigame.api;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.gameneko.aigame.application.GameRequestException;
 
 import com.gameneko.aigame.content.WorldBookCatalog;
@@ -61,7 +60,7 @@ public final class GameCatalogController {
     public CatalogResponse catalog() {
         return new CatalogResponse(worlds.available().stream().map(book ->
                 new WorldChoice(book.id(), book.version(), book.definition().nameHint(), book.definition().descriptionHint(),
-                        book.type(), templatesEnabled ? book.templateId() : "", isEditable(book.id()))).toList(),
+                        isEditable(book.id()))).toList(),
                 engines.available());
     }
 
@@ -70,8 +69,9 @@ public final class GameCatalogController {
      * @return 世界书叙事内容
      */
     @GetMapping("/worldbooks/{id}")
-    public WorldbookDefinition worldbook(@PathVariable String id) {
-        return worlds.worldBook(id).narrative();
+    public WorldbookEdit worldbook(@PathVariable String id) {
+        WorldbookDefinition book = worlds.worldBook(id).narrative();
+        return new WorldbookEdit(book.name(), book.descriptionHint());
     }
 
     /** 覆盖保存一个自定义世界书。
@@ -80,17 +80,13 @@ public final class GameCatalogController {
      * @return 世界书标识
      */
     @PutMapping("/worldbooks/{id}")
-    public WorldbookResponse updateWorldbook(@PathVariable String id, @RequestBody WorldbookRequest request) {
+    public WorldbookResponse updateWorldbook(@PathVariable String id, @RequestBody WorldbookEdit request) {
         if (request == null) throw GameRequestException.invalid("Worldbook is required");
         requireEditable(id);
-        validateConfiguration(request.type(), request.name(), request.tone());
-        if (templatesEnabled && request.templateId() != null && !request.templateId().isBlank()
-                && !templates.template(request.templateId()).type().equals(request.type())) {
-            throw GameRequestException.invalid("Template type mismatch");
-        }
-        WorldbookDefinition worldbook = new WorldbookDefinition(id, "1.0", request.name(), request.type(), templatesEnabled ? request.templateId() : "",
-                request.tone(), request.descriptionHint(), request.factions(), request.originContexts(),
-                request.worldTropes(), request.adventurerGuild());
+        WorldbookDefinition current = worlds.worldBook(id).narrative();
+        validateWorldbook(current.type(), request.name(), current.templateId());
+        WorldbookDefinition worldbook = new WorldbookDefinition(id, current.contentVersion(), request.name(),
+                current.type(), templatesEnabled ? current.templateId() : "", request.descriptionHint());
         worldbookRepository.save(worldbook, true);
         worlds.invalidate(id);
         return new WorldbookResponse(id);
@@ -128,18 +124,13 @@ public final class GameCatalogController {
     @PostMapping("/worldbooks")
     public WorldbookResponse saveWorldbook(@RequestBody WorldbookRequest request) {
         if (request == null) throw GameRequestException.invalid("Worldbook is required");
-        validateConfiguration(request.type(), request.name(), request.tone());
+        validateWorldbook(request.type(), request.name(), request.templateId());
         String id = newId("custom_", request.id());
         if (worlds.available().stream().anyMatch(book -> book.id().equals(id))) {
             throw new GameRequestException(GameRequestException.Code.CONTENT_ALREADY_EXISTS, "Worldbook already exists: " + id);
         }
-        if (templatesEnabled && request.templateId() != null && !request.templateId().isBlank()
-                && !templates.template(request.templateId()).type().equals(request.type())) {
-            throw GameRequestException.invalid("Template type mismatch");
-        }
         WorldbookDefinition worldbook = new WorldbookDefinition(id, "1.0", request.name(), request.type(), templatesEnabled ? request.templateId() : "",
-                request.tone(), request.descriptionHint(), request.factions(), request.originContexts(),
-                request.worldTropes(), request.adventurerGuild());
+                request.descriptionHint());
         worldbookRepository.save(worldbook);
         return new WorldbookResponse(id);
     }
@@ -164,15 +155,16 @@ public final class GameCatalogController {
         return new TemplateResponse(id);
     }
 
-    /** 校验世界书的类型、名称与基调。
+    /** 校验世界书名称、类型和启用中的模板引用。
      * @param type 世界类型稳定标识
-     * @param name 世界书展示名
-     * @param tone 故事基调稳定标识
+     * @param name 世界展示名称
+     * @param templateId 可空的模板标识
      */
-    private void validateConfiguration(String type, String name, String tone) {
+    private void validateWorldbook(String type, String name, String templateId) {
         validateIdentity(type, name);
-        if (tone == null || !List.of("light", "balanced", "hardcore").contains(tone)) {
-            throw GameRequestException.invalid("Invalid story tone");
+        if (templatesEnabled && templateId != null && !templateId.isBlank()
+                && !templates.template(templateId).type().equals(type)) {
+            throw GameRequestException.invalid("Template type mismatch");
         }
     }
 
@@ -210,29 +202,25 @@ public final class GameCatalogController {
      * @param version 内容版本
      * @param name 展示名称
      * @param description 展示描述
-     * @param type 世界类型稳定标识
-     * @param templateId 引用模板标识，模板关闭时为空且不输出该字段
      * @param editable 是否为可编辑删除的自定义世界书
      */
     public record WorldChoice(String id, String version, String name, String description,
-                              String type, @JsonInclude(JsonInclude.Include.NON_EMPTY) String templateId, boolean editable) {}
+                              boolean editable) {}
 
     /** 自定义世界书提交数据。
      * @param id 可选稳定标识
      * @param name 世界展示名称
      * @param type 世界类型
      * @param templateId 引用模板标识
-     * @param tone 故事基调
-     * @param descriptionHint 世界背景
-     * @param factions 势力列表
-     * @param originContexts 出身列表
-     * @param worldTropes 世界规则
-     * @param adventurerGuild 公会叙事资料
+     * @param descriptionHint 世界设定正文
      */
-    public record WorldbookRequest(String id, String name, String type, String templateId, String tone,
-                                   String descriptionHint, java.util.List<java.util.Map<String, String>> factions,
-                                   java.util.List<String> originContexts, java.util.List<String> worldTropes,
-                                   java.util.Map<String, Object> adventurerGuild) {}
+    public record WorldbookRequest(String id, String name, String type, String templateId, String descriptionHint) {}
+
+    /** 读取和修改世界书时仅交换玩家可编辑的内容。
+     * @param name 世界展示名称
+     * @param descriptionHint 世界设定正文
+     */
+    public record WorldbookEdit(String name, String descriptionHint) {}
 
     /** 世界书保存响应。
      * @param worldbookId 可用于后续初始化的世界书标识

@@ -1,11 +1,8 @@
 package com.gameneko.aigame.content;
 
-import java.util.List;
-import java.util.Map;
-
 /** 提供世界初始化所需的定义与完整的叙事资料。
  * @param definition 世界初始化用的元数据
- * @param narrative 世界书正文及结构化设定
+ * @param narrative 世界书正文及元数据
  */
 public record WorldBook(WorldDefinition definition, WorldbookDefinition narrative) {
     /** 从基础世界定义生成叙事包装。
@@ -13,8 +10,7 @@ public record WorldBook(WorldDefinition definition, WorldbookDefinition narrativ
      */
     public WorldBook(WorldDefinition definition) {
         this(definition, new WorldbookDefinition(definition.worldId(), definition.contentVersion(),
-                definition.nameHint(), "", "legacy", "balanced", definition.descriptionHint(),
-                List.of(), List.of(), List.of(), Map.of()));
+                definition.nameHint(), "", "legacy", definition.descriptionHint()));
     }
 
     /** 校验世界定义与叙事资料都已提供。 */
@@ -33,7 +29,4 @@ public record WorldBook(WorldDefinition definition, WorldbookDefinition narrativ
 
     /** 返回世界类型。 */
     public String type() { return narrative.type(); }
-
-    /** 返回故事基调。 */
-    public String tone() { return narrative.tone(); }
 }

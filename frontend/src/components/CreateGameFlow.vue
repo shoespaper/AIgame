@@ -331,7 +331,7 @@ onMounted(() => { void loadCatalog() })
                 <header class="worldbuild-panel-header">
                   <h3 id="world-draft-heading">世界草案</h3>
                   <span class="worldbuild-status" :class="{ ready: worldbuild.turn?.done && !worldbuild.busy && !busy }" role="status">
-                    {{ busy ? '正在确认世界类型并保存…' : worldbuild.busy ? creationStatus || '正在整理世界草案…' : worldbuild.turn?.done ? '可进入下一步' : '等待生成' }}
+                    {{ busy ? '正在保存世界书…' : worldbuild.busy ? creationStatus || '正在整理世界草案…' : worldbuild.turn?.done ? '可进入下一步' : '等待生成' }}
                   </span>
                 </header>
                 <article v-if="worldDraftHtml" class="worldbuild-document" v-html="worldDraftHtml"></article>

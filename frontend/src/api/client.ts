@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import type { GmChange, GmOverview, GmQuestion, GmReply } from './types'
 import type { CreationProgress, NarrationStreamEvent, NarrationTurnRequest } from './types'
 import type { ImageJob, ImageLibrary, ImageSettings, ImageSettingsChange, ImageParameterProfile, ImageProtocol, SceneAsset, SceneBackground, SceneBinding, SceneGeneration, SceneSelection } from './types'
-import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, RewindResponse, WorldState, NarrativeSettings, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookDraft, WorldbookDetail, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
+import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, RewindResponse, WorldState, NarrativeSettings, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookEdit, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
 
 const apiRoot = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
@@ -171,14 +171,14 @@ export function loadGameCatalog(): Promise<GameCatalog> { return request<GameCat
 /** 读取单个世界书的完整叙事内容供编辑。
  * @param id 世界书标识
  */
-export function getWorldbook(id: string): Promise<WorldbookDetail> {
-  return request<WorldbookDetail>(`/games/initialization/worldbooks/${encodeURIComponent(id)}`)
+export function getWorldbook(id: string): Promise<WorldbookEdit> {
+  return request<WorldbookEdit>(`/games/initialization/worldbooks/${encodeURIComponent(id)}`)
 }
 /** 覆盖保存一个自定义世界书。
  * @param id 世界书标识
  * @param draft 更新后的世界书叙事内容
  */
-export function updateWorldbook(id: string, draft: WorldbookDraft): Promise<WorldbookResponse> {
+export function updateWorldbook(id: string, draft: WorldbookEdit): Promise<WorldbookResponse> {
   return request<WorldbookResponse>(`/games/initialization/worldbooks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(draft) })
 }
 /** 删除一个自定义世界书。

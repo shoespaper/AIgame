@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>世界书编辑草图</title>
+<style>
+*{box-sizing:border-box}body{color-scheme:dark;background:#0c1318;color:#e9ebe4;font:16px/1.8 "Microsoft YaHei",sans-serif;margin:5vh auto;width:min(860px,92%)}
+small,label{color:#a4b7bb;font-size:14px}h1,h2{margin:0 0 18px}form,article{padding:clamp(16px,4vw,32px);background:#131e25;border:1px solid #304047;border-radius:12px}
+input,textarea,button{font:inherit;color:inherit;background:#0d171d;border:1px solid #41565b;border-radius:7px;padding:10px 14px}
+input,textarea{display:block;color:#e9ebe4;width:100%;margin:6px 0 18px;font-size:16px}textarea{height:clamp(18rem,50vh,36rem);resize:vertical}
+button{cursor:pointer}button:last-child{background:#dfc184;color:#152026}footer{text-align:right}p{white-space:pre-wrap}#notice{color:#85c7b9}
+</style>
+<small>交互草图 · 刷新后恢复示例</small>
+<h1>世界书</h1>
+<p id="notice" role="status"></p>
+<article hidden><h2 id="title">灰木边境</h2><p id="body">灰木河将北境分成两岸。每年入冬前，渡船会为最后一支商队点亮三盏灯。
+
+今年，第三盏灯始终没有亮。北岸的守夜人说，他们在结冰的河面下听见了马蹄声。</p>
+<footer><button id="open">编辑</button></footer></article>
+<form><h2></h2>
+<label>世界名称<input required maxlength="200"></label>
+<label>世界设定<textarea></textarea></label>
+<footer><button type="button" id="cancel">取消</button> <button>保存修改</button></footer>
+</form>
+<script>
+const form=document.querySelector('form'), card=document.querySelector('article')
+const title=document.querySelector('#title'), story=document.querySelector('#body'), notice=document.querySelector('#notice')
+const field=document.querySelector('input'), text=document.querySelector('textarea')
+/** 在示例列表与编辑表单之间切换。
+ * @param editing 是否进入编辑状态
+ */
+function showEditor(editing){
+  card.hidden=editing
+  form.hidden=!editing
+  notice.textContent=''
+  form.querySelector('h2').textContent='编辑「'+title.textContent+'」'
+  field.value=title.textContent
+  text.value=story.textContent
+}
+document.querySelector('#open').onclick=()=>showEditor(true)
+document.querySelector('#cancel').onclick=()=>showEditor(false)
+form.onsubmit=event=>{
+  event.preventDefault()
+  title.textContent=field.value
+  story.textContent=text.value
+  showEditor(false)
+  notice.textContent='世界书已更新。'
+}
+showEditor(true)
+</script>
+</html>

@@ -112,9 +112,8 @@ def prepare():
                                                        "name": "低魔冒险原型", "materials": materials, "registrations": {}})
         for world, (name, description) in worlds.items():
             save(folder / f"worldbooks/{world}.json", {"_meta": {"world_name": world, "version": "1.0"}, "world_setting": {
-                "world_name_hint": name, "world_desc_hint": description, "type": "adventure_eval", "template_id": "",
-                "tone": "balanced", "origin_contexts": [], "world_tropes": ["低魔，法术罕见但可学习", "玩家决定是否接受工作和交易"],
-                "factions": [], "adventurer_guild": {}}})
+                "world_name_hint": name, "world_desc_hint": description + "\n低魔，法术罕见但可学习。玩家决定是否接受工作和交易。",
+                "type": "adventure_eval", "template_id": ""}})
             for repeat in range(1, 4):
                 manifest["runs"][f"{mode}-{world}-{repeat}"] = {"mode": mode, "world": world, "repeat": repeat, "turns": 0}
         with (folder / "server.log").open("wb") as log:

@@ -65,7 +65,7 @@ public record NarrativeSnapshot(WorldView world,
         confirmedEvents = confirmedEvents == null ? List.of() : List.copyOf(confirmedEvents);
     }
 
-    /** 为模型补充世界书叙事设定，避免开局后丢失故事基调与势力。
+    /** 为模型补充世界书的完整设定正文。
      * @param setting 世界书叙事资料
      * @return 附带叙事设定的新快照
      */

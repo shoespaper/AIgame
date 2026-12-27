@@ -120,11 +120,6 @@ public final class FileWorldbookRepository implements WorldbookRepository {
                 setting.put("template_id", worldbook.templateId());
             }
             setting.put("type", worldbook.type());
-            setting.put("tone", worldbook.tone());
-            setting.set("factions", objectMapper.valueToTree(worldbook.factions()));
-            setting.set("origin_contexts", objectMapper.valueToTree(worldbook.originContexts()));
-            setting.set("world_tropes", objectMapper.valueToTree(worldbook.worldTropes()));
-            setting.set("adventurer_guild", objectMapper.valueToTree(worldbook.adventurerGuild()));
             document.set("world_setting", setting);
             String encoded = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(document);
             stage = "write_temp";

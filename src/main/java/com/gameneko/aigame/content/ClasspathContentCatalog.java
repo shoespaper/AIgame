@@ -208,28 +208,10 @@ public final class ClasspathContentCatalog implements ContentCatalog {
         if (root == null || !root.isObject()) throw invalid(worldbookId, "worldbook is missing");
         if (!worldbookId.equals(root.path("_meta").path("world_name").asText())) throw invalid(worldbookId, "worldbook identity mismatch");
         JsonNode setting = object(root, "world_setting", worldbookId);
-        List<Map<String, String>> factions = new ArrayList<>();
-        JsonNode factionRoot = setting.get("factions");
-        if (factionRoot != null && factionRoot.isArray()) for (JsonNode faction : factionRoot) {
-            Map<String, String> values = new HashMap<>();
-            faction.fields().forEachRemaining(entry -> values.put(entry.getKey(), entry.getValue().asText()));
-            factions.add(values);
-        }
         return new WorldbookDefinition(worldbookId, textOr(root.path("_meta"), "version", "1.0"),
                 textOr(setting, "world_name_hint", worldbookId), textOr(setting, "type", ""),
-                templatesEnabled ? textOr(setting, "template_id", "") : "", textOr(setting, "tone", "balanced"),
-                textOr(setting, "world_desc_hint", ""), factions, textArray(setting, "origin_contexts"),
-                textArray(setting, "world_tropes"), objectMap(setting.get("adventurer_guild")));
-    }
-
-    /** 保留对象节点中的嵌套字段和数值定义。
-     * @param node 可空的 JSON 对象节点
-     * @return 完整通用对象映射
-     */
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> objectMap(JsonNode node) {
-        if (node == null || !node.isObject()) return Map.of();
-        return objectMapper.convertValue(node, Map.class);
+                templatesEnabled ? textOr(setting, "template_id", "") : "",
+                textOr(setting, "world_desc_hint", ""));
     }
 
     private static JsonNode object(JsonNode parent, String field, String worldId) {

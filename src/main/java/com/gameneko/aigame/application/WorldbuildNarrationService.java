@@ -20,7 +20,6 @@ import org.springframework.beans.factory.annotation.Value;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
-import java.util.Map;
 import java.util.stream.Stream;
 
 /** 生成、验收并保存用于开局的世界书正文。 */
@@ -146,7 +145,7 @@ public final class WorldbuildNarrationService {
                     .filter(WorldbookDefinition::isValidTypeId).distinct().sorted().toList();
             Identity identity = model.identify(session.turn.draft(), knownTypes);
             WorldbookDefinition saved = new WorldbookDefinition("custom_" + session.id + "_" + version, "1.0",
-                    identity.name(), identity.type(), "", "balanced", session.turn.draft(), List.of(), List.of(), List.of(), Map.of());
+                    identity.name(), identity.type(), "", session.turn.draft());
             repository.save(saved);
             session.saved = saved;
             session.savedVersion = version;

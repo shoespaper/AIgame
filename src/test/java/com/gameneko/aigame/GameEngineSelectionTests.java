@@ -39,7 +39,7 @@ class GameEngineSelectionTests {
         ObjectMapper mapper = new ObjectMapper();
         FileWorldbookRepository worldbooks = new FileWorldbookRepository(mapper, directory.resolve("worldbooks"));
         worldbooks.save(new WorldbookDefinition("custom", "1.0", "艾欧尼亚", "fantasy", "",
-                "balanced", "", List.of(), List.of(), List.of(), Map.of()));
+                ""));
         ClasspathContentCatalog catalog = new ClasspathContentCatalog(mapper, new DefaultResourceLoader(),
                 worldbooks, new FileTemplateRepository(mapper, directory.resolve("templates")));
         ClasspathGameEngineFactory engines = new ClasspathGameEngineFactory();

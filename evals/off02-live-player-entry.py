@@ -79,7 +79,7 @@ def prepare():
     source = read(ROOT / '.evaluation/2026-12-10-off01-live/N1/fixture.json')
     manifest = {'created': datetime.now(timezone.utc).isoformat(), 'port': port(), 'proxyPort': port(), 'model': 'deepseek-flash', 'groups': {}}
     context = '石桥边镇是普通奇幻边镇。药师阿岑经营药铺，也出售旅行食物和收购完好的补给。铜币按枚计价。杜岩是腿骨受伤的矿工，何六是照顾他的护卫。伤者不能搬动，由护卫联系队长和担架。'
-    save(OUT / 'worldbooks/off02_eval.json', {'_meta': {'version': '1.0', 'world_name': 'off02_eval', 'type': 'fantasy'}, 'world_setting': {'world_name_hint': '石桥边镇', 'world_desc_hint': context, 'tone': 'balanced', 'type': 'fantasy', 'factions': [], 'origin_contexts': [], 'world_tropes': [], 'adventurer_guild': {}}})
+    save(OUT / 'worldbooks/off02_eval.json', {'_meta': {'version': '1.0', 'world_name': 'off02_eval', 'type': 'fantasy'}, 'world_setting': {'world_name_hint': '石桥边镇', 'world_desc_hint': context, 'type': 'fantasy'}})
     def item(name, category, count, effects):
         return {'id': str(uuid4()), 'name': name, 'type': category, 'count': count, 'effects': effects, 'damage': '', 'weaponDamageBonus': 0, 'armorMitigationBonus': 0}
     for group in ['D1','D2','D3','N1','N2','N3','N4','N5','N6','N7']:

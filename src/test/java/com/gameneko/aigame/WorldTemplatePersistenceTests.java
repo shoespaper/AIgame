@@ -1,5 +1,6 @@
 package com.gameneko.aigame;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.api.GameCatalogController;
 import com.gameneko.aigame.application.*;
@@ -61,8 +62,8 @@ class WorldTemplatePersistenceTests {
         WorldbookDefinition generated = worldbuild.save(session, accepted.version());
         assertEquals(draft, catalog(worldFiles, templateFiles).worldBook(generated.id()).narrative().descriptionHint());
         assertEquals("isekai", generated.type());
-        api.saveWorldbook(new GameCatalogController.WorldbookRequest("moon_world", "双月世界", "isekai", "moon_template", "hardcore",
-                "双月之下的世界", List.of(), List.of(), List.of("魔法有代价"), Map.of()));
+        api.saveWorldbook(new GameCatalogController.WorldbookRequest("moon_world", "双月世界", "isekai", "moon_template", "双月之下的世界"));
+        api.updateWorldbook("moon_world", new GameCatalogController.WorldbookEdit("双月世界", "双月之下，魔法有代价。"));
         var fresh = catalog(worldFiles, templateFiles);
         ReflectionTestUtils.setField(fresh, "templatesEnabled", true);
         GameInstance<?> instance = new GameInstanceService(new WorldInitializationService(fresh), fresh, new ClasspathGameEngineFactory())
@@ -72,7 +73,8 @@ class WorldTemplatePersistenceTests {
         assertEquals("ap", instance.rulesetId());
         assertEquals(5L,
                 assertInstanceOf(ApState.class, instance.rulesetState()).player().inventory().copper());
-        assertEquals("hardcore", fresh.worldBook("moon_world").tone());
+        assertEquals("moon_template", fresh.worldBook("moon_world").templateId());
+        assertEquals("双月之下，魔法有代价。", fresh.worldBook("moon_world").narrative().descriptionHint());
     }
 
     /** 验证空白模板可复用，并支持纯叙事和使用默认难度的 AP 实例。 */
@@ -85,8 +87,7 @@ class WorldTemplatePersistenceTests {
         var api = new GameCatalogController(catalog, catalog, new ClasspathGameEngineCatalog(), worldFiles, templateFiles);
         ReflectionTestUtils.setField(api, "templatesEnabled", true);
         api.saveTemplate(new GameCatalogController.TemplateRequest("neon", "霓虹", "cyberpunk", List.of("都市"), ""));
-        api.saveWorldbook(new GameCatalogController.WorldbookRequest("neon_world", "霓虹城", "cyberpunk", "neon", "balanced",
-                "巨型都市", List.of(), List.of(), List.of(), Map.of()));
+        api.saveWorldbook(new GameCatalogController.WorldbookRequest("neon_world", "霓虹城", "cyberpunk", "neon", "巨型都市"));
         var fresh = catalog(worldFiles, templateFiles);
         ReflectionTestUtils.setField(fresh, "templatesEnabled", true);
         var service = new GameInstanceService(new WorldInitializationService(fresh), fresh, new ClasspathGameEngineFactory());
@@ -97,11 +98,11 @@ class WorldTemplatePersistenceTests {
         assertEquals("neon", fresh.worldBook("neon_world").templateId());
         GameInstance<?> apInstance = service.initializeWithDefaults("neon_ap", InitializeWorldRequest.defaults("neon_world"), "ap");
         assertEquals("adventure", assertInstanceOf(ApState.class, apInstance.rulesetState()).difficulty());
-        api.saveWorldbook(new GameCatalogController.WorldbookRequest("no_template", "黑街", "noir", "", "light", "侦探故事", List.of(), List.of(), List.of(), Map.of()));
+        api.saveWorldbook(new GameCatalogController.WorldbookRequest("no_template", "黑街", "noir", "", "侦探故事"));
         assertNotNull(new WorldInitializationService(fresh).initialize("no_template"));
     }
 
-    /** 验证 API 校验类型、基调、模板引用并禁止覆盖内置内容。 */
+    /** 验证 API 校验类型和模板引用并禁止覆盖内置内容。 */
     @Test
     void creationRejectsInvalidReferencesTraversalAndReservedIds() {
         var templateFiles = new FileTemplateRepository(mapper, temporary.resolve("templates"));
@@ -110,37 +111,38 @@ class WorldTemplatePersistenceTests {
         var catalog = catalog(worldFiles, templateFiles);
         var api = new GameCatalogController(catalog, catalog, new ClasspathGameEngineCatalog(), worldFiles, templateFiles);
         ReflectionTestUtils.setField(api, "templatesEnabled", true);
-        assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("cinder_continent", "isekai", "isekai", "balanced")));
-        assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("../escape", "isekai", "isekai", "balanced")));
-        assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("bad_tone", "isekai", "isekai", "invalid")));
-        assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("bad_type_format", "Dying Gods", "", "balanced")));
-        assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("bad_type", "noir", "isekai", "balanced")));
-        assertThrows(WorldContentException.class, () -> api.saveWorldbook(request("missing", "isekai", "missing_template", "balanced")));
+        assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("cinder_continent", "isekai", "isekai")));
+        assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("../escape", "isekai", "isekai")));
+        assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("bad_type_format", "Dying Gods", "")));
+        assertThrows(IllegalArgumentException.class, () -> api.saveWorldbook(request("bad_type", "noir", "isekai")));
+        assertThrows(WorldContentException.class, () -> api.saveWorldbook(request("missing", "isekai", "missing_template")));
         assertThrows(WorldContentException.class, () -> catalog.template("../escape"));
         assertThrows(IllegalArgumentException.class, () -> templateFiles.readDocument("../escape"));
         assertTrue(worldFiles.available().isEmpty());
     }
 
-    /** 验证自定义类型可保存和修改，并检查内置世界书的保护。 */
+    /** 验证编辑正文保留自定义类型，并检查内置世界书的保护。 */
     @Test
     void worldbooksCanBeEditedAndDeletedButBuiltinsAreProtected() {
-        var templateFiles = new FileTemplateRepository(mapper, temporary.resolve("templates"));
-        var worldFiles = new FileWorldbookRepository(mapper, temporary.resolve("worldbooks"));
-        ReflectionTestUtils.setField(worldFiles, "templatesEnabled", true);
-        var catalog = catalog(worldFiles, templateFiles);
-        var api = new GameCatalogController(catalog, catalog, new ClasspathGameEngineCatalog(), worldFiles, templateFiles);
-        ReflectionTestUtils.setField(api, "templatesEnabled", true);
-        api.saveWorldbook(new GameCatalogController.WorldbookRequest("custom_a", "测试世界", "dying-gods-wasteland", "", "balanced",
-                "测试描述", List.of(), List.of(), List.of(), Map.of()));
+        FileTemplateRepository templateFiles = new FileTemplateRepository(mapper, temporary.resolve("templates"));
+        FileWorldbookRepository worldFiles = new FileWorldbookRepository(mapper, temporary.resolve("worldbooks"));
+        ClasspathContentCatalog catalog = new ClasspathContentCatalog(mapper, new DefaultResourceLoader(), worldFiles, templateFiles);
+        GameCatalogController api = new GameCatalogController(catalog, catalog, new ClasspathGameEngineCatalog(), worldFiles, templateFiles);
+        api.saveWorldbook(new GameCatalogController.WorldbookRequest("custom_a", "测试世界", "dying-gods-wasteland", "", "测试描述"));
         assertEquals("dying-gods-wasteland", catalog.worldBook("custom_a").type());
         assertThrows(IllegalArgumentException.class, () -> api.deleteWorldbook("cinder_continent"));
         assertThrows(IllegalArgumentException.class, () -> api.updateWorldbook("cinder_continent",
-                new GameCatalogController.WorldbookRequest("cinder_continent", "改名", "isekai", "isekai", "balanced",
-                        "", List.of(), List.of(), List.of(), Map.of())));
-        assertEquals("custom_a", api.updateWorldbook("custom_a", new GameCatalogController.WorldbookRequest("custom_a",
-                "新名字", "dying-gods_wasteland", "", "hardcore", "新描述", List.of(), List.of(), List.of(), Map.of())).worldbookId());
-        assertEquals("dying-gods_wasteland", catalog.worldBook("custom_a").type());
-        assertEquals("新名字", catalog.worldBook("custom_a").narrative().name());
+                new GameCatalogController.WorldbookEdit("改名", "")));
+        GameCatalogController.WorldbookEdit edit = new GameCatalogController.WorldbookEdit("新名字", "新描述\n第二段");
+        assertEquals("custom_a", api.updateWorldbook("custom_a", edit).worldbookId());
+        assertEquals("dying-gods-wasteland", catalog.worldBook("custom_a").type());
+        assertEquals(edit, api.worldbook("custom_a"));
+        JsonNode detail = mapper.valueToTree(api.worldbook("custom_a"));
+        assertEquals(mapper.valueToTree(Map.of("name", edit.name(), "descriptionHint", edit.descriptionHint())), detail);
+        assertTrue(mapper.valueToTree(api.catalog()).path("worlds").findValues("type").isEmpty());
+        assertEquals(mapper.valueToTree(Map.of("world_name_hint", edit.name(), "world_desc_hint", edit.descriptionHint(),
+                "type", "dying-gods-wasteland")), worldFiles.readDocument("custom_a").path("world_setting"));
+        assertEquals("新名字", catalog.worldBook("custom_a").definition().nameHint());
         api.deleteWorldbook("custom_a");
         assertTrue(worldFiles.available().isEmpty());
     }
@@ -156,15 +158,14 @@ class WorldTemplatePersistenceTests {
         return catalog;
     }
 
-    /** 构造用于拒绝路径和枚举错误的世界书请求。
+    /** 构造用于拒绝路径和类型错误的世界书请求。
      * @param id 世界书标识
      * @param type 世界类型
      * @param templateId 引用模板
-     * @param tone 基调
      * @return 世界书请求
      */
-    private GameCatalogController.WorldbookRequest request(String id, String type, String templateId, String tone) {
-        return new GameCatalogController.WorldbookRequest(id, "测试", type, templateId, tone, "", List.of(), List.of(), List.of(), Map.of());
+    private GameCatalogController.WorldbookRequest request(String id, String type, String templateId) {
+        return new GameCatalogController.WorldbookRequest(id, "测试", type, templateId, "");
     }
 
 }

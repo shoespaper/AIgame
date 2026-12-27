@@ -240,7 +240,7 @@ class ConfirmedTemplateRegistryTests {
      */
     private static WorldbookDefinition book(String templateId) {
         return new WorldbookDefinition("dusk_book", "1.0", "暮野行旅", "dusk", templateId,
-                "balanced", "暮色原野", List.of(), List.of(), List.of(), Map.of());
+                "暮色原野");
     }
 
     /** 包装提供器返回的模板 JSON。

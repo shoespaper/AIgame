@@ -88,8 +88,10 @@
     .style-options input:focus-visible + span{outline:2px solid var(--gold);outline-offset:2px}
     .bg-field{display:grid;gap:6px}
     .prompt-editor{border-top:1px solid var(--line);padding-top:8px}
-    .prompt-editor summary{color:var(--muted)}
-    .prompt-editor output{display:block;margin:7px 0;color:var(--muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+    .prompt-editor .prompt-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+    .prompt-editor dialog{width:min(740px,92vw)}
+    .prompt-editor dialog textarea{font-size:16px;line-height:1.6;max-height:55dvh}
+    .prompt-editor small{color:var(--muted);font-size:12px}
     .prompt-editor textarea{width:100%;min-height:56px;resize:vertical;border:1px solid var(--line);border-radius:5px;background:var(--inset);color:var(--text);padding:6px;font:inherit;font-size:12px}
     .prompt-editor textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
     .background-actions{display:flex;justify-content:flex-end;gap:6px}
@@ -314,13 +316,27 @@
               <option value="轮廓清晰的高反差光影">高反差</option>
             </select>
           </label>
-          <details class="prompt-editor">
-            <summary>查看提示词</summary>
-            <output id="composed-prompt" for="scene-type image-time image-light extra-prompt"></output>
-            <label class="bg-field">补充描述（可选）
-              <textarea id="extra-prompt" rows="2" placeholder="例如在门旁放一盏油灯"></textarea>
-            </label>
-          </details>
+          <div class="prompt-editor">
+            <div class="prompt-tools">
+              <label for="composed-prompt">生图提示词</label>
+              <button type="button" class="button compact-control" id="expand-prompt">放大编辑</button>
+            </div>
+            <textarea id="composed-prompt" rows="6"></textarea>
+            <div class="prompt-tools">
+              <button type="button" class="button compact-control" data-toggle-prompt hidden>恢复自动</button>
+              <small data-prompt-count></small>
+            </div>
+            <small data-prompt-note></small>
+            <dialog id="prompt-dialog" aria-label="编辑生图提示词">
+              <div class="prompt-tools"><strong>编辑生图提示词</strong><small data-prompt-count></small></div>
+              <textarea id="large-prompt" rows="14" aria-label="完整生图提示词" autofocus></textarea>
+              <small data-prompt-note></small>
+              <div class="prompt-tools">
+                <button type="button" class="button compact-control" data-toggle-prompt hidden>恢复自动</button>
+                <button type="button" class="button primary" id="finish-prompt">完成编辑</button>
+              </div>
+            </dialog>
+          </div>
           <div class="background-actions">
             <button class="button compact-control" id="cancel-generation" type="button">取消</button>
             <button class="button primary compact-control" id="generate-preview" type="submit">生成预览</button>
@@ -691,7 +707,21 @@
       return imageTime.value === 'follow' ? storyTime.value : imageTime.value
     }
 
-    /** 用场景、时段、风格、光照和补充描述组合提示词。 */
+    let promptDraft = null
+    let useDraft = false
+    const promptFields = [element('composed-prompt'), element('large-prompt')]
+    for (const field of promptFields) field.addEventListener('input', () => {
+      promptDraft = field.value
+      useDraft = true
+    })
+    element('expand-prompt').onclick = () => element('prompt-dialog').showModal()
+    element('finish-prompt').onclick = () => element('prompt-dialog').close()
+    for (const toggle of document.querySelectorAll('[data-toggle-prompt]')) toggle.onclick = () => {
+      useDraft = !useDraft
+      renderPrompt()
+    }
+
+    /** 同步自动提示词、玩家手稿和两个编辑框的校验状态。 */
     function renderPrompt() {
       const scene = sceneExamples[sceneType.value]
       const period = requestedPeriod()
@@ -699,13 +729,25 @@
       if (!scene.sky) imageTime.value = 'base'
       const style = backgroundForm.elements.namedItem('image-style').value
       const light = element('image-light').value
-      const extra = element('extra-prompt').value.trim()
-      element('composed-prompt').value = [
+      const text = useDraft ? promptDraft : [
         scene.composition, periods[period].prompt,
         element('request-sky').checked && '仅镂空可见的天空，保留地面、山脊、远处建筑、树枝、屋顶、室内和窗框',
-        style, light, extra, '宽幅视觉小说背景，空景，无文字',
+        style, light, '宽幅视觉小说背景，空景，无文字',
       ].filter(Boolean).join('。') + '。'
       const available = library[sceneType.value].has(period)
+      for (const field of promptFields) if (field.value !== text) field.value = text
+      const length = text.trim().length
+      const error = !length ? '请填写生图提示词。' : length > 2000 ? '提示词超过 2000 字，请精简。' : ''
+      for (const toggle of document.querySelectorAll('[data-toggle-prompt]')) {
+        toggle.hidden = promptDraft === null
+        toggle.textContent = useDraft ? '恢复自动' : '找回手稿'
+      }
+      for (const count of document.querySelectorAll('[data-prompt-count]')) count.textContent = length + ' / 2000'
+      for (const note of document.querySelectorAll('[data-prompt-note]')) {
+        note.textContent = available ? '已有匹配背景，复用时不发送提示词。'
+          : error || (useDraft ? '手动稿不会随选项改写。' : '自动跟随上方选项，可直接修改全文。')
+      }
+      element('generate-preview').disabled = !available && Boolean(error)
       element('sky-request-note').hidden = available || !element('request-sky').checked
       element('image-time-note').textContent = !scene.sky
         ? '封闭场景使用通用底图，按现场光源绘制。'
@@ -883,6 +925,8 @@
 
     /** 打开当前地点的生图配置，默认跟随剧情时段。 */
     function openBackgroundForm() {
+      promptDraft = null
+      useDraft = false
       element('request-sky').checked = Boolean(sceneExamples[activeScene].sky)
       sceneType.value = activeScene
       imageTime.value = 'follow'

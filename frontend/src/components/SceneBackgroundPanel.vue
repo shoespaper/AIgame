@@ -38,7 +38,9 @@ const skyEditor = ref(false)
 const name = ref('')
 const style = ref(styles[0].prompt)
 const light = ref('')
-const extra = ref('')
+const promptDraft = ref<string | null>(null)
+const useDraft = ref(false)
+const promptDialog = ref<HTMLDialogElement>()
 const picker = ref<HTMLDialogElement>()
 const pickerContext = ref('')
 const job = ref<ImageJob | null>(null)
@@ -58,20 +60,33 @@ const bindingSource = computed(() => {
   if (editing.value && scene.value) return libraryImageUrl(scene.value.libraryId, editing.value.id)
   return job.value?.state === 'READY' ? scenePreviewUrl(props.gameId, job.value.id) : ''
 })
-const prompt = computed(() => [
+const automaticPrompt = computed(() => [
   scene.value?.prompt,
   generationType.value && `场景分类：${sceneTypeLabel(generationType.value, scene.value?.typeLabels)}。`,
   generationPeriod.value === 'BASE' ? '按现场已有光源表现明暗、光照范围和阴影，不额外添加光源。' : `画面时段以${periodLabels[generationPeriod.value]}为准。`,
   requestSky.value && '输出铺满画幅的场景前景图层。仅将天际线以上及门窗缝隙中可见的天空完全镂空（Alpha=0），不绘制天空、云、纯色底或棋盘格。其余区域保持不透明，完整保留地面、山脊、远处建筑、树枝、屋顶、室内和窗框，不留透明外边距。',
   `绘图风格：${style.value}。`,
   light.value && `画面光照以${light.value}为准。`,
-  extra.value.trim() && `补充描述：${extra.value.trim()}`,
 ].filter(Boolean).join('\n'))
+/** 手动改写后保留全文，切回自动组合时仍可找回本次手稿。 */
+const prompt = computed({
+  get: () => useDraft.value ? promptDraft.value ?? '' : automaticPrompt.value,
+  set: (text: string) => {
+    promptDraft.value = text
+    useDraft.value = true
+  },
+})
+const promptLength = computed(() => prompt.value.trim().length)
+const promptError = computed(() => !promptLength.value ? '请填写生图提示词。'
+  : promptLength.value > maxPromptLength ? `提示词超出 ${promptLength.value - maxPromptLength} 字，请精简后再生成。` : '')
+const promptHint = computed(() => useDraft.value
+  ? '手动稿不会随选项改写。类型、时段和透明天空设置仍会生效。'
+  : '自动跟随上方选项，可直接修改全文。')
 const hasMatchingAsset = computed(() => Boolean(scene.value && matchesAsset(scene.value.assets,
   generationType.value, generationPeriod.value, timeChoice.value === 'FOLLOW')))
 const canSubmit = computed(() => Boolean(scene.value && generationType.value
   && (hasMatchingAsset.value || scene.value.imageModelConfigured || generationType.value !== scene.value.sceneType)
-  && (!scene.value.imageModelConfigured || hasMatchingAsset.value || prompt.value.length <= maxPromptLength)))
+  && (!scene.value.imageModelConfigured || hasMatchingAsset.value || !promptError.value)))
 const sceneTypes = computed(() => [...new Set([
   ...(scene.value?.assets.map(asset => asset.sceneType) ?? []),
   ...Object.keys(scene.value?.typeLabels ?? {}),
@@ -138,11 +153,15 @@ function showJob(result: ImageJob) {
     void refresh()
     return
   }
+  const restoring = job.value?.id !== result.id && submitted?.requestId !== result.id
   job.value = result
   requestSky.value = result.requestSky
-  if (result.state === 'GENERATING') {
+  if (restoring || result.state === 'GENERATING' || result.state === 'FAILED') {
     generationType.value = result.sceneType ?? scene.value?.sceneType ?? ''
     timeChoice.value = result.period ?? 'BASE'
+  }
+  if (restoring || result.prompt !== prompt.value.trim()) prompt.value = result.prompt
+  if (result.state === 'GENERATING') {
     form.value = 'generate'
     polling = window.setTimeout(() => void readJob(result.id), 1500)
   }
@@ -159,7 +178,6 @@ function showJob(result: ImageJob) {
   }
   if (result.state === 'FAILED') {
     if (result.sceneContextId === scene.value?.sceneContextId) {
-      generationType.value = result.sceneType ?? scene.value?.sceneType ?? ''
       form.value = 'generate'
     } else closeForm()
     error.value = result.error ?? '生图失败，可以重新生成。'
@@ -189,6 +207,8 @@ async function readJob(id: string) {
 /** 新开表单仅在画面明确可见天空时预选透明天空，恢复任务时沿用原选择。 */
 function openGeneration() {
   if (!scene.value || busy.value) return
+  promptDraft.value = null
+  useDraft.value = false
   generationType.value = scene.value.sceneType ?? scene.value.background?.sceneType ?? ''
   timeChoice.value = enclosed.value || scene.value.background ? scene.value.period : 'FOLLOW'
   requestSky.value = scene.value.skyVisible === true
@@ -217,7 +237,7 @@ async function generate() {
   const period = generationPeriod.value
   const follow = timeChoice.value === 'FOLLOW'
   const reuseOnly = hasMatchingAsset.value
-  const input = prompt.value
+  const input = prompt.value.trim()
   const sky = requestSky.value
   busy.value = true
   error.value = ''
@@ -315,6 +335,9 @@ async function bind() {
 
 /** 关闭预览或表单，结束对当前任务的追踪。 */
 function closeForm() {
+  promptDialog.value?.close()
+  promptDraft.value = null
+  useDraft.value = false
   if (!editing.value) {
     jobLookup++
     if (polling !== undefined) window.clearTimeout(polling)
@@ -446,14 +469,36 @@ onBeforeUnmount(() => {
           <select id="image-light" v-model="light">
             <option v-for="preset in lights" :key="preset.name" :value="preset.prompt">{{ preset.name }}</option>
           </select>
-          <details class="prompt-editor">
-            <summary>查看提示词</summary>
-            <p class="prompt-text">{{ prompt }}</p>
-            <label for="extra-prompt">补充描述（可选）</label>
-            <textarea id="extra-prompt" v-model="extra" rows="2" :maxlength="maxPromptLength"
-              placeholder="例如：门边挂一盏油灯" />
-          </details>
-          <p v-if="prompt.length > maxPromptLength" class="form-error" role="alert">提示词超过 {{ maxPromptLength }} 字，请缩短补充描述。</p>
+          <div class="prompt-editor">
+            <div class="prompt-bar">
+              <label for="scene-prompt">生图提示词</label>
+              <button class="quiet-button compact-button" type="button" aria-haspopup="dialog"
+                @click="promptDialog?.showModal()">放大编辑</button>
+            </div>
+            <textarea id="scene-prompt" v-model="prompt" rows="6" aria-describedby="prompt-note"
+              :aria-invalid="Boolean(promptError)" placeholder="描述画面、构图、光源和绘图风格" />
+            <div class="prompt-bar">
+              <button v-if="promptDraft !== null" class="quiet-button compact-button" type="button"
+                @click="useDraft = !useDraft">{{ useDraft ? '恢复自动' : '找回手稿' }}</button>
+              <small v-else>自动组合</small>
+              <small :class="{ 'form-error': promptError }">{{ promptLength }} / {{ maxPromptLength }}</small>
+            </div>
+            <p id="prompt-note">{{ hasMatchingAsset ? '已有匹配背景，复用时不发送提示词。' : promptHint }}</p>
+            <p v-if="promptError && !hasMatchingAsset" class="form-error" role="alert">{{ promptError }}</p>
+            <dialog ref="promptDialog" class="prompt-dialog" aria-labelledby="prompt-title" @click.self="promptDialog?.close()">
+              <div class="prompt-bar">
+                <h3 id="prompt-title">编辑生图提示词</h3>
+                <small>{{ promptLength }} / {{ maxPromptLength }}</small>
+              </div>
+              <textarea v-model="prompt" rows="14" autofocus aria-label="完整生图提示词" :aria-invalid="Boolean(promptError)" />
+              <p :class="{ 'form-error': promptError }">{{ promptError || promptHint }}</p>
+              <div class="scene-actions">
+                <button v-if="promptDraft !== null" type="button" class="quiet-button"
+                  @click="useDraft = !useDraft">{{ useDraft ? '恢复自动' : '找回手稿' }}</button>
+                <button type="button" class="primary-button" @click="promptDialog?.close()">完成编辑</button>
+              </div>
+            </dialog>
+          </div>
         </fieldset>
         <RouterLink v-if="!scene.imageModelConfigured" :to="{ name: 'settings', hash: '#image-model' }">配置生图模型</RouterLink>
         <button v-if="!ready && !pending" class="quiet-button compact-button assets-button" type="button"
@@ -562,10 +607,16 @@ p { color: var(--muted); line-height: 1.55; }
 }
 .style-options input:checked + span { border-color: var(--accent); color: var(--accent-strong); }
 .style-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-.prompt-editor { border-top: 1px solid var(--line); padding-top: 8px; }
-.prompt-editor summary, .background-thumbnail summary { cursor: pointer; }
-.prompt-editor .prompt-text { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.prompt-editor textarea { resize: vertical; margin-top: 4px; font-size: 12px; }
+.prompt-editor { display: grid; min-width: 0; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.background-thumbnail summary { cursor: pointer; }
+.prompt-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.prompt-bar small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.prompt-editor textarea { min-width: 0; resize: vertical; font-size: 13px; line-height: 1.65; }
+.prompt-editor .form-error { color: var(--danger); }
+.prompt-dialog { width: min(760px, 94vw); max-height: 92dvh; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
+.prompt-dialog::backdrop { background: #080e12ca; }
+.prompt-dialog textarea { margin: 14px 0 8px; max-height: 55dvh; font-size: 16px; }
+.prompt-dialog .scene-actions { margin-top: 16px; }
 .assets-button { justify-self: start; }
 .scene-check { display: flex; align-items: center; gap: 8px; }
 .scene-check input { width: auto; }

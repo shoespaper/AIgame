@@ -8,6 +8,7 @@ import java.util.Set;
 /** 保存权威战斗快照、单位状态和每次结算的行动记录。 */
 public final class ApBattle {
     static final int MAX_ENEMIES = 3;
+    static final String UNKNOWN_SILHOUETTE = "unknown";
     private ApBattle() {}
 
     public enum Result { ACTIVE, VICTORY, DEFEAT, ESCAPED }

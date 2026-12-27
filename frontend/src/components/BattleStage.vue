@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import type { ConfirmedEvent, EngineActionChoice } from '../api/types'
 import type { BattlePlayback, BattleView } from './statusPresentation'
 import { playBattle } from './battleMotion'
+import './battleSprites.css'
 
 /** 以服务端当前选项为准，点击剪影只切换目标，确认后提交原选项。 */
 const props = defineProps<{
@@ -16,10 +17,6 @@ const props = defineProps<{
   revision: number
 }>()
 const emit = defineEmits<{ execute: [choice: EngineActionChoice]; finished: [id: string] }>()
-const sprites: Record<string, string> = {
-  wolf: '100% 0', boar: '0 50%', spider: '50% 50%', bat: '100% 50%',
-  goblin: '0 100%', skeleton: '50% 100%', dragon: '100% 100%',
-}
 const groups = ['攻击', '技能', '物品', '特殊行动', '防御', '观察', '休息', '撤退']
 const enemies = computed(() => props.battle?.units.filter(unit => !unit.player && unit.hp > 0) ?? [])
 const player = computed(() => props.battle?.units.find(unit => unit.player))
@@ -131,7 +128,7 @@ watch(() => props.inert, hidden => { if (hidden) skip() })
     </header>
     <div ref="field" class="battle-field" :class="{ crowded: enemies.length > 2 }">
       <button v-for="unit in roster" :key="unit.id" type="button" class="unit"
-        :class="{ hero: unit.player, fallen: !life(unit), flying: unit.silhouette === 'bat' }"
+        :class="{ hero: unit.player, fallen: !life(unit), flying: ['bat', 'eagle', 'ghost'].includes(unit.silhouette) }"
         :aria-pressed="unit.player ? undefined : target === unit.id" :disabled="busy"
         @click="unit.player ? open('攻击') : aim(unit.id)">
         <span class="stats">
@@ -143,7 +140,8 @@ watch(() => props.inert, hidden => { if (hidden) skip() })
           <span v-for="effect in unit.effects" :key="effect" class="effect">{{ effect }}</span>
         </span>
         <span class="body" :data-unit="unit.id" aria-hidden="true">
-          <span class="figure" :style="{ backgroundPosition: unit.player ? (female ? '50% 0' : '0 0') : sprites[unit.silhouette] ?? sprites.wolf }" />
+          <span class="figure battle-sprite" :data-hero="unit.player ? (female ? 'female' : 'male') : undefined"
+            :data-enemy="unit.player ? undefined : unit.silhouette" />
         </span>
       </button>
     </div>
@@ -230,7 +228,7 @@ em {display:block; color:#ffc07d; font-style:normal}
 .hero .body::before {top:91%; bottom:-2%}
 .flying .body::before {transform:translateY(115%)}
 .figure {
-  display:block; width:100%; height:100%; background:url('../assets/battle-silhouettes.png') 0 0/300% 300%;
+  display:block; width:100%; height:100%;
   filter:drop-shadow(0 0 3px #cfeaffaa); transform-origin:bottom; animation:breathe 3s ease-in-out infinite alternate;
 }
 .flying .figure {animation:float 2s ease-in-out infinite alternate}

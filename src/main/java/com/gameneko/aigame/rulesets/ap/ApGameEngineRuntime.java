@@ -55,10 +55,24 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             "结合地点、已经发生的剧情和角色等级、装备、已学能力选择合适的任务素材。"
                     + "角色受伤或资源不足且情境允许时，提供补给线索或风险更低的选择。"
                     + "已登记的委托沿用原实例和条件；传闻与尚未开放的委托只作叙事线索。";
-    private static final List<String> SILHOUETTES = List.of("wolf", "boar", "spider", "bat", "goblin", "skeleton", "dragon");
+    private static final Map<String, String> SILHOUETTES = Map.ofEntries(
+            Map.entry("wolf", "灰狼"), Map.entry("boar", "野猪"), Map.entry("spider", "巨蛛"),
+            Map.entry("bat", "蝙蝠"), Map.entry("goblin", "哥布林"), Map.entry("skeleton", "骷髅兵"),
+            Map.entry("dragon", "龙"), Map.entry("bandit", "盗匪"), Map.entry("knight", "重甲兵"),
+            Map.entry("archer", "弓手"), Map.entry("mage", "法师"), Map.entry("bear", "熊"),
+            Map.entry("tiger", "猛虎"), Map.entry("rat", "巨鼠"), Map.entry("snake", "蛇"),
+            Map.entry("slime", "史莱姆"), Map.entry("ghost", "幽灵"), Map.entry("zombie", "行尸"),
+            Map.entry("demon", "恶魔"), Map.entry("golem", "石巨人"), Map.entry("robot", "机器人"),
+            Map.entry("eagle", "猛禽"), Map.entry(ApBattle.UNKNOWN_SILHOUETTE, "未知"));
+    private static final String SILHOUETTE_GUIDANCE =
+            "先按剧情确定敌人，再为首名和 others 中每名敌人分别选剪影。优先匹配外形，体态相近且不违背叙事时可近似匹配。"
+                    + "没有合适剪影或外形不明时填 " + ApBattle.UNKNOWN_SILHOUETTE
+                    + "。剪影仅供显示，不得为匹配剪影改变叙事、敌人身份、外貌或能力。只填英文 ID，可选："
+                    + SILHOUETTES.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                    .map(entry -> entry.getKey() + "（" + entry.getValue() + "）").collect(Collectors.joining("、"));
     private static final List<SupportedAction.Parameter> START_BATTLE_PARAMETERS = List.of(
             new SupportedAction.Parameter("monsterId", "text", "本局世界素材 monster_types 中的怪物 ID", true),
-            new SupportedAction.Parameter("silhouette", "text", "首名敌人外观，选最接近的 " + SILHOUETTES, false),
+            new SupportedAction.Parameter("silhouette", "text", "首名敌人外观。" + SILHOUETTE_GUIDANCE, false),
             new SupportedAction.Parameter("others", "list", "除首名敌人外同场其余敌人，每只一个对象 {monsterId, silhouette}，类型可重复，最多 "
                     + (ApBattle.MAX_ENEMIES - 1) + " 个，字段填普通字符串", false),
             new SupportedAction.Parameter("loot", "list", "开战时固定的额外掉落物品列表，胜利后按统一背包规则发放。" + ApItemProtocol.instruction(), false),
@@ -738,7 +752,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
 
     /** 校验仅用于外观的素材标识。@param key 模型选择的剪影类型 */
     private static String silhouette(String key) {
-        if (!SILHOUETTES.contains(key)) throw new IllegalArgumentException("剪影须为 " + SILHOUETTES);
+        if (!SILHOUETTES.containsKey(key)) throw new IllegalArgumentException("剪影 ID 无效。" + SILHOUETTE_GUIDANCE);
         return key;
     }
 
@@ -766,11 +780,16 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         if (!unit.path("monsterId").isTextual() || unit.size() != (unit.has("silhouette") ? 2 : 1)) {
                             throw new IllegalArgumentException("其他敌人只支持 monsterId 和 silhouette");
                         }
-                        others.add(new ApRulesetRuntime.Opponent(unit.get("monsterId").textValue(), silhouette(unit.path("silhouette").asText("wolf"))));
+                        if (unit.has("silhouette") && !unit.get("silhouette").isTextual()) {
+                            throw new IllegalArgumentException("其他敌人的 silhouette 必须是文本");
+                        }
+                        others.add(new ApRulesetRuntime.Opponent(unit.get("monsterId").textValue(),
+                                silhouette(unit.path("silhouette").asText(ApBattle.UNKNOWN_SILHOUETTE))));
                     }
                 }
                 yield new ApRulesetRuntime.StartBattle("遭遇", textArg(intent, "monsterId", ""), retreatOpen(intent),
-                        fields.contains("loot") ? readItems(listArg(intent, "loot")) : List.of(), silhouette(textArg(intent, "silhouette", "wolf")), others);
+                        fields.contains("loot") ? readItems(listArg(intent, "loot")) : List.of(),
+                        silhouette(textArg(intent, "silhouette", ApBattle.UNKNOWN_SILHOUETTE)), others);
             }
             case "battle_special" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.SPECIAL, intent.target(), textArg(intent, "kind", ""), "");
             case "attack" -> new ApRulesetRuntime.BattleAction(ApBattle.ActionKind.ATTACK, textArg(intent, "targetId", intent.target()), "", "");

@@ -1,0 +1,32 @@
+/* 没有匹配项时显示新图集右下角的无形黑雾。主角单独选择，避免敌人误用主角外观。 */
+.battle-sprite {
+  background: url('../assets/battle-enemies.png') 100% 100% / 400% 400% no-repeat;
+}
+.battle-sprite[data-hero], .battle-sprite:is([data-enemy="wolf"], [data-enemy="boar"], [data-enemy="spider"], [data-enemy="bat"], [data-enemy="goblin"], [data-enemy="skeleton"], [data-enemy="dragon"]) {
+  background-image: url('../assets/battle-silhouettes.png');
+  background-size: 300% 300%;
+}
+.battle-sprite[data-hero="male"] { background-position: 0% 0%; }
+.battle-sprite[data-hero="female"] { background-position: 50% 0%; }
+.battle-sprite[data-enemy="wolf"] { background-position: 100% 0%; }
+.battle-sprite[data-enemy="boar"] { background-position: 0% 50%; }
+.battle-sprite[data-enemy="spider"] { background-position: 50% 50%; }
+.battle-sprite[data-enemy="bat"] { background-position: 100% 50%; }
+.battle-sprite[data-enemy="goblin"] { background-position: 0% 100%; }
+.battle-sprite[data-enemy="skeleton"] { background-position: 50% 100%; }
+.battle-sprite[data-enemy="dragon"] { background-position: 100% 100%; }
+.battle-sprite[data-enemy="bandit"] { background-position: 0 0; }
+.battle-sprite[data-enemy="knight"] { background-position: 33.333333% 0; }
+.battle-sprite[data-enemy="archer"] { background-position: 66.666667% 0; }
+.battle-sprite[data-enemy="mage"] { background-position: 100% 0; }
+.battle-sprite[data-enemy="bear"] { background-position: 0 33.333333%; }
+.battle-sprite[data-enemy="tiger"] { background-position: 33.333333% 33.333333%; }
+.battle-sprite[data-enemy="rat"] { background-position: 66.666667% 33.333333%; }
+.battle-sprite[data-enemy="snake"] { background-position: 100% 33.333333%; }
+.battle-sprite[data-enemy="slime"] { background-position: 0 66.666667%; }
+.battle-sprite[data-enemy="ghost"] { background-position: 33.333333% 66.666667%; }
+.battle-sprite[data-enemy="zombie"] { background-position: 66.666667% 66.666667%; }
+.battle-sprite[data-enemy="demon"] { background-position: 100% 66.666667%; }
+.battle-sprite[data-enemy="golem"] { background-position: 0 100%; }
+.battle-sprite[data-enemy="robot"] { background-position: 33.333333% 100%; }
+.battle-sprite[data-enemy="eagle"] { background-position: 66.666667% 100%; }

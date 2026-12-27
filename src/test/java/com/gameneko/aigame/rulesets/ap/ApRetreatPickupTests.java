@@ -63,6 +63,30 @@ class ApRetreatPickupTests {
                         Collections.nCopies(extra, Map.of("monsterId", "charging_attack", "silhouette", "bat")))))));
     }
 
+    /** 用固定开战提案代替模型，检查首名与同伴的缺省剪影、显式选择和非法标识。 */
+    @Test
+    void bindSilhouettesPerEnemy() {
+        ApState before = initial("adventure");
+        assertEquals("unknown", start(before).battle().tactics().get("enemy-1").silhouette());
+        ActionIntent.Argument monster = new ActionIntent.Argument("monsterId", new InitializationValue.Text("basic_attack"));
+        ActionIntent.Argument others = new ActionIntent.Argument("others", new InitializationValue.ListValue(
+                mapper.valueToTree(List.of(Map.of("monsterId", "basic_attack"),
+                        Map.of("monsterId", "basic_attack", "silhouette", "robot")))));
+        for (String key : List.of("slime", "unknown")) {
+            ActionIntent intent = new ActionIntent("start_battle", "", List.of(monster,
+                    new ActionIntent.Argument("silhouette", new InitializationValue.Text(key)), others));
+            ApState state = engine.resolve(before, intent).nextState();
+            Map<String, ApBattle.Tactics> tactics = state.battle().tactics();
+            assertEquals(key, tactics.get("enemy-1").silhouette());
+            assertEquals("unknown", tactics.get("enemy-2").silhouette());
+            assertEquals("robot", tactics.get("enemy-3").silhouette());
+            assertTrue(new ApRulesetRuntime().project(state).battleGuidance().contains("仅供界面显示"));
+        }
+        ActionIntent invalid = new ActionIntent("start_battle", "", List.of(monster,
+                new ActionIntent.Argument("silhouette", new InitializationValue.Text("invalid"))));
+        assertThrows(IllegalArgumentException.class, () -> engine.resolve(before, invalid));
+    }
+
     /** 三敌分别行动，指定目标的观察不会给另外两只提供暴击。 */
     @Test
     void separateTacticsAndTurns() {

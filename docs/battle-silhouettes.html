@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>灰林纪 · 遭遇战草图</title>
+<link rel="stylesheet" href="../frontend/src/components/battleSprites.css">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0d151f;color:#eee6d6;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
@@ -21,7 +22,7 @@ section{border:1px solid #485666;border-radius:14px;overflow:hidden;background:#
 
 .unit:before{content:"";position:absolute;bottom:0;left:7%;width:86%;height:9%;border-radius:50%;background:#0f192c66}
 .unit[aria-pressed=true]:before{box-shadow:0 0 0 2px #ffe1a3,0 0 18px #ffbd51}
-.sprite{display:block;aspect-ratio:1;background-image:url(battle-silhouettes.png);background-size:300% 300%;background-position:var(--xy);filter:drop-shadow(0 0 2px #d6e4ec99)}
+.sprite{display:block;aspect-ratio:1;filter:drop-shadow(0 0 2px #d6e4ec99)}
 .info{display:block;background:#101a27ec;border-radius:6px;padding:5px 8px;font-size:13px;font-variant-numeric:tabular-nums}
 .info i{display:block;background:#ee987f;height:4px;margin:4px 0;border-radius:5px}
 #hero{display:block;margin:-8% 2% 8px auto;width:22%;max-width:172px}
@@ -51,7 +52,7 @@ strong,b{color:#ffda96}
 <div class="field">
 <div class="top"><span>灰林边境 · 林间浅谷</span><b>第 1 轮　我方行动</b></div>
 <div id="foes"></div>
-<button class="unit" id="hero" aria-label="选择主角行动"><span class="sprite"></span><span class="info">主角 · 行动中<i></i>生命 27/34<br>精神 10/10　AP 6/8</span></button>
+<button class="unit" id="hero" aria-label="选择主角行动"><span class="sprite battle-sprite"></span><span class="info">主角 · 行动中<i></i>生命 27/34<br>精神 10/10　AP 6/8</span></button>
 <div class="feedback"><span>林舟对普通野兽 · 2 造成了 12 点伤害。</span><span>普通野兽 · 3 对林舟造成了 1 点伤害。</span></div>
 <div class="gm"><strong>GM　·　战斗中</strong><br>尤恩守住你的侧翼。前方的灰狼压低肩膀，后腿绷紧，碎石从它爪下滚落。</div>
 </div>
@@ -63,25 +64,23 @@ strong,b{color:#ffda96}
 <div class="gallery" id="gallery"></div>
 </main>
 <script>
-const names=['男剑士','女剑士','灰狼','野猪','巨蛛','蝙蝠','哥布林','骷髅兵','幼龙']
-const roster=[{id:'front',sprite:2,hp:24},{id:'flank',sprite:2,hp:16},{id:'rear',sprite:4,hp:12}]
-let selected=roster[0], heroSprite=0, mode='攻击', surveyed=false
+const names={male:'男剑士',female:'女剑士',wolf:'灰狼',boar:'野猪',spider:'巨蛛',bat:'蝙蝠',goblin:'哥布林',skeleton:'骷髅兵',dragon:'龙',bandit:'盗匪',knight:'重甲兵',archer:'弓手',mage:'法师',bear:'熊',tiger:'猛虎',rat:'巨鼠',snake:'蛇',slime:'史莱姆',ghost:'幽灵',zombie:'行尸',demon:'恶魔',golem:'石巨人',robot:'机器人',eagle:'猛禽',unknown:'未知'}
+const roster=[{id:'front',sprite:'wolf',hp:24},{id:'flank',sprite:'wolf',hp:16},{id:'rear',sprite:'spider',hp:12}]
+let selected=roster[0], heroSprite='male', mode='攻击', surveyed=false
 const count=document.querySelector('#count'), actions=document.querySelector('#actions'), result=document.querySelector('#result')
-/** 返回图集中指定外观的背景位置。@param n 剪影格号 */
-function position(n){return (n%3)*50+'% '+Math.floor(n/3)*50+'%'}
 /** 构造操作按钮。@param label 显示文字 @param run 点击时执行的预览操作 */
 function button(label,run){const b=document.createElement('button');b.textContent=label;b.onclick=run;return b}
 /** 根据选中角色和行动展示静态收益，不修改游戏状态。 */
 function render(){
   const foes=document.querySelector('#foes')
   foes.replaceChildren()
-  document.querySelector('#hero').style.setProperty('--xy',position(heroSprite))
+  document.querySelector('#hero .sprite').dataset.hero=heroSprite
   for(const unit of roster.slice(0,Number(count.value))){
     const b=button('',()=>{selected=unit;render()})
     b.className='unit'
     b.setAttribute('aria-pressed',String(unit.id===selected.id))
-    b.style.setProperty('--xy',position(unit.sprite))
-    b.innerHTML='<span class="info">'+names[unit.sprite]+' · '+({front:'前锋',flank:'侧翼',rear:'后卫'})[unit.id]+'<i></i>HP '+unit.hp+'/'+unit.hp+'　AP '+(surveyed && unit.id!=='front' ? '2' : '4')+'/4'+(surveyed ? ({front:' · 待机',flank:' · 防御',rear:' · 闪避'})[unit.id] : '')+'</span><span class="sprite"></span>'
+    b.innerHTML='<span class="info">'+names[unit.sprite]+' · '+({front:'前锋',flank:'侧翼',rear:'后卫'})[unit.id]+'<i></i>HP '+unit.hp+'/'+unit.hp+'　AP '+(surveyed && unit.id!=='front' ? '2' : '4')+'/4'+(surveyed ? ({front:' · 待机',flank:' · 防御',rear:' · 闪避'})[unit.id] : '')+'</span><span class="sprite battle-sprite"></span>'
+    b.querySelector('.sprite').dataset.enemy=unit.sprite
     foes.append(b)
   }
   const target=names[selected.sprite]+'（'+({front:'前锋',flank:'侧翼',rear:'后卫'})[selected.id]+'）'
@@ -118,11 +117,13 @@ function render(){
     result.textContent='已选择「'+plans[mode][0]+'」。草图到此为止，不扣点、不掷骰。'}
 }
 count.onchange=()=>{surveyed=false;selected=roster[0];render()}
-document.querySelector('#swap').onclick=()=>{heroSprite=1-heroSprite;render()}
+document.querySelector('#swap').onclick=()=>{heroSprite=heroSprite==='male'?'female':'male';render()}
 document.querySelector('#hero').onclick=()=>{mode='攻击';render();actions.querySelector('button').focus()}
-names.forEach((name,n)=>{
-  const b=button(name,()=>{if(n<2)heroSprite=n;else selected.sprite=n;render()})
-  b.style.setProperty('--xy',position(n));b.innerHTML='<span class="sprite"></span>'+name
+Object.entries(names).forEach(([id,name])=>{
+  const hero=id==='male'||id==='female'
+  const b=button(name,()=>{if(hero)heroSprite=id;else selected.sprite=id;render()})
+  b.innerHTML='<span class="sprite battle-sprite"></span>'+name
+  b.querySelector('.sprite').dataset[hero?'hero':'enemy']=id
   document.querySelector('#gallery').append(b)
 })
 render()

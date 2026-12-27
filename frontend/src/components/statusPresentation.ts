@@ -244,7 +244,7 @@ export function parseApBattle(state: JsonMap | null, includeEnded = false) {
     const charging = charge ? { cue: asStr(charge.cue), round: asNum(charge.releaseRound) } : null
     if (tactic?.weakness === 'READY') effects.push('弱点已发现 · 普攻命中暴击')
     return [{
-      id, charging, silhouette: asStr(tactic?.silhouette, 'wolf'), name: asStr(unit.name), player: unit.player,
+      id, charging, silhouette: asStr(tactic?.silhouette, 'unknown'), name: asStr(unit.name), player: unit.player,
       defending: unit.defending === true, effects,
       hp: asNum(unit.hp), maxHp: asNum(unit.maxHp),
       sp: asNum(unit.sp), maxSp: asNum(unit.maxSp),

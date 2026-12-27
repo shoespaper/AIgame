@@ -460,6 +460,10 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         } else if (battle != null) {
             guidance = "仅本轮有 battle_retreated 且结果 ESCAPED 时可写本次撤出，不等于已抵达目的地。战败不能写成撤退。";
         }
+        if (battle != null) {
+            guidance += "沿用剧情已确认的敌人身份和外貌。silhouette 仅供界面显示，"
+                    + ApBattle.UNKNOWN_SILHOUETTE + " 仅表示没有合适剪影，不据此推断形态、能力或改变叙事。";
+        }
         return new ApProjection(state, ApMealRules.instruction(), effect, guidance);
     }
 
@@ -734,7 +738,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
          * @param loot 遭遇额外掉落
          */
         public StartBattle(String encounterName, String monsterId, boolean retreatOpen, List<ApItem> loot) {
-            this(encounterName, monsterId, retreatOpen, loot, "wolf", List.of());
+            this(encounterName, monsterId, retreatOpen, loot, ApBattle.UNKNOWN_SILHOUETTE, List.of());
         }
         /** 固定本场掉落，防止结算时重新生成。 */
         public StartBattle { others = List.copyOf(others); loot = loot == null ? List.of() : List.copyOf(loot); }

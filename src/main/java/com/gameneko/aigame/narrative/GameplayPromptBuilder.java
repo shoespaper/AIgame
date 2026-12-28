@@ -21,19 +21,22 @@ final class GameplayPromptBuilder {
     static NarrativePrompt proposal(NarrativeRequest request, List<SupportedAction> actions, String correction, boolean opening) {
         StringBuilder system = new StringBuilder(PromptText.GM.text().formatted(
                 NarrativeResponse.MAX_OPTIONS, NarrativeResponse.MAX_OPTION_LENGTH));
-        if (opening) system.append(PromptText.OPENING.text()).append(PromptText.LOCATION.text());
         system.append(renderActions(actions));
         if (actions != null && !actions.isEmpty()) {
             system.append(ActionProtocol.instruction()).append('\n');
             if (!opening) system.append(PromptText.ITEMS.text());
         }
         system.append(presentation(request));
-        if (!opening) system.append(PromptText.INTENT.text());
+        if (opening) system.append(PromptText.OPENING.text()).append(PromptText.LOCATION.text());
+        else system.append(PromptText.INTENT.text());
         if (correction != null) {
             PromptText retry = opening ? PromptText.OPENING_RETRY : PromptText.RETRY;
             system.append(retry.text().formatted(correction));
         }
         String input = opening ? PromptText.OPENING_INPUT.text() : request.playerInput();
+        if (opening && request.snapshot().worldbook() != null) {
+            input += request.snapshot().worldbook().focus().openingDirection();
+        }
         return new NarrativePrompt(system.toString(), input, request.snapshot(), request.locale(), request.history(), true, true);
     }
 
@@ -55,6 +58,7 @@ final class GameplayPromptBuilder {
      */
     private static String presentation(NarrativeRequest request) {
         return SceneDescription.instruction() + PromptText.STYLE.text()
+                + (request.snapshot().worldbook() == null ? "" : request.snapshot().worldbook().focus().guidance(true))
                 + (request.snapshot().agreements().isEmpty() ? "" : PromptText.AGREEMENTS.text());
     }
 

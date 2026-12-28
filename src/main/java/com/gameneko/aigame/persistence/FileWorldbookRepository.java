@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.gameneko.aigame.content.WorldbookDefinition;
+import com.gameneko.aigame.content.WorldFocus;
 import com.gameneko.aigame.application.GameRequestException;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -120,6 +121,9 @@ public final class FileWorldbookRepository implements WorldbookRepository {
                 setting.put("template_id", worldbook.templateId());
             }
             setting.put("type", worldbook.type());
+            if (!worldbook.focus().equals(WorldFocus.EMPTY)) {
+                setting.set("focus", objectMapper.valueToTree(worldbook.focus()));
+            }
             document.set("world_setting", setting);
             String encoded = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(document);
             stage = "write_temp";

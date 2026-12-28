@@ -31,6 +31,7 @@ public enum PromptText {
     REPAIR("template/repair"),
     RULES("template/rules"),
     CRITERIA("world/criteria"),
+    FOCUS("world/focus"),
     DRAFT("world/draft"),
     JUDGE("world/judge"),
     METADATA("world/metadata");

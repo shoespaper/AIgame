@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>创建新冒险 · 布局预览</title>
+<link rel="stylesheet" href="../frontend/src/styles.css">
+<body class="app-shell game-shell creation-shell">
+<main class="page-shell game-session">
+  <header class="top-nav onboarding-nav">
+    <strong class="onboarding-brand">AIgame</strong>
+    <nav><span class="active">开始游戏</span><span>游戏存档</span><span>设置</span></nav>
+  </header>
+  <section class="onboarding">
+    <header class="onboarding-heading">
+      <h1>创建新冒险</h1>
+      <div class="onboarding-steps">
+        <button class="onboarding-step current" id="worldStep" disabled><span>1</span>世界</button>
+        <button class="onboarding-step" id="ruleStep" disabled><span>2</span>规则</button>
+        <button class="onboarding-step" disabled><span>3</span>角色</button>
+        <button class="onboarding-step" disabled><span>4</span>确认</button>
+      </div>
+    </header>
+    <div class="onboarding-pane">
+      <section id="worlds">
+        <div class="onboarding-label">选择世界书<button class="onboarding-secondary" disabled>＋ 自定义世界</button></div>
+        <div class="world-choice-grid">
+          <button class="world-choice"><span class="choice-check"></span><strong>雾港纪事</strong><span>潮水退去，失踪了三十年的邮船又停在了旧码头。</span></button>
+          <button class="world-choice"><span class="choice-check"></span><strong>长夜驿站</strong><span>你是雪原上最后一名信使。天亮前，三封密信必须送达。</span></button>
+          <button class="world-choice"><span class="choice-check"></span><strong>云海群岛</strong><span>浮岛在季风中迁移，领航员必须重新绘制航线。</span></button>
+          <button class="world-choice"><span class="choice-check"></span><strong>星际回声</strong><span>废弃的深空中继站突然收到了来自地球的呼叫。</span></button>
+        </div>
+      </section>
+      <section id="rules" hidden>
+        <div class="onboarding-label">选择规则引擎</div>
+        <div class="engine-choice-grid">
+          <button class="engine-choice selected"><strong>纯叙事</strong><span>由 GM 推进故事，不启用额外规则系统。</span></button>
+          <button class="engine-choice"><strong>AP</strong><span>使用该引擎提供的规则与角色状态。</span></button>
+        </div>
+        <div class="selection-summary"><span>已选世界</span><strong id="selection"></strong></div>
+      </section>
+    </div>
+    <footer class="onboarding-footer">
+      <span id="progress">第 1 / 4 步</span>
+      <div class="footer-actions">
+        <button class="onboarding-secondary" disabled>取消</button>
+        <button class="onboarding-secondary" id="back" hidden>上一步</button>
+        <button class="onboarding-primary" id="next" disabled>下一步</button>
+      </div>
+    </footer>
+  </section>
+</main>
+<div class="connection-pill"><i></i>布局预览</div>
+<script>
+  const nextButton = document.querySelector('#next')
+  const backButton = document.querySelector('#back')
+  const firstStep = document.querySelector('#worldStep')
+  /** 在两页示例之间切换。@param {boolean} showRules 是否展示规则选择页。 */
+  function changePage(showRules) {
+    document.querySelector('#worlds').hidden = showRules
+    document.querySelector('#rules').hidden = !showRules
+    firstStep.classList.toggle('current', !showRules)
+    firstStep.classList.toggle('complete', showRules)
+    firstStep.disabled = !showRules
+    document.querySelector('#ruleStep').classList.toggle('current', showRules)
+    document.querySelector('#progress').textContent = showRules ? '第 2 / 4 步' : '第 1 / 4 步'
+    nextButton.disabled = showRules
+    backButton.hidden = !showRules
+    document.querySelector('.onboarding-pane').scrollTop = 0
+  }
+  /** 更新同组卡片的选中状态。@param {MouseEvent} event 卡片点击事件。 */
+  function choose(event) {
+    const card = event.currentTarget
+    for (const item of card.parentElement.children) {
+      item.classList.toggle('selected', item === card)
+      const mark = item.querySelector('.choice-check')
+      if (mark) mark.textContent = item === card ? '✓' : ''
+    }
+    if (card.classList.contains('world-choice')) {
+      document.querySelector('#selection').textContent = card.querySelector('strong').textContent
+      nextButton.disabled = false
+    }
+  }
+  for (const card of document.querySelectorAll('.world-choice, .engine-choice')) card.onclick = choose
+  nextButton.onclick = () => changePage(true)
+  backButton.onclick = firstStep.onclick = () => changePage(false)
+</script>
+</body>
+</html>

@@ -8,6 +8,7 @@ import { useGameStore } from './stores/game'
 const route = useRoute()
 const gameStore = useGameStore()
 const gameSession = computed(() => route.name === 'saved-game' && route.query.phase !== 'saves')
+const creatingGame = computed(() => route.name === 'game' && route.query.phase !== 'saves')
 const serverState = ref<'checking' | 'online' | 'offline'>('checking')
 
 /** 检查后端健康状态并更新连接提示。 */
@@ -21,8 +22,8 @@ onMounted(() => { void checkHealth() })
 </script>
 
 <template>
-  <div class="app-shell" :class="{ 'game-shell': gameSession }">
-    <main class="page-shell" :class="{ 'game-session': gameSession }">
+  <div class="app-shell" :class="{ 'game-shell': gameSession || creatingGame, 'creation-shell': creatingGame }">
+    <main class="page-shell" :class="{ 'game-session': gameSession || creatingGame }">
       <TopNav :show-log-export="!gameSession || gameStore.game?.gameId !== route.params.gameId" />
       <RouterView />
     </main>
@@ -39,24 +40,6 @@ onMounted(() => { void checkHealth() })
 </template>
 
 <style scoped>
-.game-shell {
-  --game-gutter: clamp(12px, 1vw, 16px);
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
-}
-.game-session {
-  display: flex;
-  flex: 1 0 auto;
-  flex-direction: column;
-  width: calc(100% - 2 * var(--game-gutter));
-}
-.game-session :deep(.top-nav) { margin-bottom: 0; }
-.game-shell > .connection-pill {
-  position: static;
-  align-self: flex-end;
-  margin: 5px var(--game-gutter);
-}
 .save-toast-region {
   position: fixed;
   z-index: 20;
@@ -86,8 +69,5 @@ onMounted(() => { void checkHealth() })
 }
 @media (prefers-reduced-motion: reduce) {
   .save-toast { animation: none; }
-}
-@media (max-width: 560px) {
-  .game-shell { --game-gutter: 8px; }
 }
 </style>

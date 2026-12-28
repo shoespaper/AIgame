@@ -32,6 +32,7 @@ public final class ClasspathGameEngineCatalog implements GameEngineCatalog {
 
     /** 返回 AP 的规则选择目录项。 */
     private static GameEngineDescriptor descriptor() {
-        return new GameEngineDescriptor("ap", "baseline-1", "AP");
+        return new GameEngineDescriptor("ap", "baseline-1", "AP",
+                "适合战斗冒险、生存挑战和角色成长。引擎结算回合战斗、技能、装备、物品、交易和委托。店铺生产与建设细节仍由 GM 叙述。");
     }
 }

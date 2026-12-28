@@ -36,15 +36,19 @@ class WorldbuildNarrationServiceTests {
     private final WorldBookCatalog worlds = mock(WorldBookCatalog.class);
     private final TemplateCatalog templates = mock(TemplateCatalog.class);
 
-    /** 验证生成与验收共用生活和角色留白要求，允许玩家明确指定起点。 */
+    /** 验证生成与验收共享选中的指导，保留角色留白与玩家明确指定的起点。 */
     @Test
     void sharesWorldCriteriaWithoutImposingAStartingScene() {
         List<String> instructions = new ArrayList<>();
         WorldDraftModel model = new WorldDraftModel((operation, instruction, input) -> {
+            if (operation.equals("world_draft_focus")) {
+                return mapper.valueToTree(Map.of("play", List.of("daily"), "genres", List.of("contemporary")));
+            }
             instructions.add(instruction);
             assertTrue(input.contains("从海边开始"));
-            assertTrue(instruction.contains("如何谋生和彼此依赖"));
-            assertTrue(instruction.contains("不同处境"));
+            assertTrue(instruction.contains("日常、休闲生活"));
+            assertTrue(instruction.contains("当代现实生活"));
+            assertFalse(instruction.contains("西方奇幻"));
             assertTrue(instruction.contains("明确指定的主角、地点或情节应保留"));
             return switch (operation) {
                 case "world_draft_generation" -> generation("海岸居民依潮汐互助，潮期提前使摆渡和集市错开。");
@@ -56,6 +60,48 @@ class WorldbuildNarrationServiceTests {
         assertTrue(service.answer(service.session("coast"), "从海边开始").done());
         assertEquals(2, instructions.size());
         assertTrue(instructions.stream().anyMatch(text -> text.contains("不要求固定章节")));
+    }
+
+    /** 用可控模型验证自动修订复用选择、咨询不改档和同文切换玩法产生新版本。 */
+    @Test
+    void commitsOnlyReviewedFocus() {
+        Deque<String> choices = new ArrayDeque<>(List.of("adventure", "daily", "management"));
+        Deque<JsonNode> results = new ArrayDeque<>(List.of(generation("初稿"),
+                mapper.valueToTree(Map.of("status", "REVISE", "issues", List.of("补充场所"))),
+                generation("林中小店"), pass(), mapper.valueToTree(Map.of("reply", "可以。")),
+                generation("林中小店"), pass(), mapper.valueToTree(Map.of("name", "林中小店", "type", "woods"))));
+        WorldDraftModel model = new WorldDraftModel((stage, instruction, input) -> {
+            if (stage.equals("world_draft_focus")) {
+                if (choices.size() == 1) assertTrue(input.contains("adventure"));
+                return mapper.valueToTree(Map.of("genres", List.of("fantasy"), "play", List.of(choices.removeFirst())));
+            }
+            return results.removeFirst();
+        }, mapper);
+        WorldbuildNarrationService service = new WorldbuildNarrationService(model, repository, worlds, templates);
+        WorldbuildNarrationService.Session session = service.session("woods");
+        assertEquals(1, service.answer(session, "想在奇幻森林冒险").version());
+        assertEquals(1, service.answer(session, "也能休闲度日吗？").version());
+        assertEquals(2, service.answer(session, "保留小店，改成经营").version());
+        assertThrows(GameRequestException.class, () -> service.save(session, 1));
+        assertEquals(List.of("management"), service.save(session, 2).focus().play());
+        assertTrue(choices.isEmpty());
+        assertTrue(results.isEmpty());
+    }
+
+    /** 无法识别的自定义题材不得通过引用名称插入系统指令。 */
+    @Test
+    void fallsBackForInvalidFocus() {
+        WorldDraftModel model = new WorldDraftModel((stage, instruction, input) -> {
+            assertFalse(instruction.contains("invalid-profile"));
+            return switch (stage) {
+                case "world_draft_focus" -> mapper.valueToTree(Map.of("genres", List.of("invalid-profile"), "play", List.of()));
+                case "world_draft_generation" -> generation("织梦岛");
+                case "world_draft_judge" -> pass();
+                default -> throw new AssertionError(stage);
+            };
+        }, mapper);
+        WorldbuildNarrationService service = new WorldbuildNarrationService(model, repository, worlds, templates);
+        assertTrue(service.answer(service.session("dream"), "用歌声编织梦境的岛屿").done());
     }
 
     /** 验证正文长度边界、自动修订和有效 Judge 信号。 */
@@ -158,6 +204,7 @@ class WorldbuildNarrationServiceTests {
      */
     private WorldbuildNarrationService service(Deque<ModelCall> calls) {
         return new WorldbuildNarrationService(new WorldDraftModel((operation, instruction, input) -> {
+            if (operation.equals("world_draft_focus")) return mapper.valueToTree(Map.of("genres", List.of(), "play", List.of()));
             ModelCall call = calls.removeFirst();
             assertTrue(instruction.contains(call.instruction()));
             if (call.input() != null) assertTrue(input.contains(call.input()), input);

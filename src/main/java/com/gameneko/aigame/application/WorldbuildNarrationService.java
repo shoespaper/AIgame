@@ -6,6 +6,7 @@ import com.gameneko.aigame.content.WorldBook;
 import com.gameneko.aigame.content.WorldBookCatalog;
 import com.gameneko.aigame.content.WorldTemplate;
 import com.gameneko.aigame.content.WorldbookDefinition;
+import com.gameneko.aigame.content.WorldFocus;
 import com.gameneko.aigame.narrative.NarrativeProviderException;
 import com.gameneko.aigame.narrative.NarrativeRequest.ConversationMessage;
 import com.gameneko.aigame.narrative.WorldDraftModel;
@@ -78,13 +79,15 @@ public final class WorldbuildNarrationService {
             List<String> issues = List.of();
             String judgeCorrection = "";
             Generation pendingReview = null;
+            WorldFocus focus = model.select(new GenerationInput(session.turn.draft(), session.history,
+                    playerInput, candidate, issues), session.focus);
             for (int round = 1; round <= MAX_ROUNDS; round++) {
                 if (pendingReview == null) {
                     progress.accept(new CreationProgress("draft", round, MAX_ROUNDS, false, "正在生成世界草案"));
                     try {
                         Generation generated = model.generate(
                                 new GenerationInput(session.turn.draft(), session.history, playerInput, candidate, issues),
-                                session.turn.done() && round == 1);
+                                session.turn.done() && round == 1, focus);
                         if (generated.revisionIssue() != null) {
                             issues = List.of(generated.revisionIssue());
                             progress.accept(new CreationProgress("draft", round, MAX_ROUNDS, true, "草案格式有误"));
@@ -107,7 +110,7 @@ public final class WorldbuildNarrationService {
 
                 progress.accept(new CreationProgress("judge", round, MAX_ROUNDS, false, "正在验收世界草案"));
                 try {
-                    issues = model.review(new ReviewInput(candidate, session.turn.draft(), session.history, playerInput), judgeCorrection);
+                    issues = model.review(new ReviewInput(candidate, session.turn.draft(), session.history, playerInput), judgeCorrection, focus);
                 } catch (NarrativeProviderException failure) {
                     if (!failure.canRegenerate()) throw failure;
                     judgeCorrection = failure.regenerationHint() + CorrectionHints.JUDGE;
@@ -116,8 +119,9 @@ public final class WorldbuildNarrationService {
                     continue;
                 }
                 if (issues.isEmpty()) {
-                    long version = candidate.equals(session.turn.draft())
+                    long version = candidate.equals(session.turn.draft()) && focus.equals(session.focus)
                             ? session.turn.version() : session.turn.version() + 1;
+                    session.focus = focus;
                     return commit(session, playerInput, pendingReview.reply(), candidate, version);
                 }
                 progress.accept(new CreationProgress("judge", round, MAX_ROUNDS, true, "草案需要按验收意见修订"));
@@ -145,7 +149,7 @@ public final class WorldbuildNarrationService {
                     .filter(WorldbookDefinition::isValidTypeId).distinct().sorted().toList();
             Identity identity = model.identify(session.turn.draft(), knownTypes);
             WorldbookDefinition saved = new WorldbookDefinition("custom_" + session.id + "_" + version, "1.0",
-                    identity.name(), identity.type(), "", session.turn.draft());
+                    identity.name(), identity.type(), "", session.turn.draft(), session.focus);
             repository.save(saved);
             session.saved = saved;
             session.savedVersion = version;
@@ -173,6 +177,7 @@ public final class WorldbuildNarrationService {
         private final List<ConversationMessage> history = new ArrayList<>();
         private Turn turn = new Turn("", "", 0, false);
         private WorldbookDefinition saved;
+        private WorldFocus focus = WorldFocus.EMPTY;
         private long savedVersion;
 
         /** 创建空白世界构建会话。

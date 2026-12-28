@@ -3,6 +3,7 @@ package com.gameneko.aigame.api;
 import com.gameneko.aigame.application.GameRequestException;
 
 import com.gameneko.aigame.content.WorldBookCatalog;
+import com.gameneko.aigame.content.WorldFocus;
 import com.gameneko.aigame.content.TemplateCatalog;
 import com.gameneko.aigame.content.WorldTemplate;
 import com.gameneko.aigame.content.WorldbookDefinition;
@@ -60,8 +61,8 @@ public final class GameCatalogController {
     public CatalogResponse catalog() {
         return new CatalogResponse(worlds.available().stream().map(book ->
                 new WorldChoice(book.id(), book.version(), book.definition().nameHint(), book.definition().descriptionHint(),
-                        isEditable(book.id()))).toList(),
-                engines.available());
+                        isEditable(book.id()), book.narrative().focus().play())).toList(),
+                engines.available(), WorldFocus.playChoices(), WorldFocus.MAX_PER_GROUP);
     }
 
     /** 返回单个世界书的完整叙事内容供编辑。
@@ -86,7 +87,7 @@ public final class GameCatalogController {
         WorldbookDefinition current = worlds.worldBook(id).narrative();
         validateWorldbook(current.type(), request.name(), current.templateId());
         WorldbookDefinition worldbook = new WorldbookDefinition(id, current.contentVersion(), request.name(),
-                current.type(), templatesEnabled ? current.templateId() : "", request.descriptionHint());
+                current.type(), templatesEnabled ? current.templateId() : "", request.descriptionHint(), current.focus());
         worldbookRepository.save(worldbook, true);
         worlds.invalidate(id);
         return new WorldbookResponse(id);
@@ -194,8 +195,11 @@ public final class GameCatalogController {
     /** 目录响应。
      * @param worlds 可选世界书
      * @param engines 可选引擎
+     * @param playChoices 玩法目录
+     * @param maxPlay 玩法数量上限
      */
-    public record CatalogResponse(List<WorldChoice> worlds, List<GameEngineDescriptor> engines) {}
+    public record CatalogResponse(List<WorldChoice> worlds, List<GameEngineDescriptor> engines,
+                                  List<WorldFocus.PlayChoice> playChoices, int maxPlay) {}
 
     /** 世界书的展示资料。
      * @param id 世界书标识
@@ -203,9 +207,10 @@ public final class GameCatalogController {
      * @param name 展示名称
      * @param description 展示描述
      * @param editable 是否为可编辑删除的自定义世界书
+     * @param defaultPlay 沿用世界方向时生效的玩法
      */
     public record WorldChoice(String id, String version, String name, String description,
-                              boolean editable) {}
+                              boolean editable, List<String> defaultPlay) {}
 
     /** 自定义世界书提交数据。
      * @param id 可选稳定标识

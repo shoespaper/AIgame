@@ -51,7 +51,9 @@ class WorldTemplatePersistenceTests {
         AtomicInteger calls = new AtomicInteger();
         String draft = "# 双月港\n\n从封港之夜开始。";
         WorldbuildNarrationService worldbuild = new WorldbuildNarrationService(new WorldDraftModel((operation, instruction, input) ->
-                switch (calls.incrementAndGet()) {
+                operation.equals("world_draft_focus")
+                        ? mapper.valueToTree(Map.of("genres", List.of("fantasy"), "play", List.of("adventure")))
+                        : switch (calls.incrementAndGet()) {
                     case 1 -> mapper.valueToTree(Map.of("draft", draft, "reply", "草案已生成。"));
                     case 2 -> mapper.valueToTree(Map.of("status", "PASS"));
                     case 3 -> mapper.valueToTree(Map.of("name", "双月港", "type", "isekai"));
@@ -61,6 +63,7 @@ class WorldTemplatePersistenceTests {
         WorldbuildNarrationService.Turn accepted = worldbuild.answer(session, "异世界");
         WorldbookDefinition generated = worldbuild.save(session, accepted.version());
         assertEquals(draft, catalog(worldFiles, templateFiles).worldBook(generated.id()).narrative().descriptionHint());
+        assertEquals(List.of("adventure"), catalog(worldFiles, templateFiles).worldBook(generated.id()).narrative().focus().play());
         assertEquals("isekai", generated.type());
         api.saveWorldbook(new GameCatalogController.WorldbookRequest("moon_world", "双月世界", "isekai", "moon_template", "双月之下的世界"));
         api.updateWorldbook("moon_world", new GameCatalogController.WorldbookEdit("双月世界", "双月之下，魔法有代价。"));

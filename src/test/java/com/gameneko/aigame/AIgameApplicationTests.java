@@ -813,7 +813,8 @@ class AIgameApplicationTests {
                 """), APPLICATION_JSON));
         OpenAiCompatibleNarrativeProvider wireProvider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-opening");
         when(narrativeProvider.respond(any())).thenAnswer(call -> wireProvider.respond(call.getArgument(0)));
-        GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", null));
+        List<String> selectedPlay = List.of("mystery", "daily");
+        GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", null, selectedPlay));
         GameInitializationFlow.CheckedForm form = initialization.validate(session.id(),
                 Map.of("characterName", "岚", "age", 20, "gender", "未指定"), Map.of());
 
@@ -835,6 +836,7 @@ class AIgameApplicationTests {
         verify(narrativeProvider, times(2)).respond(prompts.capture());
         assertEquals(prompts.getAllValues().getFirst().snapshot(), prompts.getAllValues().get(1).snapshot());
         assertTrue(prompts.getAllValues().get(1).systemInstruction().contains("updates.location"));
+        assertEquals(selectedPlay, prompts.getValue().snapshot().worldbook().focus().play());
         assertTrue(prompts.getAllValues().get(1).systemInstruction().contains("JSON 对象顶层"));
         verify(gameRepository).saveOpening(any(), any());
         upstream.verify();

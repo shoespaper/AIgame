@@ -211,7 +211,8 @@ public final class ClasspathContentCatalog implements ContentCatalog {
         return new WorldbookDefinition(worldbookId, textOr(root.path("_meta"), "version", "1.0"),
                 textOr(setting, "world_name_hint", worldbookId), textOr(setting, "type", ""),
                 templatesEnabled ? textOr(setting, "template_id", "") : "",
-                textOr(setting, "world_desc_hint", ""));
+                textOr(setting, "world_desc_hint", ""),
+                setting.has("focus") ? WorldFocus.parse(setting.path("focus")) : WorldFocus.EMPTY);
     }
 
     private static JsonNode object(JsonNode parent, String field, String worldId) {

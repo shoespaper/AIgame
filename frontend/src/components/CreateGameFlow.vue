@@ -24,7 +24,7 @@ const busy = ref(false)
 const error = ref('')
 const creationStatus = ref('')
 const retryPhase = ref<'template' | 'opening' | null>(null)
-const selection = reactive<GameSelection>({ worldId: '', engineId: null })
+const selection = reactive<GameSelection>({ worldId: '', engineId: null, play: [] })
 const form = ref<InitializationSession | null>(null)
 const formSelection = ref<GameSelection | null>(null)
 const loadingForm = ref(false)
@@ -32,9 +32,24 @@ const profileInput = reactive<Record<string, string>>(Object.create(null))
 const engineInput = ref<Record<string, string>>(Object.create(null))
 const checked = ref<CheckedInitialization | null>(null)
 let formRequest = 0
-const steps = ['世界', '规则', '角色', '确认']
+const steps = ['世界', '玩法与规则', '角色', '确认']
 const selectedWorld = computed(() => catalog.value?.worlds.find((world) => world.id === selection.worldId) || null)
 const selectedEngine = computed(() => catalog.value?.engines.find((engine) => engine.id === selection.engineId) || null)
+const defaultPlay = computed(() => playNames(selectedWorld.value?.defaultPlay ?? []))
+const playSummary = computed(() => selection.play.length ? playNames(selection.play) :
+  defaultPlay.value ? '沿用世界 · ' + defaultPlay.value : '自由展开')
+watch(() => selection.worldId, () => { selection.play = [] })
+
+/** 按本局选择的主次顺序显示玩法。@param ids 稳定玩法标识列表 */
+function playNames(ids: string[]) {
+  return ids.map(id => catalog.value?.playChoices.find(item => item.id === id)?.label ?? id).join(' + ')
+}
+
+/** 增删本局偏好，移除主要玩法时次要玩法自动递补。@param id 玩法目录标识 */
+function togglePlay(id: string) {
+  if (selection.play.includes(id)) selection.play = selection.play.filter(value => value !== id)
+  else if (catalog.value && selection.play.length < catalog.value.maxPlay) selection.play = [...selection.play, id]
+}
 const markdown = new MarkdownIt({ html: false }).disable('image')
 const worldDraftHtml = computed(() => markdown.render(worldbuild.turn?.draft ?? ''))
 
@@ -196,7 +211,8 @@ async function startCharacterSetup() {
   const previous = formSelection.value
   if (previous && previous.engineId !== selected.engineId) engineInput.value = Object.create(null)
   step.value = 3
-  if (form.value && previous?.worldId === selected.worldId && previous.engineId === selected.engineId) return
+  if (form.value && previous?.worldId === selected.worldId && previous.engineId === selected.engineId
+    && previous.play.length === selected.play.length && previous.play.every((id, index) => id === selected.play[index])) return
 
   checked.value = null
   form.value = null
@@ -289,15 +305,8 @@ onMounted(() => { void loadCatalog() })
 
 <template>
   <section class="onboarding" :class="{ 'onboarding-worldbuild': step === 1 && customMode }" aria-labelledby="onboarding-title">
-    <main class="onboarding-card">
-      <div class="onboarding-heading">
-        <div>
-          <p class="onboarding-kicker">NEW ADVENTURE</p>
-          <h1 id="onboarding-title">创建新冒险</h1>
-          <p>选择世界与规则，填写角色资料后开始冒险。</p>
-        </div>
-      </div>
-
+    <header class="onboarding-heading">
+      <h1 id="onboarding-title">创建新冒险</h1>
       <div class="onboarding-steps" aria-label="创建进度">
         <button
           v-for="(name, index) in steps"
@@ -305,181 +314,206 @@ onMounted(() => { void loadCatalog() })
           type="button"
           class="onboarding-step"
           :class="{ current: step === index + 1, complete: step > index + 1 }"
+          :aria-current="step === index + 1 ? 'step' : undefined"
           :disabled="busy || worldbuild.busy || step <= index + 1 || index > 1"
           @click="goBack(index + 1)"
         >
           <span>{{ index + 1 }}</span>{{ name }}
         </button>
       </div>
-
-      <div class="onboarding-pane">
-        <template v-if="step === 1">
-          <template v-if="customMode">
-            <div class="worldbuild-heading">
-              <div><h2>和 GM 一起构建世界</h2><p>描述你想玩的世界，也可以继续和 GM 修改草案。</p></div>
-              <div class="worldbuild-actions">
-                <button type="button" class="onboarding-secondary" :disabled="worldbuild.busy || busy" @click="exitCustomWorld">返回世界书</button>
-                <button type="button" class="onboarding-secondary" :disabled="worldbuild.busy || busy" @click="restartWorldbuild">重新构建</button>
-              </div>
+    </header>
+    <div :key="step === 1 && customMode ? 'custom' : step" class="onboarding-pane">
+      <template v-if="step === 1">
+        <template v-if="customMode">
+          <div class="worldbuild-heading">
+            <div><h2>和 GM 一起构建世界</h2><p>描述你想玩的世界，也可以继续和 GM 修改草案。</p></div>
+            <div class="worldbuild-actions">
+              <button type="button" class="onboarding-secondary" :disabled="worldbuild.busy || busy" @click="exitCustomWorld">返回世界书</button>
+              <button type="button" class="onboarding-secondary" :disabled="worldbuild.busy || busy" @click="restartWorldbuild">重新构建</button>
             </div>
-            <div class="worldbuild-tabs" aria-label="切换面板">
-              <button type="button" class="onboarding-secondary" :aria-pressed="worldTab === 'draft'" @click="worldTab = 'draft'">世界草案</button>
-              <button type="button" class="onboarding-secondary" :aria-pressed="worldTab === 'chat'" @click="worldTab = 'chat'">GM 对话</button>
-            </div>
-            <div class="worldbuild-layout" :data-tab="worldTab">
-              <section class="worldbuild-panel worldbuild-draft" aria-labelledby="world-draft-heading">
-                <header class="worldbuild-panel-header">
-                  <h3 id="world-draft-heading">世界草案</h3>
-                  <span class="worldbuild-status" :class="{ ready: worldbuild.turn?.done && !worldbuild.busy && !busy }" role="status">
-                    {{ busy ? '正在保存世界书…' : worldbuild.busy ? creationStatus || '正在整理世界草案…' : worldbuild.turn?.done ? '可进入下一步' : '等待生成' }}
-                  </span>
-                </header>
-                <article v-if="worldDraftHtml" class="worldbuild-document" v-html="worldDraftHtml"></article>
-                <p v-else class="worldbuild-empty">通过验收的草案会显示在这里。</p>
-              </section>
-              <section class="worldbuild-panel worldbuild-conversation" aria-labelledby="world-chat-heading">
-                <header class="worldbuild-panel-header"><h3 id="world-chat-heading">GM 对话</h3></header>
-                <div ref="worldChat" class="onboarding-chat" role="log" :aria-busy="worldbuild.busy">
-                  <p v-if="!worldbuild.history.length" class="worldbuild-empty">试着说说题材或核心冲突，例如「剑与魔法，魔物正在入侵边境」。</p>
-                  <div v-for="message in worldbuild.history" :key="message.id" class="onboarding-message" :class="message.role">
-                    <span class="message-role">{{ message.role === 'gm' ? 'GM' : '你' }}</span><p>{{ message.text }}</p>
-                  </div>
-                  <div v-if="pendingWorldAnswer" class="onboarding-message player">
-                    <span class="message-role">你</span><p>{{ pendingWorldAnswer }}</p>
-                  </div>
-                  <div v-if="worldbuild.busy" class="onboarding-message gm thinking"><span class="loader small" />{{ creationStatus || '正在整理世界草案…' }}</div>
+          </div>
+          <div class="worldbuild-tabs" aria-label="切换面板">
+            <button type="button" class="onboarding-secondary" :aria-pressed="worldTab === 'draft'" @click="worldTab = 'draft'">世界草案</button>
+            <button type="button" class="onboarding-secondary" :aria-pressed="worldTab === 'chat'" @click="worldTab = 'chat'">GM 对话</button>
+          </div>
+          <div class="worldbuild-layout" :data-tab="worldTab">
+            <section class="worldbuild-panel worldbuild-draft" aria-labelledby="world-draft-heading">
+              <header class="worldbuild-panel-header">
+                <h3 id="world-draft-heading">世界草案</h3>
+                <span class="worldbuild-status" :class="{ ready: worldbuild.turn?.done && !worldbuild.busy && !busy }" role="status">
+                  {{ busy ? '正在保存世界书…' : worldbuild.busy ? creationStatus || '正在整理世界草案…' : worldbuild.turn?.done ? '可进入下一步' : '等待生成' }}
+                </span>
+              </header>
+              <article v-if="worldDraftHtml" class="worldbuild-document" v-html="worldDraftHtml"></article>
+              <p v-else class="worldbuild-empty">通过验收的草案会显示在这里。</p>
+            </section>
+            <section class="worldbuild-panel worldbuild-conversation" aria-labelledby="world-chat-heading">
+              <header class="worldbuild-panel-header"><h3 id="world-chat-heading">GM 对话</h3></header>
+              <div ref="worldChat" class="onboarding-chat" role="log" :aria-busy="worldbuild.busy">
+                <p v-if="!worldbuild.history.length" class="worldbuild-empty">试着说说题材或核心冲突，例如「剑与魔法，魔物正在入侵边境」。</p>
+                <div v-for="message in worldbuild.history" :key="message.id" class="onboarding-message" :class="message.role">
+                  <span class="message-role">{{ message.role === 'gm' ? 'GM' : '你' }}</span><p>{{ message.text }}</p>
                 </div>
-                <NarrationRetryNotice :hint="store.retryHint" message="" :can-resume="false" />
-                <form class="worldbuild-composer" @submit.prevent="submitWorldAnswer">
-                  <textarea ref="worldAnswerField" v-model="worldAnswer" aria-label="给 GM 的消息" rows="2" :placeholder="worldbuild.turn?.done ? '告诉 GM 你想调整什么' : '描述你想玩的世界'" :disabled="!worldbuild.sessionId || worldbuild.busy || busy" maxlength="8000"></textarea>
-                  <button type="submit" class="onboarding-primary" :disabled="!worldbuild.sessionId || worldbuild.busy || busy || !worldAnswer.trim()">发送</button>
-                </form>
-              </section>
-            </div>
-          </template>
-          <template v-else>
-          <div class="onboarding-field">
-            <div class="onboarding-label">选择世界书</div>
-            <div class="world-choice-grid">
-              <button
-                v-for="world in catalog?.worlds || []"
-                :key="world.id"
-                type="button"
-                class="world-choice"
-                :class="{ selected: selection.worldId === world.id }"
-                @click="selection.worldId = world.id"
-              >
-                <span class="choice-check" aria-hidden="true">{{ selection.worldId === world.id ? '✓' : '' }}</span>
-                <strong>{{ world.name }}</strong>
-                <span>{{ world.description }}</span>
-              </button>
-              <p v-if="catalog && !catalog.worlds.length" class="onboarding-empty">当前没有可用的世界书。</p>
-            </div>
-          </div>
-          <div class="onboarding-field custom-world-entry"><button type="button" class="onboarding-secondary" @click="startCustomWorld">＋ 自定义世界</button></div>
-          </template>
-        </template>
-
-        <template v-else-if="step === 2">
-          <div class="onboarding-field">
-            <div class="onboarding-label">选择规则引擎</div>
-            <div class="engine-choice-grid">
-              <button
-                type="button"
-                class="engine-choice"
-                :class="{ selected: selection.engineId === null }"
-                @click="selection.engineId = null"
-              >
-                <strong>纯叙事</strong>
-                <span>由 GM 推进故事，不启用额外规则系统。</span>
-              </button>
-              <button
-                v-for="engine in catalog?.engines || []"
-                :key="engine.id"
-                type="button"
-                class="engine-choice"
-                :class="{ selected: selection.engineId === engine.id }"
-                @click="selection.engineId = engine.id"
-              >
-                <strong>{{ engine.displayName }}</strong>
-                <span>使用该引擎提供的规则与角色状态。</span>
-              </button>
-            </div>
-          </div>
-          <div class="selection-summary">
-            <span>已选世界</span><strong>{{ selectedWorld?.name || '尚未选择' }}</strong>
-            <span>叙事语言</span><strong>简体中文</strong>
+                <div v-if="pendingWorldAnswer" class="onboarding-message player">
+                  <span class="message-role">你</span><p>{{ pendingWorldAnswer }}</p>
+                </div>
+                <div v-if="worldbuild.busy" class="onboarding-message gm thinking"><span class="loader small" />{{ creationStatus || '正在整理世界草案…' }}</div>
+              </div>
+              <NarrationRetryNotice :hint="store.retryHint" message="" :can-resume="false" />
+              <form class="worldbuild-composer" @submit.prevent="submitWorldAnswer">
+                <textarea ref="worldAnswerField" v-model="worldAnswer" aria-label="给 GM 的消息" rows="2" :placeholder="worldbuild.turn?.done ? '告诉 GM 你想调整什么' : '描述你想玩的世界'" :disabled="!worldbuild.sessionId || worldbuild.busy || busy" maxlength="8000"></textarea>
+                <button type="submit" class="onboarding-primary" :disabled="!worldbuild.sessionId || worldbuild.busy || busy || !worldAnswer.trim()">发送</button>
+              </form>
+            </section>
           </div>
         </template>
-
-        <template v-else-if="step === 3">
-          <div class="setup-context">
-            <div><span>世界</span><strong>{{ selectedWorld?.name }}</strong></div>
-            <div><span>规则</span><strong>{{ selectedEngine?.displayName || '纯叙事' }}</strong></div>
-          </div>
-          <p v-if="loadingForm" class="onboarding-empty" role="status">正在加载角色表单…</p>
-          <button v-else-if="!form" type="button" class="onboarding-secondary" @click="startCharacterSetup">重新加载</button>
-          <form v-else id="character-form" class="character-form" novalidate @submit.prevent="reviewSetup">
-            <fieldset class="character-section" :disabled="busy" aria-labelledby="character-profile-title">
-              <div class="character-section-heading">
-                <h2 id="character-profile-title">角色基本资料</h2><span class="character-hint">* 为必填项</span>
-              </div>
-              <div class="character-profile-fields">
-                <InitializationFormField
-                  v-for="field in form.profileFields" :key="field.id" group="profile" :field="field"
-                  :value="profileInput[field.id]" :error="fieldError(field, checked?.profileErrors[field.id])"
-                  @change="setField('profile', field.id, $event)"
-                />
-              </div>
-            </fieldset>
-            <fieldset v-if="selectedEngine" class="character-section" :disabled="busy" aria-labelledby="character-engine-title">
-              <div class="character-section-heading">
-                <h2 id="character-engine-title">引擎配置</h2><span class="character-hint">{{ selectedEngine.displayName }}</span>
-              </div>
-              <div v-if="form.engineFields.length" class="character-engine-fields">
-                <InitializationFormField
-                  v-for="field in form.engineFields" :key="field.id" group="engine" :field="field"
-                  :value="engineInput[field.id]" :error="fieldError(field, checked?.engineErrors[field.id])"
-                  @change="setField('engine', field.id, $event)"
-                />
-              </div>
-              <p v-else class="onboarding-empty">当前引擎无需额外配置。</p>
-            </fieldset>
-          </form>
-        </template>
-
         <template v-else>
-          <div class="review-intro"><span class="review-mark">✓</span><div><strong>检查开局资料</strong><p>确认后会创建游戏并进入第一轮。</p></div></div>
-          <dl class="review-list">
-            <div><dt>世界</dt><dd>{{ selectedWorld?.name || selection.worldId }}</dd></div>
-            <div><dt>规则</dt><dd>{{ selectedEngine?.displayName || '纯叙事' }}</dd></div>
-            <template v-if="reviewed">
-              <div><dt>姓名</dt><dd>{{ reviewed.character.name }}</dd></div>
-              <div><dt>年龄</dt><dd>{{ reviewed.character.age }} 岁</dd></div>
-              <div><dt>性别</dt><dd>{{ reviewed.character.gender }}</dd></div>
-              <div><dt>角色背景</dt><dd class="character-review-background">{{ reviewed.character.background || '未填写' }}</dd></div>
-            </template>
-            <div v-for="field in reviewedEngine" :key="field.id"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
-          </dl>
+          <div class="onboarding-label">
+            选择世界书
+            <button type="button" class="onboarding-secondary" @click="startCustomWorld">＋ 自定义世界</button>
+          </div>
+          <div class="world-choice-grid">
+            <button
+              v-for="world in catalog?.worlds || []"
+              :key="world.id"
+              type="button"
+              class="world-choice"
+              :class="{ selected: selection.worldId === world.id }"
+              :aria-pressed="selection.worldId === world.id"
+              @click="selection.worldId = world.id"
+            >
+              <span class="choice-check" aria-hidden="true">{{ selection.worldId === world.id ? '✓' : '' }}</span>
+              <strong>{{ world.name }}</strong>
+              <span>{{ world.description }}</span>
+            </button>
+            <p v-if="catalog && !catalog.worlds.length" class="onboarding-empty">当前没有可用的世界书。</p>
+          </div>
         </template>
-      </div>
+      </template>
 
-      <p v-if="error || store.error" class="onboarding-error" role="alert">{{ error || store.error }}</p>
-      <NarrationRetryNotice v-if="step === 4" :hint="store.retryHint" message="" :can-resume="false" />
-      <footer class="onboarding-footer">
-        <span role="status">{{ step < 3 ? `第 ${step} / 4 步` : step === 3 ? '角色与开局资料' : creationStatus || (retryPhase === 'template' ? '等待模板生成' : retryPhase === 'opening' ? '等待重新生成开场' : '准备就绪') }}</span>
-        <div class="footer-actions">
-          <button type="button" class="onboarding-secondary" @click="router.push('/')">取消</button>
-          <button v-if="step > 1" type="button" class="onboarding-secondary" :disabled="busy" @click="goBack()">{{ step === 4 ? '返回角色' : '上一步' }}</button>
-          <template v-if="step === 1 && customMode">
-            <button type="button" class="onboarding-primary" :disabled="busy || worldbuild.busy || !worldbuild.turn?.done" @click="finishCustomWorld">{{ busy ? '处理中…' : '下一步' }}</button>
-          </template>
-          <button v-else-if="step === 1" type="button" class="onboarding-primary" :disabled="!selection.worldId || !catalog" @click="step = 2">下一步</button>
-          <button v-else-if="step === 2" type="button" class="onboarding-primary" :disabled="busy || !selection.worldId" @click="startCharacterSetup">{{ busy ? '准备中…' : '下一步' }}</button>
-          <button v-else-if="step === 3" type="submit" form="character-form" class="onboarding-primary" :disabled="busy || !form || loadingForm">{{ busy ? '校验中…' : '下一步' }}</button>
-          <button v-else type="button" class="onboarding-primary" :disabled="busy || checked?.version == null" @click="createGame">{{ busy ? '创建中…' : retryPhase === 'template' ? '重试生成模板' : retryPhase === 'opening' ? '重试生成开场' : '创建并进入' }}</button>
+      <template v-else-if="step === 2">
+        <div class="play-settings">
+          <div class="onboarding-label">这局想怎么玩？</div>
+          <p class="play-help" aria-live="polite">{{ selection.play.length === catalog?.maxPlay
+            ? '已选满，取消一项即可更换。取消主要玩法后，次要玩法自动递补。'
+            : '先选主要玩法，还可以再搭配一项。只影响本局，不改变世界书。' }}</p>
+          <div class="play-grid">
+            <button type="button" class="engine-choice" :class="{ selected: !selection.play.length }"
+              :aria-pressed="!selection.play.length" @click="selection.play = []">
+              <strong>自由展开</strong><span>{{ defaultPlay ? '沿用世界 · ' + defaultPlay : '让故事随你的选择自然发展' }}</span>
+            </button>
+            <button v-for="item in catalog?.playChoices" :key="item.id" type="button" class="engine-choice"
+              :class="{ selected: selection.play.includes(item.id) }" :aria-pressed="selection.play.includes(item.id)"
+              :disabled="!selection.play.includes(item.id) && selection.play.length === catalog?.maxPlay"
+              @click="togglePlay(item.id)">
+              <strong>{{ item.label }}</strong>
+              <b v-if="selection.play.includes(item.id)">{{ selection.play.indexOf(item.id) === 0 ? '主要' : '次要' }}</b>
+              <span>{{ item.hint }}</span>
+            </button>
+          </div>
         </div>
-      </footer>
-    </main>
+        <div>
+          <div class="onboarding-label">选择规则引擎</div>
+          <div class="engine-choice-grid">
+            <button
+              type="button"
+              class="engine-choice"
+              :class="{ selected: selection.engineId === null }"
+              :aria-pressed="selection.engineId === null"
+              @click="selection.engineId = null"
+            >
+              <strong>纯叙事</strong>
+              <span>适合角色扮演、恋爱、日常与对话推理。由 GM 根据故事判断结果，不启用独立的数值战斗和背包结算。</span>
+            </button>
+            <button
+              v-for="engine in catalog?.engines || []"
+              :key="engine.id"
+              type="button"
+              class="engine-choice"
+              :class="{ selected: selection.engineId === engine.id }"
+              :aria-pressed="selection.engineId === engine.id"
+              @click="selection.engineId = engine.id"
+            >
+              <strong>{{ engine.displayName }}</strong>
+              <span>{{ engine.description }}</span>
+            </button>
+          </div>
+        </div>
+        <div class="selection-summary">
+          <span>已选世界</span><strong>{{ selectedWorld?.name || '尚未选择' }}</strong>
+          <span>本局玩法</span><strong>{{ playSummary }}</strong>
+          <span>叙事语言</span><strong>简体中文</strong>
+        </div>
+      </template>
+
+      <template v-else-if="step === 3">
+        <div class="setup-context">
+          <div><span>世界</span><strong>{{ selectedWorld?.name }}</strong></div>
+          <div><span>规则</span><strong>{{ selectedEngine?.displayName || '纯叙事' }}</strong></div>
+        </div>
+        <p v-if="loadingForm" class="onboarding-empty" role="status">正在加载角色表单…</p>
+        <button v-else-if="!form" type="button" class="onboarding-secondary" @click="startCharacterSetup">重新加载</button>
+        <form v-else id="character-form" class="character-form" novalidate @submit.prevent="reviewSetup">
+          <fieldset class="character-section" :disabled="busy" aria-labelledby="character-profile-title">
+            <div class="character-section-heading">
+              <h2 id="character-profile-title">角色基本资料</h2><span class="character-hint">* 为必填项</span>
+            </div>
+            <div class="character-profile-fields">
+              <InitializationFormField
+                v-for="field in form.profileFields" :key="field.id" group="profile" :field="field"
+                :value="profileInput[field.id]" :error="fieldError(field, checked?.profileErrors[field.id])"
+                @change="setField('profile', field.id, $event)"
+              />
+            </div>
+          </fieldset>
+          <fieldset v-if="selectedEngine" class="character-section" :disabled="busy" aria-labelledby="character-engine-title">
+            <div class="character-section-heading">
+              <h2 id="character-engine-title">引擎配置</h2><span class="character-hint">{{ selectedEngine.displayName }}</span>
+            </div>
+            <div v-if="form.engineFields.length" class="character-engine-fields">
+              <InitializationFormField
+                v-for="field in form.engineFields" :key="field.id" group="engine" :field="field"
+                :value="engineInput[field.id]" :error="fieldError(field, checked?.engineErrors[field.id])"
+                @change="setField('engine', field.id, $event)"
+              />
+            </div>
+            <p v-else class="onboarding-empty">当前引擎无需额外配置。</p>
+          </fieldset>
+        </form>
+      </template>
+
+      <template v-else>
+        <div class="review-intro"><span class="review-mark">✓</span><div><strong>检查开局资料</strong><p>确认后会创建游戏并进入第一轮。</p></div></div>
+        <dl class="review-list">
+          <div><dt>世界</dt><dd>{{ selectedWorld?.name || selection.worldId }}</dd></div>
+          <div><dt>玩法</dt><dd>{{ playSummary }}</dd></div>
+          <div><dt>规则</dt><dd>{{ selectedEngine?.displayName || '纯叙事' }}</dd></div>
+          <template v-if="reviewed">
+            <div><dt>姓名</dt><dd>{{ reviewed.character.name }}</dd></div>
+            <div><dt>年龄</dt><dd>{{ reviewed.character.age }} 岁</dd></div>
+            <div><dt>性别</dt><dd>{{ reviewed.character.gender }}</dd></div>
+            <div><dt>角色背景</dt><dd class="character-review-background">{{ reviewed.character.background || '未填写' }}</dd></div>
+          </template>
+          <div v-for="field in reviewedEngine" :key="field.id"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
+        </dl>
+      </template>
+    </div>
+
+    <p v-if="error || store.error" class="onboarding-error" role="alert">{{ error || store.error }}</p>
+    <NarrationRetryNotice v-if="step === 4" :hint="store.retryHint" message="" :can-resume="false" />
+    <footer class="onboarding-footer">
+      <span role="status">{{ step < 3 ? `第 ${step} / 4 步` : step === 3 ? '角色与开局资料' : creationStatus || (retryPhase === 'template' ? '等待模板生成' : retryPhase === 'opening' ? '等待重新生成开场' : '准备就绪') }}</span>
+      <div class="footer-actions">
+        <button type="button" class="onboarding-secondary" @click="router.push('/')">取消</button>
+        <button v-if="step > 1" type="button" class="onboarding-secondary" :disabled="busy" @click="goBack()">{{ step === 4 ? '返回角色' : '上一步' }}</button>
+        <template v-if="step === 1 && customMode">
+          <button type="button" class="onboarding-primary" :disabled="busy || worldbuild.busy || !worldbuild.turn?.done" @click="finishCustomWorld">{{ busy ? '处理中…' : '下一步' }}</button>
+        </template>
+        <button v-else-if="step === 1" type="button" class="onboarding-primary" :disabled="!selection.worldId || !catalog" @click="step = 2">下一步</button>
+        <button v-else-if="step === 2" type="button" class="onboarding-primary" :disabled="busy || !selection.worldId" @click="startCharacterSetup">{{ busy ? '准备中…' : '下一步' }}</button>
+        <button v-else-if="step === 3" type="submit" form="character-form" class="onboarding-primary" :disabled="busy || !form || loadingForm">{{ busy ? '校验中…' : '下一步' }}</button>
+        <button v-else type="button" class="onboarding-primary" :disabled="busy || checked?.version == null" @click="createGame">{{ busy ? '创建中…' : retryPhase === 'template' ? '重试生成模板' : retryPhase === 'opening' ? '重试生成开场' : '创建并进入' }}</button>
+      </div>
+    </footer>
   </section>
 </template>

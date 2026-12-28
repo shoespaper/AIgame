@@ -6,10 +6,12 @@ export type InitializationValue =
   | { type: 'flag'; value: boolean }
   | { type: 'list'; value: JsonValue[] }
   | { type: 'object'; value: { [key: string]: JsonValue } }
-export interface GameSelection { worldId: string; engineId: string | null }
+export interface GameSelection { worldId: string; engineId: string | null; play: string[] }
 export interface GameCatalog {
-  worlds: { id: string; version: string; name: string; description: string; editable: boolean }[]
-  engines: { id: string; version: string; displayName: string }[]
+  worlds: { id: string; version: string; name: string; description: string; editable: boolean; defaultPlay: string[] }[]
+  engines: { id: string; version: string; displayName: string; description: string }[]
+  playChoices: { id: string; label: string; hint: string }[]
+  maxPlay: number
 }
 export interface WorldbookResponse { worldbookId: string }
 /** 世界书详情与编辑请求共用的可编辑字段。 */

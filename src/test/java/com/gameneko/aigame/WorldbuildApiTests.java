@@ -41,7 +41,7 @@ class WorldbuildApiTests {
         when(templates.availableTemplates()).thenReturn(List.of());
         AtomicInteger calls = new AtomicInteger();
         WorldbuildNarrationService service = new WorldbuildNarrationService(new WorldDraftModel((operation, instruction, input) ->
-                switch (calls.incrementAndGet()) {
+                operation.equals("world_draft_focus") ? mapper.valueToTree(Map.of("genres", List.of(), "play", List.of())) : switch (calls.incrementAndGet()) {
                     case 1 -> mapper.createObjectNode();
                     case 2 -> mapper.valueToTree(Map.of("draft", "# 双月世界", "reply", "草案已生成。"));
                     case 3 -> mapper.valueToTree(Map.of("status", "PASS"));

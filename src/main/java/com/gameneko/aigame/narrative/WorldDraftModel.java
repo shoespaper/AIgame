@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.application.port.ModelJsonProvider;
 import com.gameneko.aigame.content.WorldbookDefinition;
+import com.gameneko.aigame.content.WorldFocus;
 import com.gameneko.aigame.logging.DiagnosticLog;
 import com.gameneko.aigame.narrative.NarrativeRequest.ConversationMessage;
 import com.gameneko.aigame.narrative.prompt.CorrectionHints;
@@ -22,6 +23,8 @@ public final class WorldDraftModel {
     private static final String GENERATION_STAGE = "world_draft_generation";
     private static final String JUDGE_STAGE = "world_draft_judge";
     private static final String IDENTIFY_STAGE = "world_draft_identify";
+    private static final String FOCUS_STAGE = "world_draft_focus";
+    private static final String FOCUS = PromptText.FOCUS.text().formatted(WorldFocus.MAX_PER_GROUP, WorldFocus.choices());
     /** 生成和独立验收共用的内容标准，避免将可选剧情误判为玩家已作出的决定。 */
     private static final String WORLD_CRITERIA = PromptText.CRITERIA.text();
     private static final String GENERATE = PromptText.DRAFT.text().formatted(MAX_DRAFT_CHARACTERS) + WORLD_CRITERIA;
@@ -42,12 +45,35 @@ public final class WorldDraftModel {
         this.mapper = mapper;
     }
 
+    /** 每次玩家提交只识别一次，无法解析时仍能按玩家原话生成通用草案。
+     * @param input 本次原始生成请求
+     * @param previous 上一版已确认的指导
+     */
+    public WorldFocus select(GenerationInput input, WorldFocus previous) {
+        JsonNode result;
+        try {
+            result = requestOnce(FOCUS_STAGE, FOCUS, Map.of("request", input, "previous", previous));
+        } catch (NarrativeProviderException failure) {
+            if (!failure.canRegenerate()) throw failure;
+            return WorldFocus.EMPTY;
+        }
+        try {
+            WorldFocus focus = WorldFocus.parse(result);
+            DiagnosticLog.modelValidation(FOCUS_STAGE, "valid", "accepted", null, null, null);
+            return focus;
+        } catch (IllegalArgumentException invalid) {
+            DiagnosticLog.modelValidation(FOCUS_STAGE, "invalid", "invalid_world_focus", "focus", null, null);
+            return WorldFocus.EMPTY;
+        }
+    }
+
     /** 生成草案或纯对话回复，可修订的无效结果会带回给 GM 的修订意见。
      * @param input 已验收草案、对话和已有修订意见
      * @param allowReplyOnly 当前回合是否允许模型仅回复玩家
+     * @param focus 本次选中的题材和玩法
      */
-    public Generation generate(GenerationInput input, boolean allowReplyOnly) {
-        JsonNode result = requestOnce(GENERATION_STAGE, GENERATE, input);
+    public Generation generate(GenerationInput input, boolean allowReplyOnly, WorldFocus focus) {
+        JsonNode result = requestOnce(GENERATION_STAGE, GENERATE + focus.guidance(false), input);
 
         String reply = result.path("reply").textValue();
         if (reply == null || reply.isBlank()) {
@@ -69,9 +95,10 @@ public final class WorldDraftModel {
     /** 验收候选草案，通过时返回空列表，退回时返回具体问题。
      * @param input 候选草案与对应的对话上下文
      * @param correction 上一次 Judge 调用失败后的协议修正提示，为空时不追加
+     * @param focus 与生成阶段共用的参考方向
      */
-    public List<String> review(ReviewInput input, String correction) {
-        JsonNode result = requestOnce(JUDGE_STAGE, correction.isEmpty() ? JUDGE : JUDGE + "\n" + correction, input);
+    public List<String> review(ReviewInput input, String correction, WorldFocus focus) {
+        JsonNode result = requestOnce(JUDGE_STAGE, JUDGE + focus.guidance(false) + "\n" + correction, input);
         String status = result.path("status").asText();
         if ("PASS".equals(status) && result.size() == 1) {
             DiagnosticLog.modelValidation(JUDGE_STAGE, "pass", null, null, null, null);

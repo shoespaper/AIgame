@@ -1,5 +1,6 @@
 package com.gameneko.aigame.engine;
 
+import java.util.List;
 import java.util.Objects;
 
 /** 保存本局的角色、世界和可选引擎状态。
@@ -13,6 +14,7 @@ import java.util.Objects;
  * @param worldState 当前世界状态
  * @param character 已确认的通用角色资料
  * @param rulesetState 可空的引擎规则状态
+ * @param play 本局显式玩法选择，空时跟随世界
  * @param <S> 引擎状态类型
  */
 public record GameInstance<S extends GameState>(
@@ -25,10 +27,12 @@ public record GameInstance<S extends GameState>(
         long revision,
         WorldState worldState,
         CharacterProfile character,
-        S rulesetState
+        S rulesetState,
+        List<String> play
 ) {
     /** 验证实例完整性及规则标识与规则状态的一致性。 */
     public GameInstance {
+        play = play == null ? List.of() : List.copyOf(play);
         requireText(gameId, "gameId");
         requireText(worldId, "worldId");
         requireText(contentVersion, "contentVersion");
@@ -59,7 +63,7 @@ public record GameInstance<S extends GameState>(
      */
     public static GameInstance<GameState> narrativeOnly(String gameId, WorldState worldState, CharacterProfile character) {
         return new GameInstance<>(gameId, worldState.worldId(), worldState.contentVersion(),
-                null, null, Lifecycle.INITIALIZED, worldState.revision(), worldState, character, null);
+                null, null, Lifecycle.INITIALIZED, worldState.revision(), worldState, character, null, List.of());
     }
 
     /** 构建带规则状态的游戏实例。
@@ -75,7 +79,13 @@ public record GameInstance<S extends GameState>(
                                                                   CharacterProfile character, String rulesetId,
                                                                   String rulesetVersion, S rulesetState) {
         return new GameInstance<>(gameId, worldState.worldId(), worldState.contentVersion(), rulesetId,
-                rulesetVersion, Lifecycle.INITIALIZED, worldState.revision(), worldState, character, rulesetState);
+                rulesetVersion, Lifecycle.INITIALIZED, worldState.revision(), worldState, character, rulesetState, List.of());
+    }
+
+    /** 在开场前绑定已校验的玩法。@param selected 按主次排列的玩法标识 */
+    public GameInstance<S> withPlay(List<String> selected) {
+        return new GameInstance<>(gameId, worldId, contentVersion, rulesetId, rulesetVersion,
+                lifecycle, revision, worldState, character, rulesetState, selected);
     }
 
     /** 保留角色资料并应用结算后的世界与规则状态。
@@ -85,7 +95,7 @@ public record GameInstance<S extends GameState>(
      */
     public <T extends GameState> GameInstance<T> withProgress(WorldState world, T state) {
         return new GameInstance<>(gameId, worldId, contentVersion, rulesetId, rulesetVersion,
-                Lifecycle.ACTIVE, world.revision(), world, character, state);
+                Lifecycle.ACTIVE, world.revision(), world, character, state, play);
     }
 
     /** 为叙事归档或回溯分配新的修订号，保留实例中的全部游戏事实。
@@ -93,7 +103,7 @@ public record GameInstance<S extends GameState>(
      */
     public GameInstance<S> withRevision(long nextRevision) {
         return new GameInstance<>(gameId, worldId, contentVersion, rulesetId, rulesetVersion,
-                lifecycle, nextRevision, worldState.withRevision(nextRevision), character, rulesetState);
+                lifecycle, nextRevision, worldState.withRevision(nextRevision), character, rulesetState, play);
     }
 
     /** 校验必须存在的标识文本。

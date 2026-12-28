@@ -1,5 +1,7 @@
 package com.gameneko.aigame.narrative;
 
+import com.gameneko.aigame.content.WorldFocus;
+import com.gameneko.aigame.content.WorldbookDefinition;
 import com.gameneko.aigame.engine.ActionProtocol;
 import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.engine.SupportedAction;
@@ -15,9 +17,49 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 离线验证各阶段实际组装结果和协议边界，不连接模型。 */
 class GameplayPromptBuilderTests {
+    /** 自由展开保留原书，手选只替换本局玩法，开场要求不污染普通输入。 */
+    @Test
+    void preservesWorldAndUsesPrimaryPlayOnlyForOpeningBrief() {
+        WorldFocus defaults = new WorldFocus(List.of("fantasy"), List.of("daily"));
+        WorldbookDefinition book = new WorldbookDefinition("test", "1", "测试", "custom", "", "王城", defaults);
+        List<String> play = List.of("adventure", "romance");
+        WorldbookDefinition local = book.forPlay(play);
+        assertEquals(defaults, book.forPlay(List.of()).focus());
+        assertEquals(new WorldFocus(defaults.genres(), play), local.focus());
+        NarrativeRequest player = new NarrativeRequest("game", 1, "买早餐", "zh-CN", snapshot.withWorldbook(local));
+        assertTrue(GameplayPromptBuilder.proposal(player, List.of(), null, true).userInput()
+                .endsWith(local.focus().openingDirection()));
+        assertTrue(local.focus().openingDirection().contains("主玩法是「冒险、探索」"));
+        assertEquals("买早餐", GameplayPromptBuilder.proposal(player, List.of(), null, false).userInput());
+        assertThrows(IllegalArgumentException.class, () -> WorldFocus.checkedPlay(List.of("fantasy")));
+        assertThrows(IllegalArgumentException.class, () -> WorldFocus.checkedPlay(List.of("daily", "daily")));
+        assertThrows(IllegalArgumentException.class, () -> WorldFocus.checkedPlay(List.of("daily", "romance", "adventure")));
+    }
     private final NarrativeSnapshot snapshot = new NarrativeSnapshot(
             new NarrativeSnapshot.WorldView(1, "", "", "", List.of(), List.of(), List.of()), List.of());
     private final NarrativeRequest request = new NarrativeRequest("game", 1, "确认 50% 的数量", "zh-CN", snapshot);
+
+    /** 开场、日常提案和结算描写只注入所选片段，约定仍可覆盖默认方向。 */
+    @Test
+    void keepsSelectedFocusAcrossStages() {
+        WorldFocus focus = new WorldFocus(List.of("fantasy", "campus"), List.of("romance"));
+        WorldbookDefinition book = new WorldbookDefinition("school", "1", "学校", "custom", "", "魔法学院", focus);
+        NarrativeRequest current = new NarrativeRequest("game", 1, "上课", "zh-CN",
+                snapshot.withWorldbook(book).withAgreements(List.of("先专心学习")));
+        for (boolean opening : List.of(true, false)) {
+            for (NarrativePrompt prompt : List.of(GameplayPromptBuilder.proposal(current, List.of(), null, opening),
+                    GameplayPromptBuilder.confirmed(current, "描写重试", opening))) {
+                String system = prompt.systemInstruction();
+                assertTrue(system.contains(focus.guidance(true)));
+                assertTrue(system.contains(PromptText.AGREEMENTS.text()));
+                assertFalse(system.contains("灾前遗存"));
+                assertFalse(system.contains(focus.guidance(false)));
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> new WorldFocus(List.of("daily"), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new WorldFocus(List.of("fantasy", "fantasy"), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new WorldFocus(List.of("fantasy", "campus", "wuxia"), List.of()));
+    }
 
     /** 纠错只追加说明，原输入、动作标识和约定仍来自本次请求。 */
     @Test

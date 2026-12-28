@@ -5,6 +5,7 @@ import com.gameneko.aigame.application.GameInitializationSchemaService.Setup;
 import com.gameneko.aigame.application.GameInitializationSchemaService.Validation;
 import com.gameneko.aigame.application.NarrativeApplicationService.NarratedTurn;
 import com.gameneko.aigame.engine.GameSelection;
+import com.gameneko.aigame.content.WorldFocus;
 import com.gameneko.aigame.engine.InitializationField;
 import org.springframework.stereotype.Service;
 
@@ -43,6 +44,11 @@ public final class GameInitializationFlow {
      * @param selection 世界书与可选引擎的选择
      */
     public StartedSession start(GameSelection selection) {
+        try {
+            WorldFocus.checkedPlay(selection.play());
+        } catch (IllegalArgumentException invalid) {
+            throw GameRequestException.invalid("请选择有效且不重复的玩法，最多 " + WorldFocus.MAX_PER_GROUP + " 项");
+        }
         List<InitializationField> fields = schemas.engineFields(selection);
         String id = UUID.randomUUID().toString();
         sessions.put(id, new Progress(selection));
@@ -103,7 +109,8 @@ public final class GameInitializationFlow {
                                 progress.approved, status);
                         progress.preparedSetup = progress.approved;
                     }
-                    progress.confirmed = narratives.prepareOpening(progress.initial.instance(), "zh-CN", progress.initial.events(), status);
+                    progress.confirmed = narratives.prepareOpening(progress.initial.instance().withPlay(progress.selection.play()),
+                            "zh-CN", progress.initial.events(), status);
                     progress.initial = null;
                 }
                 status.accept(new CreationProgress("save", null, null, false, "正在保存游戏"));

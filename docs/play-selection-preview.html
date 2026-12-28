@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>埃兰缇 · 玩法与规则草图</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101e23;color:#f4f0df;font:16px/1.65 system-ui,"Microsoft YaHei"}main{max-width:1000px;margin:auto;padding:36px 5%}nav,footer{display:flex;align-items:center;gap:20px;flex-wrap:wrap}nav{color:#91adaf;font-size:14px;border-bottom:1px solid #395057;padding-bottom:20px}strong,small{color:#edc884}h1,h2{font-family:serif;margin:20px 0 6px}h2{font-size:21px}p{margin:5px 0 16px;color:#bed0cd}section{display:grid;grid-template-columns:1fr 1fr;gap:10px}button{font:inherit;background:#182d34;color:inherit;border:1px solid #3a5359;border-radius:10px;text-align:left;cursor:pointer;padding:11px 15px}button:hover,button:focus-visible{border-color:#b6d9d4}button[aria-pressed=true]{border-color:#edc884;background:#34372e;color:#ffdfa3}button i{float:right;font-size:13px;font-style:normal}button span{display:block;color:#b9cbcd;font-size:14px}aside{border-left:3px solid #88b8ae;background:#1a3036;padding:14px 20px;margin:22px 0}aside p{margin-bottom:4px}footer button{background:#ecc680;color:#142429;margin-left:auto}dialog{width:min(92%,500px);border:1px solid #587475;border-radius:14px;background:#172c32;color:inherit}dialog::backdrop{background:#0009}@media(max-width:620px){section{grid-template-columns:1fr}main{padding-top:18px}nav{gap:10px}}
+</style><main><nav>01 世界 ✓ <strong>02 玩法与规则</strong> 03 角色　04 确认</nav>
+<h1>在埃兰缇，你想怎样生活？</h1><p>只影响这次游戏。先选主要玩法，还可以再选一项搭配。</p>
+<section id="modes" aria-label="玩法"></section><p id="status" role="status"></p>
+<h2>谁来处理行动结果？</h2><p>玩法决定 GM 多写什么。规则决定游戏怎样记录和结算。</p>
+<section id="engines"><button aria-pressed="true"><strong>纯叙事</strong><span>由 GM 根据故事判断结果。适合角色扮演、恋爱、日常和偏重对话的推理。没有独立的数值战斗与背包结算。</span></button>
+<button aria-pressed="false"><strong>AP 规则引擎</strong><span>引擎记录角色状态，结算回合战斗、技能、物品、交易和委托。适合重视战术、资源和成长的冒险。没有完整的店铺生产模拟。</span></button></section>
+<aside aria-live="polite"><small>开场方向示意 · 固定示例，非模型输出</small><p id="example"></p></aside>
+<footer><span id="summary"></span><button id="next">下一步 · 角色 →</button></footer><p><small>独立交互草图 · 不调用模型，不写入存档</small></p></main>
+<dialog id="result"><h2>本局选择</h2><p id="review"></p><p>正式版会进入角色页，保留已填的基本资料。此处仅预览选择。</p><button onclick="this.closest('dialog').close()">返回调整</button></dialog>
+<script>
+const items=[
+['auto','自由展开','沿用世界方向，没指定就保留多条路','青钟学院的实习季到了。你可以留在学院研究一本刚出土的古书，也可以跟护卫队去寻找它的来处。'],
+['adventure','冒险探索','探遗迹、结识伙伴、迎接挑战','一支从银色地宫回来的小队带出了会说话的剑。它叫出了你导师的名字，而导师三天前就失踪了。'],
+['management','经营建设','打理店铺、种田、建设聚落','两家铺子都想订你的照明石。一家愿意预付，另一家是第一个照顾你生意的老顾客。材料只够做一批。'],
+['romance','恋爱养成','相识、相处、慢慢建立关系','学院舞会快到了。常和你抢靠窗座位的同学，这次却替你留了座。'],
+['daily','日常休闲','享受平凡生活与细小变化','今天学院放假。宿舍里还没人起床，楼下传来了港口集市的叫卖声。'],
+['mystery','推理调查','追查线索、比较证词','失踪者的借书证今早又用了一次。值班员记得那张脸，却坚称来的是个孩子。'],
+['survival','生存挑战','应对环境、分配有限资源','风雪封住山口，离最近的驿站还有半天路。火堆快灭了，林子里却亮起了灯。'],
+['politics','权谋博弈','周旋于不同立场与利益之间','两位使者都来请你为明天的谈判担任翻译，却各自给了你一份不同的和约。']];
+const el=id=>document.getElementById(id),buttons=[...el('engines').children];let chosen=[],engine=0;
+const label=id=>items.find(row=>row[0]===id)[1];
+/** 根据本局选择刷新主次、预览与摘要。 */
+function render(){for(const b of el('modes').children){const n=chosen.indexOf(b.value),on=b.value==='auto'?!chosen.length:n>=0;b.setAttribute('aria-pressed',on);b.querySelector('i').textContent=on?(n<0?'✓':n?'次要':'主要'):''}
+buttons.forEach((b,n)=>b.setAttribute('aria-pressed',n===engine));el('status').textContent=chosen.length===2?'已选两项。取消主要玩法后，次要玩法会成为主要玩法。':'选「自由展开」可清空本局偏好。';
+el('example').textContent=items.find(row=>row[0]===(chosen[0]||'auto'))[3]+(chosen[1]?'　同时兼顾「'+label(chosen[1])+'」。':'');
+el('summary').textContent=(chosen.length?chosen.map(label).join(' + '):label('auto'))+' · '+buttons[engine].querySelector('strong').textContent;}
+for(const [id,title,desc] of items){const b=document.createElement('button');b.value=id;b.innerHTML='<i></i>'+title+'<span>'+desc+'</span>';b.onclick=()=>{if(id==='auto')chosen=[];else if(chosen.includes(id))chosen=chosen.filter(x=>x!==id);else if(chosen.length<2)chosen.push(id);else{el('status').textContent='最多两项，请先取消一项再选。';return}render()};el('modes').append(b)}
+buttons.forEach((b,n)=>b.onclick=()=>{engine=n;render()});el('next').onclick=()=>{el('review').textContent=el('summary').textContent;el('result').showModal()};render();
+</script></html>

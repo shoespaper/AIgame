@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交易确认 · 场景浮层草图</title>
+<style>
+* { box-sizing:border-box }
+body { margin:auto; max-width:960px; background:#0d141b; color:#e6eaf3; font:14px/1.6 system-ui,sans-serif }
+nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:12px; color:#bdc7d9 }
+main { min-height:75dvh; padding:clamp(10px,2vw,22px); display:flex; flex-direction:column; justify-content:flex-end; gap:10px; background:radial-gradient(ellipse at 54% 35%,#313c56,#141926); border-radius:14px }
+.gm { min-height:142px; padding:13px 16px; border:1px solid #767689; border-left:3px solid #c5a96a; border-radius:9px; background:#121725 }
+.gm b { color:#f5d797; font-size:16px }
+#text { margin-top:10px }
+
+.exchange-card {
+  width: 100%; min-width: 0; padding: 10px 16px; border-radius: 9px;
+  border: 1px solid #89734f; border-left: 3px solid var(--accent, #c5a96a); background: linear-gradient(135deg, #272a2e, #1a202c);
+  box-shadow: 0 8px 24px #07091066; color: #eeeae1; overflow-wrap: anywhere;
+  font-size: 13px; line-height: 1.5;
+}
+.exchange-card[inert] { visibility: hidden; }
+h3 { margin: 0; font-size: 15px; }
+.exchange-sides {
+  margin: 9px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 8px; max-height: clamp(106px, 29dvh, 260px); overflow-y: auto; overscroll-behavior: contain;
+}
+.exchange-sides section { min-width: 0; background: #141a23; border-radius: 6px; padding: 7px 10px; color: #ebc48b; }
+.exchange-sides .receive { color: #95d9c1; }
+h4 { margin: 0 0 3px; font-size: 12px; }
+article + article { margin-top: 6px; padding-top: 6px; border-top: 1px solid #364047; }
+.item-heading, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.item-heading { justify-content: space-between; }
+strong { color: #f3f3f4; font-size: 14px; }
+small, p { font-size: 12px; font-weight: 400; }
+small { color: #acbac7; }
+p { color: #d6dde3; margin: 2px 0; }
+footer { justify-content: flex-end; }
+button {
+  padding: 6px 12px; min-height: 32px; border: 1px solid #576171; border-radius: 6px;
+  font: inherit; color: #d2d8e1; background: #272e39; cursor: pointer;
+}
+.confirm { color: #201e19; border-color: #e8c18a; background: #e8c18a; font-weight: 700; }
+button:hover:enabled { filter: brightness(1.12); }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 2px solid #e8c18a; outline-offset: 2px; }
+
+</style>
+<nav>交易确认草图 · 仅模拟界面<button onclick="location.reload()">重新演示</button></nav>
+<main>
+  <section class="exchange-card">
+    <h3>与 莉塔 交换</h3>
+    <div class="exchange-sides" tabindex="0">
+      <section><h4>你付出</h4><article>
+        <div class="item-heading"><strong>铜币 <small>货币</small></strong><b>× 12</b></div>
+        <small>背包 15 → 3</small>
+      </article></section>
+      <section class="receive"><h4>你获得</h4><article>
+        <div class="item-heading"><strong>灯油 <small>材料</small></strong><b>× 2</b></div>
+        <small>背包 0 → 2</small>
+      </article></section>
+    </div>
+    <footer>
+      <button onclick="finish(false)">取消交易</button>
+      <button class="confirm" onclick="finish(true)">确认交换</button>
+    </footer>
+  </section>
+  <div class="gm"><b>GM</b><div id="text" aria-live="polite">莉塔把两瓶灯油推到你面前。“一共十二个铜子，换吗？”</div></div>
+</main>
+<script>
+/** 模拟服务端返回后收起浮层。
+ * @param accepted 是否确认交换
+ */
+function finish(accepted) {
+  document.querySelector('.exchange-card').remove()
+  document.getElementById('text').textContent = accepted
+    ? '莉塔收下十二枚铜币。你把两瓶灯油装进背包，兜里只剩三个铜子。'
+    : '你摇摇头，莉塔把灯油收回柜台。'
+}
+</script>
+</html>

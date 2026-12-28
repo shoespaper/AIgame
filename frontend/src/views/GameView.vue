@@ -10,7 +10,6 @@ import BattleStage from '../components/BattleStage.vue'
 import type { BattlePlayback } from '../components/statusPresentation'
 import ActionPopover from '../components/ActionPopover.vue'
 import ExchangeConfirmation from '../components/ExchangeConfirmation.vue'
-import { exchangeReceipt } from '../components/exchangePresentation'
 import NarrationRetryNotice from '../components/NarrationRetryNotice.vue'
 import CreateGameFlow from '../components/CreateGameFlow.vue'
 import GmDialog from '../components/GmDialog.vue'
@@ -110,7 +109,6 @@ const actionLabels = computed(() => {
 })
 const exchangeCard = ref<InstanceType<typeof ExchangeConfirmation> | null>(null)
 const pendingConfirmation = computed(() => store.pendingConfirmation?.confirmation)
-const settledExchange = computed(() => pendingConfirmation.value ? null : exchangeReceipt(store.narration?.confirmedEvents))
 const cancelChoice = computed(() => store.game?.actionChoices.find(choice => choice.id === pendingConfirmation.value?.cancelChoiceId))
 const confirmationHeading = ref<HTMLElement | null>(null)
 
@@ -400,6 +398,10 @@ watch(gameId, async (id, _, onCleanup) => {
                 询问 GM<span v-if="gm?.pending" aria-label="有未处理内容">·</span>
               </button>
             </template>
+            <ExchangeConfirmation v-if="pendingConfirmation?.exchange && store.pendingConfirmation" ref="exchangeCard"
+              :key="store.pendingConfirmation.id" :inert="showHistory"
+              :exchange="pendingConfirmation.exchange" :busy="turnBusy" :can-cancel="!!cancelChoice"
+              @confirm="execute(store.pendingConfirmation!)" @cancel="cancelChoice && execute(cancelChoice)" />
             <article class="novel-narration" :class="{ 'can-advance': canAdvance }" :inert="showHistory"
               :style="{ '--gm-alpha': 1 - display.gmTransparency / 100 }" @click="advance">
               <div class="narration-heading">
@@ -467,11 +469,7 @@ watch(gameId, async (id, _, onCleanup) => {
         <div v-if="store.error || store.notice" class="message-bar" :class="{ error: store.error }" role="status">{{ store.error || store.notice }}</div>
         <NarrationRetryNotice :hint="store.retryHint" :message="store.turnError"
           :can-resume="!!store.pendingTurn && !store.acting" @resume="resumeTurn" />
-        <ExchangeConfirmation v-if="pendingConfirmation?.exchange && store.pendingConfirmation" ref="exchangeCard"
-          :exchange="pendingConfirmation.exchange" :busy="turnBusy" :can-cancel="!!cancelChoice"
-          @confirm="execute(store.pendingConfirmation!)" @cancel="cancelChoice && execute(cancelChoice)" />
-        <ExchangeConfirmation v-else-if="settledExchange" :exchange="settledExchange.exchange" :phase="settledExchange.phase" />
-        <section v-else-if="pendingConfirmation && store.pendingConfirmation" class="engine-confirmation" aria-labelledby="engine-confirmation-title">
+        <section v-if="pendingConfirmation && !pendingConfirmation.exchange && store.pendingConfirmation" class="engine-confirmation" aria-labelledby="engine-confirmation-title">
           <h3 id="engine-confirmation-title" ref="confirmationHeading" tabindex="-1">{{ pendingConfirmation.title }}</h3>
           <dl>
             <div v-for="(detail, index) in pendingConfirmation.details" :key="index">
@@ -615,7 +613,8 @@ watch(gameId, async (id, _, onCleanup) => {
 .novel-main { grid-area: 1 / 3; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding-inline: 10px; }
 .novel-main .message-bar { margin: 0; overflow-wrap: anywhere; }
 .novel-stage {
-  position: relative; isolation: isolate; display: flex; flex: 1 0 auto; align-items: end; justify-content: center;
+  position: relative; isolation: isolate; display: flex; flex: 1 0 auto;
+  flex-direction: column; align-items: center; justify-content: flex-end; gap: 10px;
   min-height: 300px; padding: clamp(10px, 2vw, 22px); border-radius: 0 0 14px 14px; overflow: hidden;
   border: 1px solid #3e465b; border-top: 0;
   background: radial-gradient(ellipse at 54% 35%, #313c56 0%, #1b2335 52%, #141926 100%);

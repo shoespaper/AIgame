@@ -63,13 +63,22 @@
   <section class="panel">
     <h2>演示条件</h2>
     <div class="row wrap">
-      <label><input id="available" type="checkbox" checked> 最近的失败请求有 ID</label>
+      <label><input id="available" type="checkbox" checked> 有可查看的请求 ID</label>
     </div>
     <p class="demo-note">草图使用示例数据，不访问游戏服务。灰色按钮仅示意位置。<a href="logging-requirements.md">查看需求文档</a></p>
   </section>
 </main>
 <dialog id="popup" aria-labelledby="title">
   <h2 id="title">请求 ID</h2>
+  <div id="sources">
+    <label>请求来源
+      <select id="source">
+        <option value="example-turn-003">最近回合</option>
+        <option value="example-opening-001">开局</option>
+        <option value="example-failure-002">本页最近失败</option>
+      </select>
+    </label>
+  </div>
   <input id="request" readonly aria-label="请求 ID">
   <p id="message"></p>
   <form method="dialog" class="actions">
@@ -84,7 +93,10 @@
   const settings = el('settings')
   const button = el('export')
   const request = el('request')
-  let exampleId = 'example-request-001'
+  el('source').onchange = () => {
+    request.value = el('source').value
+    el('copied').textContent = ''
+  }
   /** 在菜单内切换日志选项的可见性。@param open 是否显示选项 */
   function showOptions(open) {
     el('options').hidden = !open
@@ -101,7 +113,9 @@
   el('options').onchange = refresh
   /** 打开 ID 或文件导出错误弹窗。@param error 导出失败时的提示 */
   function showDialog(error = '') {
-    request.value = !error && el('available').checked ? exampleId : ''
+    el('source').value = 'example-turn-003'
+    request.value = !error && el('available').checked ? el('source').value : ''
+    el('sources').hidden = !request.value
     request.hidden = !request.value
     el('title').textContent = error ? '导出日志失败' : '请求 ID'
     el('message').textContent = error || '暂无可用的请求 ID。'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { downloadLogs, lastFailedRequestId } from '../api/client'
+import { downloadLogs, lastFailedRequestId, requestIdOptions } from '../api/client'
 import { useLogSettings } from '../stores/logSettings'
 
 defineOptions({ inheritAttrs: false })
@@ -18,17 +18,20 @@ const exporting = ref(false)
 const dialog = ref<HTMLDialogElement | null>(null)
 const idField = ref<HTMLTextAreaElement | null>(null)
 const requestId = ref<string | null>(null)
+const requests = ref<ReturnType<typeof requestIdOptions>['options']>([])
 const copyStatus = ref('')
 const exportError = ref('')
 const label = computed(() => exporting.value ? '导出中' : logs.mode === 'id' ? '请求 ID' : '导出日志')
 
-/** 按偏好选择导出范围或展示最近一次失败的请求 ID，弹窗打开后固定复制内容。 */
+/** 按偏好选择导出范围或展示当前可复制的请求 ID。 */
 async function exportLogs() {
   if (exporting.value) return
   exportError.value = ''
   copyStatus.value = ''
-  requestId.value = lastFailedRequestId.value
-  request.value = requestId.value ?? ''
+  const { options, preferred } = requestIdOptions(props.gameId)
+  requests.value = options
+  requestId.value = preferred
+  request.value = lastFailedRequestId.value ?? requestId.value ?? ''
   game.value = props.gameId ?? ''
   turn.value = props.turnId ?? ''
   scope.value = game.value && turn.value ? 'turn' : 'recent'
@@ -79,14 +82,21 @@ watch(() => route.fullPath, () => { dialog.value?.close() })
 </script>
 
 <template>
-  <button v-bind="$attrs" type="button" :disabled="exporting" :title="logs.mode === 'id' ? '查看最近失败的请求 ID' : '导出日志文件'"
+  <button v-bind="$attrs" type="button" :disabled="exporting" :title="logs.mode === 'id' ? '查看并复制请求 ID' : '导出日志文件'"
     aria-haspopup="dialog" @click="exportLogs">{{ label }}</button>
   <Teleport to="body">
     <dialog ref="dialog" class="log-dialog" aria-labelledby="log-dialog-title" @keydown.esc.stop @click.stop
       @close="requestId = null">
       <h2 id="log-dialog-title">{{ logs.mode === 'id' ? '请求 ID' : '导出诊断日志' }}</h2>
       <template v-if="logs.mode === 'id'">
-        <textarea v-if="requestId" ref="idField" :value="requestId" readonly rows="2" aria-label="最近失败的请求 ID" />
+        <template v-if="requestId">
+          <label>请求来源
+            <select v-model="requestId" @change="copyStatus = ''">
+              <option v-for="item in requests" :key="item.id" :value="item.id">{{ item.label }}</option>
+            </select>
+          </label>
+          <textarea ref="idField" :value="requestId" readonly rows="2" aria-label="请求 ID" />
+        </template>
         <p v-else>暂无可用的请求 ID。</p>
       </template>
       <fieldset v-else :disabled="exporting">

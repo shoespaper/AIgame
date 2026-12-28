@@ -12,6 +12,7 @@ import com.gameneko.aigame.engine.EngineResolution.TimeAdvance;
 import com.gameneko.aigame.narrative.NarrativeSnapshot;
 import com.gameneko.aigame.narrative.TurnResult;
 import com.gameneko.aigame.narrative.NarrativeSnapshotFactory;
+import com.gameneko.aigame.logging.DiagnosticLog;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -114,7 +115,8 @@ public final class GameActionService {
                         ? loaded.withRevision(loaded.revision() + 1) : result.instance();
                 List<NarrativeSnapshot.ConfirmedEvent> events = NarrativeSnapshotFactory.fromConfirmed(next,
                         result.events(), result.worldEvents(), null).confirmedEvents();
-                Narration display = Narration.receipt(result.turnResult().receiptLines(events.stream().map(NarrativeSnapshot.ConfirmedEvent::outcome).toList()));
+                Narration display = Narration.receipt(result.turnResult().receiptLines(events.stream().map(NarrativeSnapshot.ConfirmedEvent::outcome).toList()),
+                        DiagnosticLog.currentRequestId());
                 repository.saveTurn(loaded, next, new TurnEntry(draft.input(), next.revision(), display,
                         result.events(), result.worldEvents()));
                 TurnTrace.committed(next.revision());

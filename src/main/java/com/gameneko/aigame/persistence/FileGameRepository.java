@@ -217,12 +217,12 @@ public final class FileGameRepository implements GameRepository {
     private History decodeHistory(String gameId, ObjectNode timeline) {
         try {
             List<Correction> corrections = new ArrayList<>();
-            Map<UUID, Narration> replacements = new HashMap<>();
+            Map<UUID, String> replacements = new HashMap<>();
             for (JsonNode node : timeline.path("corrections")) {
                 Correction change = objectMapper.treeToValue(node, Correction.class);
                 corrections.add(change);
                 if (change.kind() == Kind.TEXT) {
-                    replacements.put(change.turnId(), new Narration(change.after(), List.of(), false));
+                    replacements.put(change.turnId(), change.after());
                 }
             }
             List<TurnEntry> entries = new ArrayList<>();
@@ -233,12 +233,14 @@ public final class FileGameRepository implements GameRepository {
                 if (entry == null || entry.input() == null || entry.input().id() == null || entry.display() == null) {
                     throw new IOException("Incomplete game turn");
                 }
-                Narration effective = replacements.get(entry.input().id());
+                String replacement = replacements.get(entry.input().id());
+                Narration effective = replacement == null ? null
+                        : new Narration(replacement, List.of(), false, entry.display().requestId());
                 for (Correction change : corrections) {
                     if (change.kind() == Kind.OPTION && entry.input().id().equals(change.turnId())) {
                         Narration base = effective == null ? entry.display() : effective;
                         effective = new Narration(base.narration(), base.options().stream().map(option ->
-                                option.equals(change.before()) ? change.after() : option).toList(), base.receiptOnly());
+                                option.equals(change.before()) ? change.after() : option).toList(), base.receiptOnly(), base.requestId());
                     }
                 }
                 entries.add(effective == null ? entry : new TurnEntry(entry.input(), entry.revision(), effective,

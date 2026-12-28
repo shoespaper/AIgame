@@ -1589,6 +1589,9 @@ class AIgameApplicationTests {
         UUID hitTurn = UUID.randomUUID();
         Map<String, Object> hit = Map.of("expectedRevision", 2, "choiceId", "attack:enemy-1");
         JsonNode receipt = stream(mockMvc, gameId, hitTurn, hit).getLast().path("result");
+        assertTrue(receipt.path("requestId").isTextual());
+        assertEquals(receipt.path("requestId").asText(), gameRepository.history(gameId).turns().stream()
+                .filter(entry -> entry.input().id().equals(hitTurn)).findFirst().orElseThrow().display().requestId());
         battle = receipt.at("/game/rulesetState/systems/battle");
         assertTrue(receipt.path("receiptOnly").asBoolean());
         assertEquals(4, battle.at("/combatants/0/currentAp").asInt());

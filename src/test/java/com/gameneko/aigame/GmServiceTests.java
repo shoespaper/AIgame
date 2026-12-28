@@ -92,7 +92,7 @@ class GmServiceTests {
     private void append(GameInstance<?> before, UUID id) {
         GameInstance<?> after = before.withRevision(before.revision() + 1);
         repository.saveTurn(before, after, new TurnEntry(new TurnInput(id, "多少钱？", true), after.revision(),
-                new Narration("你答应了。", List.of("启程"), false), List.of(), List.of()));
+                new Narration("你答应了。", List.of("启程"), false, "original-request"), List.of(), List.of()));
     }
 
     /** 构造与当前存档绑定的问题。@param revision 当前版本 */
@@ -134,7 +134,8 @@ class GmServiceTests {
         assertEquals(change, service.confirm("demo", 1, change.id()));
         assertEquals(change, service.confirm("demo", 1, change.id()));
         assertEquals(2, repository.load("demo").orElseThrow().revision());
-        assertEquals(new Narration("他等你答复。", List.of(), false), repository.history("demo").turns().getFirst().display());
+        assertEquals(new Narration("他等你答复。", List.of(), false, "original-request"),
+                repository.history("demo").turns().getFirst().display());
         assertEquals("你答应了。", service.overview("demo").changes().getFirst().before());
         assertEquals(1, repository.history("demo").turns().size());
     }

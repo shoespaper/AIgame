@@ -13,6 +13,11 @@ import java.util.regex.Pattern;
 
 /** 按固定事件结构记录诊断信息，集中限制可写入日志的字段。 */
 public final class DiagnosticLog {
+    /** 获取当前业务请求的诊断标识，无 HTTP 上下文时为空。 */
+    public static String currentRequestId() {
+        return MDC.get("requestId");
+    }
+
     private static final Logger HTTP = LoggerFactory.getLogger("com.gameneko.aigame.api.diagnostics");
     private static final Logger MODEL = LoggerFactory.getLogger("com.gameneko.aigame.narrative.diagnostics");
     private static final Logger CONTENT = LoggerFactory.getLogger("com.gameneko.aigame.logging.content");

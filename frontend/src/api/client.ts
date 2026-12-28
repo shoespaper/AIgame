@@ -8,24 +8,6 @@ const apiRoot = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
 export const lastFailedRequestId = ref<string | null>(null)
 
-/** 按存档保留本页收到的开局和最近回合响应头，跨路由可查，刷新后释放。 */
-const gameRequests = new Map<string, { opening?: string | null; turn?: string | null }>()
-
-/** 读取打开弹窗时的请求记录，避免后续请求改变复制目标。
- * @param gameId 当前存档标识，非游戏页面可省略
- */
-export function requestIdOptions(gameId?: string) {
-  const game = gameId ? gameRequests.get(gameId) : undefined
-  const options: { label: string; id: string }[] = []
-  if (game?.turn) options.push({ label: '最近回合', id: game.turn })
-  if (game?.opening) options.push({ label: '开局', id: game.opening })
-  const failed = lastFailedRequestId.value
-  if (failed && !options.some(option => option.id === failed)) {
-    options.push({ label: '本页最近失败', id: failed })
-  }
-  return { options, preferred: game?.turn || game?.opening || failed }
-}
-
 const apiErrorMessages: Readonly<Record<string, string>> = Object.freeze({
   ENGINE_REQUIRED: '当前游戏未选择引擎，无法执行该动作。',
   MODEL_CONFIGURATION_REQUIRED: '请在设置中启用并配置叙事模型。',
@@ -235,7 +217,6 @@ export function saveGame(gameId: string, expectedRevision: number): Promise<void
  */
 export async function deleteGame(gameId: string): Promise<void> {
   await fetchApi(gamePath(gameId), { method: 'DELETE' })
-  gameRequests.delete(gameId)
 }
 /** 按存档标识读取最近上下文。
  * @param gameId 选定的存档标识
@@ -268,10 +249,7 @@ export function validateInitialization(id: string, profile: InitializationFormVa
  * @param onProgress 接收模板尝试和开场阶段
  */
 export function finalizeInitialization(id: string, version: number, onProgress: (progress: CreationProgress) => void): Promise<InitializationFinalizeResult> {
-  return streamCreation<InitializationFinalizeResult>(`/initialization/sessions/${encodeURIComponent(id)}/finalize/stream`,
-    { version }, onProgress, (result, opening) => {
-      gameRequests.set(result.game.gameId, { opening })
-    })
+  return streamCreation(`/initialization/sessions/${encodeURIComponent(id)}/finalize/stream`, { version }, onProgress)
 }
 /** 发送或恢复流式叙事回合，按完整 SSE 事件读取 UTF-8 响应。
  * @param turn 本轮不变的请求数据
@@ -284,9 +262,7 @@ export async function streamNarration(turn: NarrationTurnRequest, onProgress: (e
     body: JSON.stringify({ expectedRevision: turn.expectedRevision, playerInput: turn.playerInput, choiceId: turn.choiceId, locale: 'zh-CN' }),
   })
   const result = await readStream<NarrativeResponse, NarrationStreamEvent>(response, onProgress, '回合连接已中断，正在等待确认结果。')
-  const requestId = response.headers.get('X-Request-Id')
-  gameRequests.set(turn.gameId, { ...gameRequests.get(turn.gameId), turn: requestId })
-  if (result.receiptOnly) lastFailedRequestId.value = requestId
+  if (result.receiptOnly) lastFailedRequestId.value = result.requestId ?? response.headers.get('X-Request-Id')
   return result
 }
 
@@ -294,17 +270,13 @@ export async function streamNarration(turn: NarrationTurnRequest, onProgress: (e
  * @param path 创建流程的 SSE 路径
  * @param payload 已校验的用户输入或确认版本
  * @param onProgress 处理生成进度和失败提示的回调
- * @param onComplete 可选回调，接收完整结果和响应头中的请求 ID，缺失时为 null
  */
-async function streamCreation<T>(path: string, payload: object, onProgress: (progress: CreationProgress) => void,
-  onComplete?: (result: T, requestId: string | null) => void): Promise<T> {
+async function streamCreation<T>(path: string, payload: object, onProgress: (progress: CreationProgress) => void): Promise<T> {
   const response = await fetchApi(path, {
     method: 'POST', headers: { Accept: 'text/event-stream' }, body: JSON.stringify(payload),
   })
-  const result = await readStream<T, { type: 'progress'; progress: CreationProgress }>(response, event => onProgress(event.progress),
+  return readStream<T, { type: 'progress'; progress: CreationProgress }>(response, event => onProgress(event.progress),
     '生成连接已中断，请重试。')
-  onComplete?.(result, response.headers.get('X-Request-Id'))
-  return result
 }
 
 /** 读取 SSE 的完整事件并返回成功结果。

@@ -11,13 +11,15 @@ import java.util.List;
  * @param options 玩家下一步的纯文本候选行动
  * @param confirmedEvents 本轮已确认的事件
  * @param receiptOnly 是否只有系统回执，没有 GM 描写
+ * @param needsInput 是否需要补充输入
+ * @param requestId 原始请求标识，重连时沿用已保存的值，可为空
  */
 public record NarrationHttpResponse(GameInstanceResponse game, String narration, List<String> options,
-                                    List<NarrativeSnapshot.ConfirmedEvent> confirmedEvents, boolean receiptOnly, boolean needsInput) {
+                                    List<NarrativeSnapshot.ConfirmedEvent> confirmedEvents, boolean receiptOnly, boolean needsInput, String requestId) {
     /** 将应用层叙事回合映射为 HTTP 响应。 */
     /** @param result 应用层返回的叙事回合 */
     public static NarrationHttpResponse from(NarrativeApplicationService.NarratedTurn result) {
         return new NarrationHttpResponse(GameInstanceResponse.from(result.instance(), List.of(), result.actionChoices()), result.narration(),
-                result.options(), result.confirmedEvents(), result.receiptOnly(), result.needsInput());
+                result.options(), result.confirmedEvents(), result.receiptOnly(), result.needsInput(), result.requestId());
     }
 }

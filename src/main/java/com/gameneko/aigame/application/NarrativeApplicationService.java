@@ -247,7 +247,7 @@ public final class NarrativeApplicationService {
             Narration display = entry.display();
             TurnTrace.recovered();
             return Optional.of(new NarratedTurn(current, display.narration(), display.options(), snapshot.confirmedEvents(),
-                    gameActionService.actionChoices(current), display.receiptOnly()));
+                    gameActionService.actionChoices(current), display.receiptOnly(), false, display.requestId()));
         }
     }
 
@@ -319,7 +319,7 @@ public final class NarrativeApplicationService {
             messages.add(new NarrativeRequest.ConversationMessage("gm", response.narration()));
             clarifications.put(instance.gameId(), new Clarification(instance.revision(), List.copyOf(messages.subList(Math.max(0, messages.size() - 8), messages.size()))));
         }
-        return new NarratedTurn(instance, response.narration(), response.options(), List.of(), gameActionService.actionChoices(instance), false, true);
+        return new NarratedTurn(instance, response.narration(), response.options(), List.of(), gameActionService.actionChoices(instance), false, true, DiagnosticLog.currentRequestId());
     }
 
     /** 非权威澄清上下文。@param revision 关联修订号 @param messages 有界的原文与问题 */
@@ -631,7 +631,8 @@ public final class NarrativeApplicationService {
      * @param result 服务端结果上下文
      */
     private NarratedTurn confirmedOnly(GameInstance<?> instance, List<ConfirmedEvent> events, TurnResult result) {
-        Narration display = Narration.receipt(result.receiptLines(events.stream().map(ConfirmedEvent::outcome).toList()));
+        Narration display = Narration.receipt(result.receiptLines(events.stream().map(ConfirmedEvent::outcome).toList()),
+                DiagnosticLog.currentRequestId());
         return new NarratedTurn(instance, display.narration(), display.options(), events,
                 gameActionService.actionChoices(instance), true);
     }
@@ -659,9 +660,11 @@ public final class NarrativeApplicationService {
      * @param confirmedEvents 本次引擎与世界层确认事件
      * @param actionChoices 当前引擎提供的直接行动
      * @param receiptOnly 是否只有已结算回执，没有 GM 描写
+     * @param needsInput 是否需要玩家补充输入
+     * @param requestId 生成本轮结果的原始请求标识，可为空
      */
     public record NarratedTurn(GameInstance<?> instance, String narration, List<String> options,
-                               List<ConfirmedEvent> confirmedEvents, List<EngineActionChoice> actionChoices, boolean receiptOnly, boolean needsInput) {
+                               List<ConfirmedEvent> confirmedEvents, List<EngineActionChoice> actionChoices, boolean receiptOnly, boolean needsInput, String requestId) {
         /** 复制选项和确认事件，保持返回快照不可变。
          * @param instance 当前权威实例
          * @param narration 本轮叙事
@@ -669,6 +672,8 @@ public final class NarrativeApplicationService {
          * @param confirmedEvents 本轮已确认事件
          * @param actionChoices 当前引擎可执行选项
          * @param receiptOnly 是否只有已结算回执
+         * @param needsInput 是否等待补充输入
+         * @param requestId 原始请求标识，可为空
          */
         public NarratedTurn {
             options = instance.rulesetState() != null && !instance.rulesetState().allowsNarrativeOptions()
@@ -687,11 +692,11 @@ public final class NarrativeApplicationService {
          */
         public NarratedTurn(GameInstance<?> instance, String narration, List<String> options,
                             List<ConfirmedEvent> confirmedEvents, List<EngineActionChoice> actionChoices, boolean receiptOnly) {
-            this(instance, narration, options, confirmedEvents, actionChoices, receiptOnly, false);
+            this(instance, narration, options, confirmedEvents, actionChoices, receiptOnly, false, DiagnosticLog.currentRequestId());
         }
 
         /** 取得可持久化的正文、建议和回执标记。 */
-        public Narration display() { return new Narration(narration, options, receiptOnly); }
+        public Narration display() { return new Narration(narration, options, receiptOnly, requestId); }
     }
 
     /** 读取权威存档并校验客户端修订号。

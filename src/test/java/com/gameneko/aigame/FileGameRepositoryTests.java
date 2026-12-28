@@ -79,13 +79,17 @@ class FileGameRepositoryTests {
         GameInstance<?> instance = GameInstance.narrativeOnly("preview", state());
         repository.save(GameInstance.narrativeOnly("other", state()));
         assertTrue(service.recentContext("other").isEmpty());
-        repository.saveOpening(instance, new Narration("抵达城门。", List.of(), false));
+        repository.saveOpening(instance, new Narration("抵达城门。", List.of(), false, "opening-request"));
         assertEquals(List.of(new ContextEntry(null, null, "抵达城门。", false)), service.recentContext("preview"));
         for (int round = 1; round <= 6; round++) {
             TurnInput input = new TurnInput(UUID.randomUUID(), "行动" + round, true);
-            Narration display = round == 6 ? Narration.receipt(List.of("已进城"))
-                    : new Narration("回复" + round, List.of(), false);
+            Narration display = round == 6 ? Narration.receipt(List.of("已进城"), "request-6")
+                    : new Narration("回复" + round, List.of(), false, "request-" + round);
             repository.saveTurn(instance, instance, new TurnEntry(input, round, display, List.of(), List.of()));
+        }
+        assertEquals("opening-request", repository.history("preview").opening().requestId());
+        for (TurnEntry entry : repository.history("preview").turns()) {
+            assertEquals("request-" + entry.revision(), entry.display().requestId());
         }
         Path file = saveRoot.resolve("preview.json");
         ObjectNode envelope = (ObjectNode) mapper.readTree(Files.readString(file));

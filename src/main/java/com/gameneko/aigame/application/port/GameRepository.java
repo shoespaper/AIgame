@@ -56,17 +56,28 @@ public interface GameRepository {
      * @param narration 玩家看到的正文
      * @param options GM 的候选行动
      * @param receiptOnly 是否为系统回执
+     * @param requestId 原始请求标识，无请求上下文时为空
      */
-    record Narration(String narration, List<String> options, boolean receiptOnly) {
+    record Narration(String narration, List<String> options, boolean receiptOnly, String requestId) {
+        /** 创建没有关联 HTTP 请求的叙事。
+         * @param narration 展示正文
+         * @param options 文本建议
+         * @param receiptOnly 是否仅有回执
+         */
+        public Narration(String narration, List<String> options, boolean receiptOnly) {
+            this(narration, options, receiptOnly, null);
+        }
+
         /** 保存 GM 描写和不可变的候选行动。 */
         public Narration { options = List.copyOf(options); }
 
         /** 生成确认结果已提交时使用的系统回执。
          * @param outcomes 已确认事件的玩家可读结果，可为空列表
+         * @param requestId 原始请求标识，可为空
          */
-        public static Narration receipt(List<String> outcomes) {
+        public static Narration receipt(List<String> outcomes, String requestId) {
             String text = outcomes.isEmpty() ? "本轮已记录，没有确认新的规则变化。" : String.join("\n", outcomes);
-            return new Narration(text, List.of("继续行动", "观察四周", "查看状态"), true);
+            return new Narration(text, List.of("继续行动", "观察四周", "查看状态"), true, requestId);
         }
     }
 

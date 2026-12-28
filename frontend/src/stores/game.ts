@@ -273,7 +273,7 @@ export const useGameStore = defineStore('game', {
         this.narration = result
         this.pendingTurn = null
         if (result.needsInput) { this.notice = "本次未消耗行动，请选择下一步。"; return result }
-        const display = { narration: result.narration, options: result.options, receiptOnly: result.receiptOnly }
+        const display = { requestId: result.requestId, narration: result.narration, options: result.options, receiptOnly: result.receiptOnly }
         const restored = this.turns.find(turn => turn.id === pending.id)
         const confirmedEvents = result.confirmedEvents.map(item => ({ source: item.domain, type: item.type,
           subject: item.subject, target: item.target ?? '', amount: item.amount, description: item.outcome, details: item.details }))

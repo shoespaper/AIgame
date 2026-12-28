@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { downloadLogs, lastFailedRequestId, requestIdOptions } from '../api/client'
+import { downloadLogs, lastFailedRequestId } from '../api/client'
+import { useGameStore } from '../stores/game'
 import { useLogSettings } from '../stores/logSettings'
 
 defineOptions({ inheritAttrs: false })
@@ -18,7 +19,8 @@ const exporting = ref(false)
 const dialog = ref<HTMLDialogElement | null>(null)
 const idField = ref<HTMLTextAreaElement | null>(null)
 const requestId = ref<string | null>(null)
-const requests = ref<ReturnType<typeof requestIdOptions>['options']>([])
+const store = useGameStore()
+const requests = ref<{ label: string; id: string }[]>([])
 const copyStatus = ref('')
 const exportError = ref('')
 const label = computed(() => exporting.value ? '导出中' : logs.mode === 'id' ? '请求 ID' : '导出日志')
@@ -28,9 +30,25 @@ async function exportLogs() {
   if (exporting.value) return
   exportError.value = ''
   copyStatus.value = ''
-  const { options, preferred } = requestIdOptions(props.gameId)
+  const options: { label: string; id: string }[] = []
+  if (props.gameId && props.gameId === store.game?.gameId) {
+    const opening = store.opening?.requestId
+    if (opening) options.push({ label: '开局', id: opening })
+    store.turns.forEach(({ text, display }, index) => {
+      if (display.requestId) {
+        const summary = text.length > 28 ? text.slice(0, 28) + '…' : text
+        options.push({ label: `第 ${index + 1} 回合 · ${summary}`, id: display.requestId })
+      }
+    })
+    if (store.narration?.needsInput && store.narration.requestId) {
+      options.push({ label: '本次咨询或澄清', id: store.narration.requestId })
+    }
+  }
+  options.reverse()
+  const failed = lastFailedRequestId.value
+  if (failed && !options.some(item => item.id === failed)) options.push({ label: '本页最近失败', id: failed })
   requests.value = options
-  requestId.value = preferred
+  requestId.value = options.at(0)?.id ?? null
   request.value = lastFailedRequestId.value ?? requestId.value ?? ''
   game.value = props.gameId ?? ''
   turn.value = props.turnId ?? ''

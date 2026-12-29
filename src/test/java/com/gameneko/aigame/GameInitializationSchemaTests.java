@@ -59,19 +59,19 @@ class GameInitializationSchemaTests {
         assertEquals(Map.of("difficulty", "field_not_supported"), result.engineErrors());
     }
 
-    /** AP 提供参与实际配置校验的职业和难度选项及显示名称。 */
+    /** AP 提供参与实际配置校验的难度选项及显示名称。 */
     @Test
     void apFieldsHaveStableOptionsAndLabels() {
         GameInitializationSchemaService service = new GameInitializationSchemaService(catalog, new ClasspathGameEngineFactory());
         GameSelection selection = new GameSelection("isekai_grey", "ap");
         List<InitializationField> fields = service.engineFields(selection);
-        assertEquals(List.of("archetype", "difficulty"), fields.stream().map(InitializationField::id).toList());
-        assertEquals("冒险", fields.getLast().optionLabels().get("adventure"));
+        assertEquals(List.of("difficulty"), fields.stream().map(InitializationField::id).toList());
+        assertEquals("冒险", fields.stream().filter(field -> "difficulty".equals(field.id())).findFirst().orElseThrow().optionLabels().get("adventure"));
         GameInitializationSchemaService.Validation result = service.validate(selection,
                 Map.of("characterName", " 旅人 ", "age", 22, "gender", "未指定", "background", " "),
-                Map.of("archetype", "ranger", "difficulty", "adventure"));
+                Map.of("difficulty", "adventure"));
         assertEquals(new CharacterProfile("旅人", 22, "未指定", ""), result.setup().character());
-        assertEquals("field_option_invalid", service.validate(selection,
+        assertEquals("field_not_supported", service.validate(selection,
                 Map.of("characterName", "旅人", "age", 22, "gender", "未指定"),
                 Map.of("archetype", "unknown", "difficulty", "adventure")).engineErrors().get("archetype"));
     }

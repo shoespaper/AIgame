@@ -69,10 +69,10 @@ class WorldTemplatePersistenceTests {
         api.updateWorldbook("moon_world", new GameCatalogController.WorldbookEdit("双月世界", "双月之下，魔法有代价。"));
         var fresh = catalog(worldFiles, templateFiles);
         ReflectionTestUtils.setField(fresh, "templatesEnabled", true);
-        GameInstance<?> instance = new GameInstanceService(new WorldInitializationService(fresh), fresh, new ClasspathGameEngineFactory())
+        GameInstance<?> instance = new GameInstanceService(new WorldInitializationService(fresh), fresh, new ClasspathGameEngineFactory(), CharacterFixture.model())
                 .initialize("moon_game", InitializeWorldRequest.defaults("moon_world"), "ap", Map.of(
                         "characterName", new InitializationValue.Text("旅者"), "age", new InitializationValue.IntegerNumber(20),
-                        "gender", new InitializationValue.Text("未指定"), "archetype", new InitializationValue.Text("mage"), "difficulty", new InitializationValue.Text("hard")));
+                        "gender", new InitializationValue.Text("未指定"), "difficulty", new InitializationValue.Text("hard")));
         assertEquals("ap", instance.rulesetId());
         assertEquals(5L,
                 assertInstanceOf(ApState.class, instance.rulesetState()).player().inventory().copper());
@@ -93,7 +93,7 @@ class WorldTemplatePersistenceTests {
         api.saveWorldbook(new GameCatalogController.WorldbookRequest("neon_world", "霓虹城", "cyberpunk", "neon", "巨型都市"));
         var fresh = catalog(worldFiles, templateFiles);
         ReflectionTestUtils.setField(fresh, "templatesEnabled", true);
-        var service = new GameInstanceService(new WorldInitializationService(fresh), fresh, new ClasspathGameEngineFactory());
+        var service = new GameInstanceService(new WorldInitializationService(fresh), fresh, new ClasspathGameEngineFactory(), CharacterFixture.model());
         var instance = service.initialize("neon_game", InitializeWorldRequest.defaults("neon_world"), null,
                 Map.of("characterName", new InitializationValue.Text("旅者"), "age", new InitializationValue.IntegerNumber(20),
                         "gender", new InitializationValue.Text("未指定")));

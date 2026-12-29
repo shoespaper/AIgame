@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>创建角色 · AIgame 原型</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0d151a;
+  --panel: #142027;
+  --input: #101a20;
+  --edge: #34464d;
+  --text: #f0eee4;
+  --muted: #a8b9bc;
+  --gold: #eac880;
+  --error: #ffb3a9;
+  font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--text);
+  background: radial-gradient(ellipse at 20% 0%, #25353b, var(--bg) 55%);
+}
+.shell { width: min(1040px, calc(100% - 56px)); margin: auto; }
+.top, .intro, .actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.top { padding: 22px 0; border-bottom: 1px solid var(--edge); }
+.brand { font-weight: 750; letter-spacing: .04em; }
+.meta, .context, .hint, .panel-tag { color: var(--muted); font-size: .83rem; }
+.intro { align-items: end; padding: 30px 0 24px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.8rem, 4.8vw, 2.65rem); letter-spacing: .04em; }
+h2 { font-size: 1.05rem; }
+.context { line-height: 1.6; text-align: right; }
+.context strong { color: var(--text); font-weight: 600; }
+.steps { display: flex; gap: 16px; padding: 0; margin: 0 0 23px; list-style: none; }
+.steps li {
+  flex: 1;
+  border-top: 2px solid var(--edge);
+  padding-top: 9px;
+  color: var(--muted);
+  font-size: .82rem;
+}
+.steps [aria-current] { color: var(--gold); border-color: var(--gold); }
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.columns.single { grid-template-columns: minmax(0, 610px); }
+.panel {
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  box-shadow: 0 13px 36px #050b102e;
+}
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--edge);
+}
+.fields { display: grid; gap: 18px; padding: 22px; }
+.character-sections { display: grid; gap: 16px; }
+.profile-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, .7fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.engine-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.field { display: grid; align-content: start; gap: 7px; min-width: 0; }
+label { font-size: .88rem; font-weight: 600; }
+.required { color: var(--gold); }
+.optional { margin-left: 7px; color: var(--muted); font-size: .76rem; font-weight: 400; }
+button, input, select, textarea { font: inherit; }
+input:not([type="radio"]), select, textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--input);
+  color: var(--text);
+}
+textarea { resize: vertical; min-height: 84px; }
+::placeholder { color: #8b9da2; opacity: 1; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+[aria-invalid="true"] { border-color: var(--error) !important; }
+.error { color: var(--error); font-size: .8rem; }
+.actions { padding: 18px 0 30px; }
+.actions.end { justify-content: flex-end; }
+button { border-radius: 7px; cursor: pointer; padding: 9px 15px; }
+.secondary { border: 1px solid var(--edge); color: var(--text); background: transparent; }
+.primary { border: 1px solid var(--gold); color: #271f13; background: var(--gold); font-weight: 700; }
+button:hover { filter: brightness(1.13); }
+.rule-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.rule-choice:has(:checked) { border-color: var(--gold); }
+.rule-choice input { accent-color: var(--gold); margin: 3px 0 0; }
+.rule-choice .hint { display: block; margin-top: 5px; font-weight: 400; }
+.summary { margin: 0; padding: 7px 22px; }
+.summary div {
+  display: grid;
+  grid-template-columns: minmax(78px, 95px) minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+}
+.summary div + div { border-top: 1px solid var(--edge); }
+dt { color: var(--muted); font-size: .85rem; }
+dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.result { color: #a0d4c6; font-size: .86rem; padding-bottom: 24px; }
+@media (max-width: 700px) {
+  .shell { width: calc(100% - 28px); }
+  .top { padding: 16px 0; }
+  .intro { align-items: start; flex-direction: column; gap: 6px; padding: 23px 0 16px; }
+  .context { text-align: left; }
+  .steps { gap: 8px; margin-bottom: 16px; }
+  .columns, .columns.single { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .character-sections, .profile-fields, .engine-fields { gap: 12px; }
+  .panel-head, .fields { padding: 16px; }
+  .summary { padding-inline: 16px; }
+}
+@media (max-width: 420px) {
+  .profile-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profile-name { grid-column: 1 / -1; }
+}
+</style>
+</head>
+<body>
+<main class="shell">
+  <header class="top"><span class="brand">AIgame</span><span class="meta">交互草图</span></header>
+  <div class="intro">
+    <h1 id="page-title" tabindex="-1">创建角色</h1>
+    <p class="context">世界 <strong>残烬大陆</strong>　·　规则 <strong id="current-rule">AP 引擎</strong></p>
+  </div>
+  <ol class="steps" aria-label="创建进度">
+    <li>1　世界</li><li>2　规则</li><li aria-current="step">3　角色</li><li>4　确认</li>
+  </ol>
+
+  <section id="rules" hidden>
+    <div class="columns single">
+      <div class="panel">
+        <header class="panel-head"><h2>规则引擎</h2></header>
+        <div class="fields" role="radiogroup" aria-label="规则引擎">
+          <label class="rule-choice">
+            <input type="radio" name="rule" value="ap" checked>
+            <span>AP 引擎<span class="hint">选择难度。确认后 GM 根据背景提议属性、装备与技能，由引擎校验。</span></span>
+          </label>
+          <label class="rule-choice">
+            <input type="radio" name="rule" value="none">
+            <span>纯叙事<span class="hint">填写角色基本资料后即可确认开局。</span></span>
+          </label>
+        </div>
+      </div>
+    </div>
+    <footer class="actions end"><button id="enter-character" class="primary" type="button">下一步　→</button></footer>
+  </section>
+
+  <form id="character" novalidate>
+    <div class="character-sections">
+      <section class="panel" aria-labelledby="profile-label">
+        <header class="panel-head"><h2 id="profile-label">角色基本资料</h2><span class="panel-tag">* 为必填项</span></header>
+        <div class="fields">
+          <div class="profile-fields">
+            <div class="field profile-name">
+              <label for="name">姓名 <span class="required" aria-hidden="true">*</span></label>
+              <input id="name" name="characterName" type="text" required placeholder="例如 林舟" aria-describedby="name-error">
+              <p class="error" id="name-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="age">年龄（岁） <span class="required" aria-hidden="true">*</span></label>
+              <input id="age" name="age" type="number" min="1" max="120" step="1" required placeholder="1–120" aria-describedby="age-error">
+              <p class="error" id="age-error" hidden></p>
+            </div>
+            <div class="field">
+              <label for="gender">性别 <span class="required" aria-hidden="true">*</span></label>
+              <input id="gender" name="gender" type="text" required placeholder="自行填写" aria-describedby="gender-error">
+              <p class="error" id="gender-error" hidden></p>
+            </div>
+          </div>
+          <div class="field">
+            <label for="background">角色背景<span class="optional">选填</span></label>
+            <textarea id="background" name="background" rows="3" placeholder="例如 曾在边境替商队探路，最近回到公会。"></textarea>
+          </div>
+        </div>
+      </section>
+      <section id="engine" class="panel" aria-labelledby="engine-label">
+        <header class="panel-head"><h2 id="engine-label">引擎配置</h2><span id="engine-label-value" class="panel-tag">AP 引擎</span></header>
+        <div id="engine-fields" class="fields engine-fields"></div>
+      </section>
+    </div>
+    <footer class="actions">
+      <button id="back-rules" class="secondary" type="button">←　上一步</button>
+      <button class="primary" type="submit">下一步　→</button>
+    </footer>
+  </form>
+
+  <section id="review" hidden>
+    <div id="review-columns" class="columns">
+      <section class="panel" aria-labelledby="review-profile-label">
+        <header class="panel-head"><h2 id="review-profile-label">角色基本资料</h2></header>
+        <dl id="review-profile" class="summary"></dl>
+      </section>
+      <section id="review-engine" class="panel" aria-labelledby="review-engine-label">
+        <header class="panel-head"><h2 id="review-engine-label">引擎配置</h2></header>
+        <dl id="review-settings" class="summary"></dl>
+      </section>
+    </div>
+    <footer class="actions">
+      <button id="back-character" class="secondary" type="button">←　返回角色</button>
+      <button id="confirm" class="primary" type="button">创建并进入</button>
+    </footer>
+    <p id="result" class="result" role="status"></p>
+  </section>
+</main>
+
+<script>
+const byId = id => document.getElementById(id);
+const form = byId('character');
+const profileFields = [['name', '姓名'], ['age', '年龄'], ['gender', '性别'], ['background', '角色背景']];
+const modes = {
+  ap: {
+    label: 'AP 引擎',
+    fields: [
+      { id: 'difficulty', label: '难度', options: [['story', '叙事'], ['adventure', '冒险'], ['hard', '艰难'], ['nightmare', '噩梦']] }
+    ]
+  },
+  none: { label: '纯叙事', fields: [] }
+};
+const pages = [
+  { id: 'rules', title: '选择规则', step: 1 },
+  { id: 'character', title: '创建角色', step: 2 },
+  { id: 'review', title: '确认开局', step: 3 }
+];
+let activeMode = 'ap';
+
+/** 根据本地示例中的引擎字段定义渲染控件，模拟进入角色页时加载配置。 */
+function renderEngine() {
+  const { label, fields } = modes[activeMode];
+  byId('current-rule').textContent = label;
+  byId('engine-label-value').textContent = label;
+  byId('engine').hidden = fields.length === 0;
+  byId('engine-fields').replaceChildren();
+  for (const field of fields) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'field';
+    const label = document.createElement('label');
+    label.htmlFor = field.id;
+    label.textContent = field.label + ' ';
+    const required = document.createElement('span');
+    required.className = 'required';
+    required.setAttribute('aria-hidden', 'true');
+    required.textContent = '*';
+    label.append(required);
+    const select = document.createElement('select');
+    select.id = field.id;
+    select.name = field.id;
+    select.required = true;
+    select.setAttribute('aria-describedby', field.id + '-error');
+    const placeholder = new Option('请选择' + field.label, '', true, true);
+    placeholder.disabled = true;
+    select.append(placeholder);
+    for (const [id, text] of field.options) select.append(new Option(text, id));
+    const error = document.createElement('p');
+    error.className = 'error';
+    error.id = field.id + '-error';
+    error.hidden = true;
+    wrapper.append(label, select, error);
+    byId('engine-fields').append(wrapper);
+  }
+}
+
+/** 更新当前步骤和标题。
+ * @param {string} id 规则、角色或确认页面的元素标识。
+ */
+function showPage(id) {
+  for (const page of pages) byId(page.id).hidden = page.id !== id;
+  const page = pages.find(item => item.id === id);
+  document.querySelector('.steps [aria-current]').removeAttribute('aria-current');
+  document.querySelectorAll('.steps li')[page.step].setAttribute('aria-current', 'step');
+  byId('page-title').textContent = page.title;
+  byId('page-title').focus();
+  byId('result').textContent = '';
+}
+
+/** 显示或清除字段错误。
+ * @param {HTMLElement} control 表单控件。
+ * @param {string} message 错误文案，空字符串用于清除。
+ */
+function showError(control, message) {
+  const error = byId(control.id + '-error');
+  error.textContent = message;
+  error.hidden = message === '';
+  if (message) control.setAttribute('aria-invalid', 'true');
+  else control.removeAttribute('aria-invalid');
+}
+
+/** 校验当前已启用的必填项并聚焦第一项错误。 */
+function validate() {
+  let firstInvalid = null;
+  for (const control of form.querySelectorAll('[required]')) {
+    let message = '';
+    const label = control.labels[0].textContent.replace('*', '').trim();
+    if (control.id === 'age' && (control.validity.badInput || (control.value && !control.validity.valid))) {
+      message = '请输入 1 至 120 之间的整数。';
+    } else if (!control.value.trim()) {
+      message = (control.tagName === 'SELECT' ? '请选择' : '请填写') + label + '。';
+    }
+    showError(control, message);
+    if (message && !firstInvalid) firstInvalid = control;
+  }
+  firstInvalid?.focus();
+  return firstInvalid === null;
+}
+
+/** 渲染文字摘要。
+ * @param {HTMLElement} list 用于显示摘要的定义列表。
+ * @param {Array<[string, string]>} entries 待展示的标签和值。
+ */
+function renderSummary(list, entries) {
+  list.replaceChildren();
+  for (const [label, value] of entries) {
+    const row = document.createElement('div');
+    const term = document.createElement('dt');
+    const detail = document.createElement('dd');
+    term.textContent = label;
+    detail.textContent = value || '未填写';
+    row.append(term, detail);
+    list.append(row);
+  }
+}
+
+byId('enter-character').addEventListener('click', () => {
+  const selected = document.querySelector('[name="rule"]:checked').value;
+  if (selected !== activeMode) {
+    activeMode = selected;
+    renderEngine();
+  }
+  showPage('character');
+});
+byId('back-rules').addEventListener('click', () => showPage('rules'));
+byId('back-character').addEventListener('click', () => showPage('character'));
+byId('confirm').addEventListener('click', () => {
+  byId('result').textContent = activeMode === 'ap' ? '正式流程会生成并校验角色，失败可保留资料重试。通过后生成开场并保存。' : '正式流程会生成开场并保存。';
+});
+form.addEventListener('input', event => {
+  if (event.target.hasAttribute('aria-invalid')) showError(event.target, '');
+});
+form.addEventListener('submit', event => {
+  event.preventDefault();
+  if (!validate()) return;
+  renderSummary(byId('review-profile'), profileFields.map(([id, label]) => {
+    const value = byId(id).value.trim();
+    return [label, id === 'age' ? Number(value) + ' 岁' : value];
+  }));
+  const settings = modes[activeMode].fields.map(({ id, label }) => [label, byId(id).selectedOptions[0].textContent]);
+  byId('review-engine').hidden = settings.length === 0;
+  byId('review-columns').classList.toggle('single', settings.length === 0);
+  renderSummary(byId('review-settings'), settings);
+  showPage('review');
+});
+renderEngine();
+</script>
+</body>
+</html>

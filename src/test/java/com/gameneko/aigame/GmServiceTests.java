@@ -154,7 +154,7 @@ class GmServiceTests {
 
     /** 以真实引擎使用药物，构造只有数量异常的测试样本。 */
     private EngineResolution<ApState> medicine() {
-        ApState start = new ApRulesetRuntime().initialize(new ApRulesetRuntime.ApInitializationRequest("旅人", 16, "未定", "mage", "adventure"));
+        ApState start = new ApRulesetRuntime().initialize(new ApRulesetRuntime.ApInitializationRequest("旅人", 16, "未定", CharacterFixture.scholar(), "adventure"));
         ApInventory inventory = start.player().inventory().add(new ApItem("medicine", "止血药", "consumable", 3,
                 ApItemEffect.potion(), "", 0, 0)).add(new ApItem("other", "止血药", "consumable", 1,
                 new ApItemEffect(1, 0, false, List.of(), 0, 0, 0), "", 0, 0));

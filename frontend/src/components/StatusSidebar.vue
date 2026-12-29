@@ -123,7 +123,7 @@ function questStatusClass(statusKey: string): string {
         <template v-if="character">
           <div class="kv-row"><span class="kv-key">姓名</span><span class="kv-val">{{ character.name }}</span></div>
           <div class="kv-row"><span class="kv-key">性别 / 年龄</span><span class="kv-val">{{ character.gender }} · {{ character.age }} 岁</span></div>
-          <div class="kv-row"><span class="kv-key">职业 / 等级</span><span class="kv-val">{{ character.archetypeLabel }} · {{ character.level }} 级</span></div>
+          <div class="kv-row"><span class="kv-key">等级</span><span class="kv-val">{{ character.level }} 级</span></div>
           <div v-if="rulesetId === 'ap'" class="kv-row character-status">
             <span class="kv-key">状态</span>
             <ul v-if="statuses.length" class="character-status-list">
@@ -157,7 +157,7 @@ function questStatusClass(statusKey: string): string {
             <summary class="side-row">技能 <em v-if="abilities.length" class="side-count">{{ abilities.length }}</em></summary>
             <div class="sub-body">
               <template v-if="abilities.length">
-                <div v-for="ability in abilities" :key="ability.name" class="sub-item"><strong>{{ ability.name }}</strong><span>{{ ability.effectHint || '—' }}</span></div>
+                <div v-for="ability in abilities" :key="ability.id" class="sub-item"><strong>{{ ability.kindLabel }} · {{ ability.name }}</strong><span>{{ ability.effectHint || '—' }}</span></div>
               </template>
               <p v-else class="side-empty">尚未习得技能。</p>
             </div>

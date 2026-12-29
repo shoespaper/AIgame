@@ -1,5 +1,6 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import com.gameneko.aigame.CharacterFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.application.InitializeWorldRequest;
 import com.gameneko.aigame.application.WorldInitializationService;
@@ -38,7 +39,7 @@ class ApQuestTermsTests {
     private ApState initial() {
         Map<String, InitializationValue> answers = engine.defaultInitializationAnswers();
 
-        ApState base = engine.onPeriodStarted(engine.initialize(CharacterProfile.defaults(), answers), world()).nextState();
+        ApState base = engine.onPeriodStarted(engine.initialize(CharacterProfile.defaults(), answers, CharacterFixture.standard()), world()).nextState();
         return engine.resolve(base, new ActionIntent("register_npc", "", List.of(text("npcId", "alu"), text("name", "阿芦")))).nextState();
     }
 

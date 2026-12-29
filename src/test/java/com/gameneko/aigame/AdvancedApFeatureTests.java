@@ -34,7 +34,7 @@ class AdvancedApFeatureTests {
 
     @Test
     void complexItemEffectsAreAppliedAndConsumed() {
-        var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
+        var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", CharacterFixture.standard(), "adventure"), ApTemplateFixture.confirmed(catalog));
         var item = new ApItem(null, "tonic", "consumable", 1, new ApItemEffect(7, 3, true, List.of(new ApItemEffect.StatusApplication("focus", 2, "")), 0, 0, 0), "", 0, 0);
         state = state.withInventory(List.of(item)).withVitality(10, 1).withStatusEffect(new ApRulesetRuntime.StatusEffect("poison", 2, "HP -1"));
         var next = runtime.resolve(state, new ApRulesetRuntime.UseItem(item.id()), 0, ApTemplateFixture.confirmed(catalog)).nextState();
@@ -49,7 +49,7 @@ class AdvancedApFeatureTests {
     @Test
     void questLifecycleRequiresObjectivesAndPaysOnce() {
         ApContent content = ApTemplateFixture.confirmed(catalog);
-        ApRulesetRuntime.ApState state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), content);
+        ApRulesetRuntime.ApState state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", CharacterFixture.standard(), "adventure"), content);
         state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("guide", "向导", "merchant", "forest", 1), 0, content).nextState();
         ApQuest quest = new ApQuest("q1", "Clear", "forest", "guide", "清理道路", "", ApQuest.Status.AVAILABLE,
                 List.of(new ApQuest.Objective("wolves", "", 0, 2)), ApQuest.Reward.fixed(50, 7, 1, 0), new ApQuest.Moment(1, WorldState.Period.MORNING), 5, null, null, "");
@@ -69,7 +69,7 @@ class AdvancedApFeatureTests {
     @Test
     void npcRelationshipIsBoundedAndInteractionIsRecorded() {
         org.junit.jupiter.api.Assertions.assertTrue(ApTemplateFixture.confirmed(catalog).npcTypes().containsKey("merchant"));
-        var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
+        var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", CharacterFixture.standard(), "adventure"), ApTemplateFixture.confirmed(catalog));
         state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("n1", "Mara", "merchant", "town", 2), 0, ApTemplateFixture.confirmed(catalog)).nextState();
         for (int i = 0; i < 30; i++) state = runtime.resolve(state, new ApRulesetRuntime.InteractNpc("n1", "trade", ApNpc.InteractionResult.POSITIVE, i, 1), 0, ApTemplateFixture.confirmed(catalog)).nextState();
         assertEquals(100, state.systems().npcs().getFirst().relationship());
@@ -81,7 +81,7 @@ class AdvancedApFeatureTests {
     void exchangeConfirmationRechecksAssetsAndClearsInvalidProposal() {
         ApContent content = ApTemplateFixture.confirmed(catalog);
         ApRulesetRuntime.ApState state = runtime.initialize(
-                new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), content);
+                new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", CharacterFixture.standard(), "adventure"), content);
         ApItem tonic = new ApItem("山草药剂", "consumable", "", 1);
         state = runtime.resolve(state, new ApRulesetRuntime.RegisterNpc("horn", "霍恩", "merchant", "town", 1), 0, content).nextState();
         ApGameEngineRuntime engine = new ApGameEngineRuntime();
@@ -105,7 +105,7 @@ class AdvancedApFeatureTests {
     /** 验证按素材开战、叙事行动后自动轮转以及敌方攻击的整数减伤。 */
     @Test
     void battleUsesInitiativeAndIntegerMitigationFormula() {
-        var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
+        var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest("hero", 16, "", CharacterFixture.standard(), "adventure"), ApTemplateFixture.confirmed(catalog));
         ApRulesetRuntime.ApState started = runtime.resolve(state, new ApRulesetRuntime.StartBattle("test", "high", false), 0,
                 ApTemplateFixture.confirmed(catalog)).nextState();
         var battle = started.systems().battle();

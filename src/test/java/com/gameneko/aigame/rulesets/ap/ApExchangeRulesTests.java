@@ -1,5 +1,6 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import com.gameneko.aigame.CharacterFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.engine.ActionIntent;
@@ -32,7 +33,7 @@ class ApExchangeRulesTests {
     @BeforeEach
     void setup() throws Exception {
         engine = ApTemplateContent.builtIn(new ApTemplatePolicy(mapper).defaults());
-        initial = engine.initialize(CharacterProfile.defaults(), engine.defaultInitializationAnswers());
+        initial = engine.initialize(CharacterProfile.defaults(), engine.defaultInitializationAnswers(), CharacterFixture.standard());
         initial = initial.withPlayer(initial.player().withInventory(ApInventory.supplies(55, 3, 3))).withVitality(20, 7);
         initial = engine.resolve(initial, new ActionIntent("register_npc", "", List.of(text("npcId", "acen"), text("name", "阿岑"), text("npcType", "药师")))).nextState();
     }

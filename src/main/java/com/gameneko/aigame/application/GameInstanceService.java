@@ -2,6 +2,7 @@ package com.gameneko.aigame.application;
 
 import com.gameneko.aigame.application.GameInitializationSchemaService.Setup;
 import com.gameneko.aigame.content.ContentCatalog;
+import com.gameneko.aigame.narrative.CharacterProposalModel;
 import com.gameneko.aigame.content.WorldDefinition;
 import com.gameneko.aigame.engine.CharacterProfile;
 import com.gameneko.aigame.engine.ConfirmedEvent;
@@ -30,6 +31,7 @@ public final class GameInstanceService {
     private final WorldInitializationService worldInitializationService;
     private final ContentCatalog contentCatalog;
     private final GameEngineFactory gameEngineFactory;
+    private final CharacterProposalModel proposals;
     private ConfirmedTemplateRegistry confirmedTemplates;
     @Value("${aigame.templates.enabled:false}")
     private boolean templatesEnabled;
@@ -44,21 +46,16 @@ public final class GameInstanceService {
      * @param worldInitializationService 创建世界初始状态的服务
      * @param contentCatalog 读取世界书定义的目录
      * @param gameEngineFactory 加载指定引擎的工厂
+     * @param proposals 建角提案模型
      */
     @Autowired
     public GameInstanceService(WorldInitializationService worldInitializationService,
-                               ContentCatalog contentCatalog, GameEngineFactory gameEngineFactory) {
+                               ContentCatalog contentCatalog, GameEngineFactory gameEngineFactory,
+                               CharacterProposalModel proposals) {
+        this.proposals = proposals;
         this.worldInitializationService = worldInitializationService;
         this.contentCatalog = contentCatalog;
         this.gameEngineFactory = gameEngineFactory;
-    }
-
-    /** 创建使用默认不支持引擎工厂的纯叙事服务。
-     * @param worldInitializationService 创建世界初始状态的服务
-     * @param contentCatalog 读取世界书定义的目录
-     */
-    public GameInstanceService(WorldInitializationService worldInitializationService, ContentCatalog contentCatalog) {
-        this(worldInitializationService, contentCatalog, GameEngineFactory.unsupported());
     }
 
     /** 使用默认角色和引擎配置直接创建实例。
@@ -116,7 +113,7 @@ public final class GameInstanceService {
         }
         requireValid(CharacterProfile.SCHEMA.validate(profile));
         Setup setup = new Setup(GameInitializationSchemaService.character(profile), Map.copyOf(engineConfig));
-        return initializeForOpening(gameId, request, engineId, setup, ignored -> {}).instance();
+        return initializeForOpening(gameId, request, engineId, setup, List.of(), ignored -> {}).instance();
     }
 
     /** 在模板登记完成后按确认资料创建游戏。
@@ -124,10 +121,11 @@ public final class GameInstanceService {
      * @param request 世界初始化请求
      * @param engineId 可空的规则引擎标识
      * @param setup 本局通用角色资料与引擎配置
-     * @param progress 接收模板生成进度
+     * @param play 本局玩法偏好
+     * @param progress 接收建角进度
      */
     PreparedGame initializeForOpening(String gameId, InitializeWorldRequest request, String engineId, Setup setup,
-                                         Consumer<CreationProgress> progress) {
+                                         List<String> play, Consumer<CreationProgress> progress) {
         WorldDefinition definition = contentCatalog.world(request.worldId());
         GameEngineRuntime<?, ?> runtime = runtime(engineId, definition);
         requireValid(GameInitializationSchemaService.schema(runtime).validate(setup.engineConfig()));
@@ -142,7 +140,7 @@ public final class GameInstanceService {
         if (runtime == null) {
             return new PreparedGame(GameInstance.narrativeOnly(gameId, worldState, setup.character()), List.of());
         }
-        return initializeEngine(gameId, worldState, setup, runtime);
+        return initializeEngine(gameId, worldState, setup, runtime, play, progress);
     }
 
     /** 创建规则状态并确认开局时段。
@@ -150,11 +148,15 @@ public final class GameInstanceService {
      * @param worldState 初始世界
      * @param setup 已确认角色资料及引擎配置
      * @param runtime 所选规则引擎
+     * @param play 本局玩法偏好
+     * @param progress 接收建角进度
      * @param <S> 引擎状态类型
      */
-    private static <S extends GameState> PreparedGame initializeEngine(
-            String gameId, WorldState worldState, Setup setup, GameEngineRuntime<S, ?> runtime) {
-        S state = runtime.initialize(setup.character(), setup.engineConfig());
+    private <S extends GameState> PreparedGame initializeEngine(
+            String gameId, WorldState worldState, Setup setup, GameEngineRuntime<S, ?> runtime,
+            List<String> play, Consumer<CreationProgress> progress) {
+        S state = proposals.create(contentCatalog.worldBook(worldState.worldId()).narrative().forPlay(play),
+                setup, runtime, progress);
         List<ConfirmedEvent> events = List.of();
         if (runtime.usesTimePeriods()) {
             worldState = worldState.startPeriods();

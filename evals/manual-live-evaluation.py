@@ -170,7 +170,7 @@ def operate(item):
         session = call(port, "/api/initialization/sessions", {"worldId": run["world"], "engineId": "ap"})
         base = "/api/initialization/sessions/" + session["body"]["id"]
         checked = call(port, base + "/validate", {"profile": {"characterName": "林舟", "age": 24, "gender": "male"},
-                                                "engineConfig": {"archetype": "swordsman", "difficulty": "story"}})
+                                                "engineConfig": {"difficulty": "story"}})
         result = call(port, base + "/finalize", {"version": checked["body"]["version"]})
         save(folder / "opening.json", {"session": session, "form": checked, "result": result})
         if result["status"] != 200:

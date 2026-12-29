@@ -17,12 +17,11 @@ class GameInstanceTests {
     void createsInitializedGameEnvelope() {
         var catalog = new ClasspathContentCatalog(new ObjectMapper(), new DefaultResourceLoader());
         var worldService = new WorldInitializationService(catalog);
-        var instance = new GameInstanceService(worldService, catalog, new com.gameneko.aigame.infrastructure.ClasspathGameEngineFactory()).initialize(
+        var instance = new GameInstanceService(worldService, catalog, new com.gameneko.aigame.infrastructure.ClasspathGameEngineFactory(), CharacterFixture.model()).initialize(
                 "demo", com.gameneko.aigame.application.InitializeWorldRequest.defaults("isekai_grey"), "ap",
                 Map.of("characterName", new InitializationValue.Text("旅人"),
                         "age", new InitializationValue.IntegerNumber(16),
                         "gender", new InitializationValue.Text("未定"),
-                        "archetype", new InitializationValue.Text("swordsman"),
                         "difficulty", new InitializationValue.Text("adventure")));
 
         assertEquals("demo", instance.gameId());

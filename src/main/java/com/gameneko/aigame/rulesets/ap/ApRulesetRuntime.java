@@ -27,12 +27,6 @@ import java.util.function.IntSupplier;
 /** 执行 AP 规则，使用不可变状态和类型化事件记录结算结果。 */
 public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.ApState, ApRulesetRuntime.ApAction,
         ApRulesetRuntime.ApEvent, ApRulesetRuntime.ApProjection> {
-    private static final Map<String, Archetype> ARCHETYPES = Map.of(
-            "swordsman", new Archetype(14, 12, 8, 12, 9, 9, "短剑", "+2", "皮背心"),
-            "mage", new Archetype(7, 10, 16, 8, 14, 10, "学徒法杖", "+1", "法袍"),
-            "ranger", new Archetype(11, 15, 10, 10, 12, 9, "短弓", "+1", "轻便布衣"),
-            "alchemist", new Archetype(9, 10, 15, 9, 11, 13, "投石索", "+1", "工作围裙"));
-    private static final Archetype DEFAULT = new Archetype(10, 10, 10, 10, 10, 10, "铁匕首", "+2", "旅行衫");
     private static final Map<String, DifficultyDefinition> DEFAULT_DIFFICULTIES = Map.of(
             "story", new DifficultyDefinition(50, 5, 3, 2, "叙事", "敌人很软，钱好赚，很少真的会死。用来讲故事。", 70, 70, 50, 150, 130, 5),
             "adventure", new DifficultyDefinition(15, 3, 2, 0, "冒险", "标准难度。会受伤，会缺钱，走错一步可能就没了。", 100, 100, 100, 100, 100, 7),
@@ -42,6 +36,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
     static final String VULNERABILITY = "vulnerability";
     private static final int POISON_MIN_TICKS = 3;
     private static final int POISON_MAX_TICKS = 10;
+    private final JsonNode rules;
     private final ApBattleRules battleRules;
     private final boolean freeNpcTypes;
 
@@ -79,6 +74,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
      * @param freeNpcTypes 是否允许自定 NPC 的显示类别
      */
     private ApRulesetRuntime(JsonNode rules, IntSupplier poisonDuration, boolean freeNpcTypes) {
+        this.rules = rules;
         this.battleRules = new ApBattleRules(rules, poisonDuration);
         this.freeNpcTypes = freeNpcTypes;
     }
@@ -97,15 +93,14 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         return DEFAULT_DIFFICULTIES;
     }
 
-    /** 按职业和有效难度创建 AP 初始角色状态。
-     * @param request 角色身份、职业标识和难度标识
+    /** 按通过校验的建角提案和难度创建 AP 初始角色状态。
+     * @param request 角色身份、建角提案和难度标识
      * @param content 世界书与模板的合并内容，可为空
      * @return 初始 AP 角色状态
      */
     public ApState initialize(ApInitializationRequest request, ApContent content) {
         if (request == null) throw new IllegalArgumentException("AP initialization input is required");
-        String archetype = request.archetype() == null ? "swordsman" : request.archetype().toLowerCase().trim();
-        Archetype preset = ARCHETYPES.getOrDefault(archetype, DEFAULT);
+        ApStartingKit preset = ApStartingKit.read(request.proposal(), rules);
         String difficulty = request.difficulty() == null ? "adventure" : request.difficulty().toLowerCase().trim();
         DifficultyDefinition diff = difficultyPresets().get(difficulty);
         if (diff == null) throw new IllegalArgumentException("Unknown difficulty: " + difficulty);
@@ -113,16 +108,17 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         int sp = 6 + Math.floorDiv(preset.intelligence(), 2);
         Talent talent = content == null ? null : content.talents().entrySet().stream().findFirst()
                 .map(entry -> new Talent(entry.getKey(), entry.getValue().name(), entry.getValue().description(), false)).orElse(null);
-        int armorBonus = switch (archetype) { case "swordsman" -> 1; case "mage", "ranger", "alchemist" -> 0; default -> 1; };
-        ApItem weapon = new ApItem(preset.weapon(), "weapon", preset.damage(), 1);
-        ApItem armor = new ApItem(null, preset.armor(), "armor", 1, ApItemEffect.none(), "", 0, armorBonus);
-        ApInventory starting = ApInventory.supplies(diff.startingCopper(), diff.startingRations(), diff.startingPotions())
-                .add(weapon).add(armor);
-        return new ApState(new ApPlayer(request.characterName(), request.age(), request.gender(), archetype, difficulty,
+        ApInventory starting = ApInventory.supplies(diff.startingCopper(), diff.startingRations(), diff.startingPotions());
+        if (preset.weapon() != null) starting = starting.add(preset.weapon());
+        if (preset.armor() != null) starting = starting.add(preset.armor());
+        Equipment equipment = new Equipment(preset.weapon() == null ? "" : preset.weapon().id(),
+                preset.armor() == null ? "" : preset.armor().id());
+        ApPlayer player = new ApPlayer(request.characterName(), request.age(), request.gender(), difficulty,
                 1, 0, 100, preset.strength(), preset.dexterity(), preset.constitution(), preset.intelligence(),
                 preset.wisdom(), preset.charisma(), hp, hp, sp, sp,
-                starting, new Equipment(weapon.id(), armor.id()), talent,
-                List.of(), List.of(), List.of()), ApSystems.empty());
+                starting, equipment, talent, List.of(), List.of(), List.of());
+        for (Ability ability : preset.abilities()) player = player.learn(ability, "spell".equals(ability.kind()));
+        return new ApState(player, ApSystems.empty());
     }
 
     @Override public ActionValidation validate(ApState state, ApAction action) { return validate(state, action, null); }
@@ -467,8 +463,9 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         return new ApProjection(state, ApMealRules.instruction(), effect, guidance);
     }
 
-    private record Archetype(int strength, int dexterity, int intelligence, int constitution, int wisdom, int charisma, String weapon, String damage, String armor) {}
-    public record ApInitializationRequest(String characterName, int age, String gender, String archetype, String difficulty) {}
+    /** AP 建角输入。@param characterName 姓名 @param age 年龄（岁） @param gender 性别
+     * @param proposal 未校验的 GM 提案 @param difficulty 难度标识 */
+    public record ApInitializationRequest(String characterName, int age, String gender, JsonNode proposal, String difficulty) {}
 
     /** 组合唯一玩家与 AP 剧情、任务和战斗状态。
      * @param player 当前玩家，不可为空
@@ -529,8 +526,6 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         public int age() { return player.age(); }
         /** 读取玩家的 gender。 */
         public String gender() { return player.gender(); }
-        /** 读取玩家的 archetype。 */
-        public String archetype() { return player.archetype(); }
         /** 读取玩家的 difficulty。 */
         public String difficulty() { return player.difficulty(); }
         /** 读取玩家的 level。 */

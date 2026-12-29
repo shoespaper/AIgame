@@ -43,7 +43,7 @@ class GameEngineSelectionTests {
         ClasspathContentCatalog catalog = new ClasspathContentCatalog(mapper, new DefaultResourceLoader(),
                 worldbooks, new FileTemplateRepository(mapper, directory.resolve("templates")));
         ClasspathGameEngineFactory engines = new ClasspathGameEngineFactory();
-        GameInstanceService service = new GameInstanceService(new WorldInitializationService(catalog), catalog, engines);
+        GameInstanceService service = new GameInstanceService(new WorldInitializationService(catalog), catalog, engines, CharacterFixture.model());
         ApGameEngineRuntime runtime = new ApGameEngineRuntime();
 
         assertEquals("冒险", runtime.initializationSchema().fields().getLast().optionLabels().get("adventure"));
@@ -58,7 +58,7 @@ class GameEngineSelectionTests {
     @Test
     void noEngineCreatesNarrativeOnlyGame() {
         var catalog = new ClasspathContentCatalog(new ObjectMapper(), new DefaultResourceLoader());
-        var service = new GameInstanceService(new WorldInitializationService(catalog), catalog, new ClasspathGameEngineFactory());
+        var service = new GameInstanceService(new WorldInitializationService(catalog), catalog, new ClasspathGameEngineFactory(), CharacterFixture.model());
         var game = service.initialize("story", InitializeWorldRequest.defaults("isekai_grey"), null, Map.of(
                 "characterName", new InitializationValue.Text("旅人"),
                 "age", new InitializationValue.IntegerNumber(16),
@@ -70,12 +70,11 @@ class GameEngineSelectionTests {
     @Test
     void apIsSelectedThroughEngineBoundary() {
         var catalog = new ClasspathContentCatalog(new ObjectMapper(), new DefaultResourceLoader());
-        var service = new GameInstanceService(new WorldInitializationService(catalog), catalog, new ClasspathGameEngineFactory());
+        var service = new GameInstanceService(new WorldInitializationService(catalog), catalog, new ClasspathGameEngineFactory(), CharacterFixture.model());
         var game = service.initialize("ap", InitializeWorldRequest.defaults("isekai_grey"), "ap", Map.of(
                 "characterName", new InitializationValue.Text("旅人"),
                 "age", new InitializationValue.IntegerNumber(16),
                 "gender", new InitializationValue.Text("未定"),
-                "archetype", new InitializationValue.Text("swordsman"),
                 "difficulty", new InitializationValue.Text("adventure")));
         assertInstanceOf(ApRulesetRuntime.ApState.class, game.rulesetState());
     }
@@ -84,8 +83,7 @@ class GameEngineSelectionTests {
     void apAdapterUsesCommonCharacterProfile() {
         ApGameEngineRuntime runtime = new ApGameEngineRuntime();
         var state = runtime.initialize(new CharacterProfile("测试角色", 20, "未定", ""), Map.of(
-                "archetype", new InitializationValue.Text("swordsman"),
-                "difficulty", new InitializationValue.Text("adventure")));
+                "difficulty", new InitializationValue.Text("adventure")), CharacterFixture.standard());
         assertEquals("测试角色", state.characterName());
     }
 
@@ -93,8 +91,7 @@ class GameEngineSelectionTests {
     void apAdapterValidatesAndResolvesGenericIntent() {
         ApGameEngineRuntime runtime = new ApGameEngineRuntime();
         var state = runtime.initialize(new CharacterProfile("测试角色", 20, "未定", ""), Map.of(
-                "archetype", new InitializationValue.Text("swordsman"),
-                "difficulty", new InitializationValue.Text("adventure")));
+                "difficulty", new InitializationValue.Text("adventure")), CharacterFixture.standard());
         var intent = new ActionIntent("rest", "", List.of());
         var resolution = runtime.resolve(state, intent);
         assertEquals("rest", resolution.events().getFirst().type());

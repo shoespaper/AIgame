@@ -7,6 +7,8 @@ import com.gameneko.aigame.api.NarrationStreamController;
 import com.gameneko.aigame.application.NarrativeApplicationService;
 import com.gameneko.aigame.application.GameInitializationFlow;
 import com.gameneko.aigame.application.port.NarrativeProvider;
+import com.gameneko.aigame.application.port.ModelJsonProvider;
+import com.gameneko.aigame.application.GameRequestException;
 import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.application.port.GameRepository.Narration;
 import com.gameneko.aigame.application.port.GameRepository.Correction;
@@ -61,6 +63,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.AdditionalAnswers.returnsElementsOf;
 import static org.mockito.Mockito.times;
@@ -92,6 +95,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 })
 @AutoConfigureMockMvc
 class AIgameApplicationTests {
+    @MockitoBean private ModelJsonProvider characterModel;
     @Autowired
     private MockMvc mockMvc;
 
@@ -116,6 +120,7 @@ class AIgameApplicationTests {
     /** 用确定性模型桩隔离 HTTP 集成测试，避免开发者本地 API 设置和外部模型影响回归。 */
     @BeforeEach
     void configureNarrativeProvider() {
+        when(characterModel.completeJsonOnce(any(), any(), any())).thenReturn(CharacterFixture.standard());
         when(narrativeProvider.respond(any()))
                 .thenReturn(new NarrativeResponse("确认后的行动已经发生。", null, List.of("继续前进", "就地休息", "查看背包")));
     }
@@ -778,13 +783,48 @@ class AIgameApplicationTests {
         assertEquals("battle_rest", rested.at("/confirmedEvents/0/type").asText());
     }
 
+    /** 纯叙事直接生成开场，不请求引擎提案。 */
+    @Test
+    void pureStorySkipsCharacterProposal() {
+        GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", null));
+        GameInitializationFlow.CheckedForm form = initialization.validate(session.id(),
+                Map.of("characterName", "岚", "age", 20, "gender", "未指定"), Map.of());
+        initialization.confirm(session.id(), form.version());
+        verifyNoInteractions(characterModel);
+        verify(gameRepository).saveOpening(any(), any());
+    }
+
+    /** 连续三次超出总预算时不写档、不生成开场，同版本可重试。 */
+    @Test
+    void characterFailurePreservesFormAndRetriesOnlyWhenRequested() throws Exception {
+        GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", "ap"));
+        GameInitializationFlow.CheckedForm form = initialization.validate(session.id(),
+                Map.of("characterName", "岚", "age", 20, "gender", "未指定", "background", "在药铺帮工"),
+                Map.of("difficulty", "adventure"));
+        ObjectNode invalid = CharacterFixture.standard();
+        invalid.withObject("/attributes").put("strength", 15);
+        when(characterModel.completeJsonOnce(any(), any(), any())).thenReturn(invalid, invalid, invalid, CharacterFixture.standard());
+        GameRequestException failure = assertThrows(GameRequestException.class, () -> initialization.confirm(session.id(), form.version()));
+        assertEquals(GameRequestException.Code.CHARACTER_ATTEMPTS_EXHAUSTED, failure.code());
+        verifyNoInteractions(narrativeProvider);
+        verify(gameRepository, never()).saveOpening(any(), any());
+        initialization.confirm(session.id(), form.version());
+        ArgumentCaptor<String> instructions = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> inputs = ArgumentCaptor.forClass(String.class);
+        verify(characterModel, times(4)).completeJsonOnce(any(), instructions.capture(), inputs.capture());
+        assertTrue(instructions.getAllValues().get(1).contains("属性合计为 65"));
+        assertEquals(1, inputs.getAllValues().stream().distinct().count());
+        assertEquals("在药铺帮工", mapper.readTree(inputs.getValue()).at("/character/background").asText());
+        verify(gameRepository).saveOpening(any(), any());
+    }
+
     /** 验证开场只初始化未吃餐段，模型收到完整食品且重复确认不重复登记。 */
     @Test
     void apOpeningReceivesSettledMorningBeforeWritingNarration() {
         GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", "ap"));
         GameInitializationFlow.CheckedForm form = initialization.validate(session.id(),
                 Map.of("characterName", "岚", "age", 20, "gender", "未指定"),
-                Map.of("archetype", "swordsman", "difficulty", "adventure"));
+                Map.of("difficulty", "adventure"));
         NarrativeApplicationService.NarratedTurn opening = initialization.confirm(session.id(), form.version());
         assertEquals("morning", opening.instance().worldState().period().id());
         assertEquals(3, ((ApState) opening.instance().rulesetState()).player().inventory().foodCount());
@@ -886,7 +926,7 @@ class AIgameApplicationTests {
         GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", "ap"));
         GameInitializationFlow.CheckedForm form = initialization.validate(session.id(),
                 Map.of("characterName", "岚", "age", 20, "gender", "未指定"),
-                Map.of("archetype", "swordsman", "difficulty", "adventure"));
+                Map.of("difficulty", "adventure"));
         ActionIntent register = new ActionIntent("register_npc", null, List.of(
                 new ActionIntent.Argument("npcId", new InitializationValue.Text("mara")),
                 new ActionIntent.Argument("npcType", new InitializationValue.Text("merchant")),
@@ -928,6 +968,7 @@ class AIgameApplicationTests {
         verify(gameRepository).saveOpening(any(), any());
 
         ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
+        verify(characterModel, times(1)).completeJsonOnce(any(), any(), any());
         int attempts = exhaustDescription ? NarrativeApplicationService.MAX_MODEL_ATTEMPTS : 4;
         verify(narrativeProvider, times(attempts)).respond(prompts.capture());
         List<NarrativePrompt> calls = prompts.getAllValues();

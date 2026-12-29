@@ -12,7 +12,6 @@ import java.util.List;
  * @param characterName 玩家名字
  * @param age 年龄
  * @param gender 性别描述
- * @param archetype 职业标识
  * @param difficulty 难度标识
  * @param level 当前等级
  * @param xp 本级经验
@@ -34,7 +33,7 @@ import java.util.List;
  * @param skills 已学技能
  * @param spells 已学法术
  */
-public record ApPlayer(String characterName, int age, String gender, String archetype, String difficulty,
+public record ApPlayer(String characterName, int age, String gender, String difficulty,
                        int level, long xp, long xpToNext, int strength, int dexterity, int constitution,
                        int intelligence, int wisdom, int charisma, int hpCurrent, int hpMax,
                        int spCurrent, int spMax, ApInventory inventory, Equipment equipment, Talent uniqueTalent,
@@ -113,7 +112,7 @@ public record ApPlayer(String characterName, int age, String gender, String arch
      * @param nextNeed 升级所需经验
      */
     public ApPlayer withProgression(int value, long nextXp, long nextNeed) {
-        return new ApPlayer(characterName, age, gender, archetype, difficulty, value, nextXp, nextNeed, strength,
+        return new ApPlayer(characterName, age, gender, difficulty, value, nextXp, nextNeed, strength,
                 dexterity, constitution, intelligence, wisdom, charisma, hpCurrent, hpMax, spCurrent, spMax,
                 inventory, equipment, uniqueTalent, statusEffects, skills, spells);
     }
@@ -139,7 +138,7 @@ public record ApPlayer(String characterName, int age, String gender, String arch
      */
     private ApPlayer copy(int hp, int maxHp, int sp, int maxSp, ApInventory items, Equipment gear,
                            List<StatusEffect> statuses, List<Ability> learnedSkills, List<Ability> learnedSpells) {
-        return new ApPlayer(characterName, age, gender, archetype, difficulty, level, xp, xpToNext, strength,
+        return new ApPlayer(characterName, age, gender, difficulty, level, xp, xpToNext, strength,
                 dexterity, constitution, intelligence, wisdom, charisma, hp, maxHp, sp, maxSp, items, gear,
                 uniqueTalent, statuses, learnedSkills, learnedSpells);
     }

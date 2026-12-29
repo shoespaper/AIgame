@@ -149,17 +149,15 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
      */
     @Override public String version() { return runtime.version(); }
 
-    /** 返回 AP 引擎可用的默认职业与该世界支持的默认难度。
+    /** 返回 AP 引擎可用的默认难度。
      * @return AP 引擎拥有的类型化默认字段值
      */
     @Override
     public Map<String, InitializationValue> defaultInitializationAnswers() {
         InitializationSchema schema = initializationSchema();
-        InitializationField archetypes = schema.fields().stream().filter(field -> "archetype".equals(field.id())).findFirst().orElseThrow();
         InitializationField difficulty = schema.fields().stream().filter(field -> "difficulty".equals(field.id())).findFirst().orElseThrow();
         String defaultDifficulty = difficulty.options().contains("adventure") ? "adventure" : difficulty.options().getFirst();
-        return Map.of("archetype", new InitializationValue.Text(archetypes.options().getFirst()),
-                "difficulty", new InitializationValue.Text(defaultDifficulty));
+        return Map.of("difficulty", new InitializationValue.Text(defaultDifficulty));
     }
 
     /** 返回 AP 引擎专属初始化字段及其合法选项。
@@ -170,26 +168,26 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         Map<String, String> difficultyLabels = ApRulesetRuntime.difficultyPresets().entrySet().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().label()));
         return new InitializationSchema(List.of(
-                new InitializationField("archetype", "职业", InitializationField.ValueType.TEXT, true,
-                        List.of("swordsman", "mage", "ranger", "alchemist"), null, null, "",
-                        Map.of("swordsman", "剑士", "mage", "法师", "ranger", "游侠", "alchemist", "炼金术士")),
                 new InitializationField("difficulty", "难度", InitializationField.ValueType.TEXT, true,
                         difficultyLabels.keySet().stream().sorted().toList(), null, null, "", difficultyLabels)));
     }
 
+    /** 根据当前生效的规则生成建角协议。 */
+    @Override public String initializationInstruction() { return ApStartingKit.instruction(rules); }
+
     /** 校验并创建 AP 初始状态。
+     * @param proposal GM 提议的初始属性、装备和能力
      * @param character 玩家确认的通用角色资料
      * @param config 已确认的 AP 配置
      * @return AP 初始规则状态
      */
     @Override
-    public ApRulesetRuntime.ApState initialize(CharacterProfile character, Map<String, InitializationValue> config) {
+    public ApRulesetRuntime.ApState initialize(CharacterProfile character, Map<String, InitializationValue> config, JsonNode proposal) {
         InitializationSchema.ValidationResult validation = initializationSchema().validate(config);
         if (!validation.accepted()) throw new IllegalArgumentException("Invalid AP initialization fields: " + validation.errors());
-        String archetype = ((InitializationValue.Text) config.get("archetype")).value();
         String difficulty = ((InitializationValue.Text) config.get("difficulty")).value();
         ApRulesetRuntime.ApState state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                character.name(), character.age(), character.gender(), archetype, difficulty), content);
+                character.name(), character.age(), character.gender(), proposal, difficulty), content);
         if (state.uniqueTalent() != null) {
             String type = state.uniqueTalent().type();
             JsonNode rule = builtIn ? builtInRule(type, "talent") : ApTemplateContent.ruleFor(material("talent_types", type), rules);

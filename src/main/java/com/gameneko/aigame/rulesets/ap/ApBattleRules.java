@@ -827,12 +827,12 @@ final class ApBattleRules {
     /** 读取当前装备武器的伤害加成。
      * @param state 当前 AP 权威状态
      */
-    private int weaponDamage(ApState state) { return state.inventory().stream().filter(i -> i.id().equals(state.equipment().weaponId()) && "weapon".equals(i.type())).mapToInt(i -> i.weaponDamageBonus() > 0 ? i.weaponDamageBonus() : parseDamage(i.damage(), 3)).findFirst().orElse(3); }
+    private int weaponDamage(ApState state) { return state.inventory().stream().filter(i -> i.id().equals(state.equipment().weaponId()) && "weapon".equals(i.type())).mapToInt(i -> i.weaponDamageBonus() > 0 ? i.weaponDamageBonus() : parseDamage(i.damage(), 3)).findFirst().orElse(0); }
 
     /** 读取当前护甲的减伤加成。
      * @param state 当前 AP 权威状态
      */
-    private int armorMitigation(ApState state) { return state.inventory().stream().filter(i -> i.id().equals(state.equipment().armorId()) && "armor".equals(i.type())).mapToInt(i -> i.armorMitigationBonus()).findFirst().orElse(state.archetype().equals("swordsman") || "custom".equals(state.archetype()) ? 1 : 0); }
+    private int armorMitigation(ApState state) { return state.inventory().stream().filter(i -> i.id().equals(state.equipment().armorId()) && "armor".equals(i.type())).mapToInt(i -> i.armorMitigationBonus()).findFirst().orElse(0); }
 
     /** 读取装备伤害加成，无法解析时采用基础值。
      * @param raw 物品伤害文本

@@ -23,7 +23,7 @@ const worldTab = ref<'draft' | 'chat'>('chat')
 const busy = ref(false)
 const error = ref('')
 const creationStatus = ref('')
-const retryPhase = ref<'template' | 'opening' | null>(null)
+const retryPhase = ref<'template' | 'character' | 'opening' | null>(null)
 const selection = reactive<GameSelection>({ worldId: '', engineId: null, play: [] })
 const form = ref<InitializationSession | null>(null)
 const formSelection = ref<GameSelection | null>(null)
@@ -272,6 +272,7 @@ async function createGame() {
   } catch (cause) {
     const code = cause instanceof ApiError ? cause.code : undefined
     retryPhase.value = code === 'TEMPLATE_ATTEMPTS_EXHAUSTED' ? 'template'
+      : code === 'CHARACTER_ATTEMPTS_EXHAUSTED' ? 'character'
       : code === 'OPENING_ATTEMPTS_EXHAUSTED' ? 'opening' : null
     if (cause instanceof ApiError && cause.code === 'SESSION_NOT_FOUND') {
       form.value = null
@@ -458,6 +459,7 @@ onMounted(() => { void loadCatalog() })
             <div class="character-section-heading">
               <h2 id="character-profile-title">角色基本资料</h2><span class="character-hint">* 为必填项</span>
             </div>
+            <p v-if="selectedEngine" class="character-hint">可在背景中写下经历、随身装备和学过的本领。确认创建后，GM 会据此提议初始属性、装备和技能，由引擎校验。留空将按当地新手生成。</p>
             <div class="character-profile-fields">
               <InitializationFormField
                 v-for="field in form.profileFields" :key="field.id" group="profile" :field="field"
@@ -502,7 +504,7 @@ onMounted(() => { void loadCatalog() })
     <p v-if="error || store.error" class="onboarding-error" role="alert">{{ error || store.error }}</p>
     <NarrationRetryNotice v-if="step === 4" :hint="store.retryHint" message="" :can-resume="false" />
     <footer class="onboarding-footer">
-      <span role="status">{{ step < 3 ? `第 ${step} / 4 步` : step === 3 ? '角色与开局资料' : creationStatus || (retryPhase === 'template' ? '等待模板生成' : retryPhase === 'opening' ? '等待重新生成开场' : '准备就绪') }}</span>
+      <span role="status">{{ step < 3 ? `第 ${step} / 4 步` : step === 3 ? '角色与开局资料' : creationStatus || (retryPhase === 'template' ? '等待模板生成' : retryPhase === 'character' ? '等待重新生成角色' : retryPhase === 'opening' ? '等待重新生成开场' : '准备就绪') }}</span>
       <div class="footer-actions">
         <button type="button" class="onboarding-secondary" @click="router.push('/')">取消</button>
         <button v-if="step > 1" type="button" class="onboarding-secondary" :disabled="busy" @click="goBack()">{{ step === 4 ? '返回角色' : '上一步' }}</button>
@@ -512,7 +514,7 @@ onMounted(() => { void loadCatalog() })
         <button v-else-if="step === 1" type="button" class="onboarding-primary" :disabled="!selection.worldId || !catalog" @click="step = 2">下一步</button>
         <button v-else-if="step === 2" type="button" class="onboarding-primary" :disabled="busy || !selection.worldId" @click="startCharacterSetup">{{ busy ? '准备中…' : '下一步' }}</button>
         <button v-else-if="step === 3" type="submit" form="character-form" class="onboarding-primary" :disabled="busy || !form || loadingForm">{{ busy ? '校验中…' : '下一步' }}</button>
-        <button v-else type="button" class="onboarding-primary" :disabled="busy || checked?.version == null" @click="createGame">{{ busy ? '创建中…' : retryPhase === 'template' ? '重试生成模板' : retryPhase === 'opening' ? '重试生成开场' : '创建并进入' }}</button>
+        <button v-else type="button" class="onboarding-primary" :disabled="busy || checked?.version == null" @click="createGame">{{ busy ? '创建中…' : retryPhase === 'template' ? '重试生成模板' : retryPhase === 'character' ? '重试生成角色' : retryPhase === 'opening' ? '重试生成开场' : '创建并进入' }}</button>
       </div>
     </footer>
   </section>

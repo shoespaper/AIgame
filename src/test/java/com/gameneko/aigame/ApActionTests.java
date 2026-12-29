@@ -38,7 +38,7 @@ class ApActionTests {
     void openingMealWindowPreservesInventory() {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "旅人", 16, "未定", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
+                "旅人", 16, "未定", CharacterFixture.standard(), "adventure"), ApTemplateFixture.confirmed(catalog));
 
         var world = new WorldInitializationService(catalog).initialize(InitializeWorldRequest.defaults("isekai_grey")).startPeriods();
         var resolution = new ApGameEngineRuntime().onPeriodStarted(initial, world);
@@ -53,7 +53,7 @@ class ApActionTests {
     void experienceActionPreservesOverflowAndSupportsMultipleLevels() {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "旅人", 16, "未定", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
+                "旅人", 16, "未定", CharacterFixture.standard(), "adventure"), ApTemplateFixture.confirmed(catalog));
 
         var resolution = runtime.resolve(initial, new ApRulesetRuntime.GrantExperience(350));
         var next = resolution.nextState();
@@ -69,7 +69,7 @@ class ApActionTests {
     void experienceActionRejectsZeroOrNegativeAmounts() {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "旅人", 16, "未定", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
+                "旅人", 16, "未定", CharacterFixture.standard(), "adventure"), ApTemplateFixture.confirmed(catalog));
 
         assertEquals(false, runtime.validate(initial, new ApRulesetRuntime.GrantExperience(0)).accepted());
         assertThrows(IllegalArgumentException.class,
@@ -80,7 +80,7 @@ class ApActionTests {
     void learnsCatalogAbilityOnlyWhenPrerequisitesAreMet() {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "旅人", 16, "未定", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
+                "旅人", 16, "未定", CharacterFixture.standard(), "adventure"), ApTemplateFixture.confirmed(catalog));
 
         var next = runtime.resolve(initial, new ApRulesetRuntime.LearnAbility("skill_offense"), 0,
                 ApTemplateFixture.confirmed(catalog)).nextState();
@@ -95,7 +95,7 @@ class ApActionTests {
     void equipsInventoryItemAndUsesPotionThroughTypedActions() {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "旅人", 16, "未定", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
+                "旅人", 16, "未定", CharacterFixture.standard(), "adventure"), ApTemplateFixture.confirmed(catalog));
         var equipped = runtime.resolve(initial, new ApRulesetRuntime.EquipItem(initial.equipment().weaponId()), 0,
                 ApTemplateFixture.confirmed(catalog)).nextState();
         var damaged = equipped.withVitality(10, equipped.spCurrent());
@@ -113,7 +113,7 @@ class ApActionTests {
         ApRulesetRuntime runtime = new ApRulesetRuntime();
         ApContent world = ApTemplateFixture.confirmed(catalog);
         ApRulesetRuntime.ApState initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "旅人", 16, "未定", "swordsman", "adventure"), world);
+                "旅人", 16, "未定", CharacterFixture.standard(), "adventure"), world);
         initial = runtime.resolve(initial, new ApRulesetRuntime.RegisterNpc("guide", "向导", "merchant", "forest", 1), 0, world).nextState();
         ApQuest quest = new ApQuest("quest-1", "商队委托", "forest", "guide", "调查商队", "", ApQuest.Status.AVAILABLE, List.of(),
                 ApQuest.Reward.fixed(100, 5, 2, 1), new ApQuest.Moment(1, WorldState.Period.MORNING), 0, null, null, "");
@@ -137,7 +137,7 @@ class ApActionTests {
     void mealWindowChecksMissedMealWithoutAutomaticConsumption() {
         ApRulesetRuntime runtime = new ApRulesetRuntime();
         ApRulesetRuntime.ApState initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "旅人", 16, "未定", "swordsman", "hard"), ApTemplateFixture.confirmed(catalog));
+                "旅人", 16, "未定", CharacterFixture.standard(), "hard"), ApTemplateFixture.confirmed(catalog));
         WorldState world = new WorldInitializationService(catalog).initialize(InitializeWorldRequest.defaults("isekai_grey")).startPeriods();
         ApGameEngineRuntime engine = new ApGameEngineRuntime();
         ApRulesetRuntime.ApState initialized = engine.onPeriodStarted(initial, world).nextState();
@@ -157,7 +157,7 @@ class ApActionTests {
     void existingStatusEffectsExpireDuringDailySettlement() {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "旅人", 16, "未定", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
+                "旅人", 16, "未定", CharacterFixture.standard(), "adventure"), ApTemplateFixture.confirmed(catalog));
         var withStatus = initial.withStatusEffect(new ApRulesetRuntime.StatusEffect("中毒", 2, "HP -1"));
 
         var next = runtime.resolve(withStatus, new ApRulesetRuntime.AdvanceDay()).nextState();
@@ -169,7 +169,7 @@ class ApActionTests {
     void deadCharactersCannotAdvanceTheDay() {
         var runtime = new ApRulesetRuntime();
         var initial = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "旅人", 16, "未定", "swordsman", "adventure"));
+                "旅人", 16, "未定", CharacterFixture.standard(), "adventure"));
         var dead = initial.withVitality(0, initial.spCurrent());
 
         assertEquals(false, runtime.validate(dead, new ApRulesetRuntime.AdvanceDay()).accepted());
@@ -183,7 +183,7 @@ class ApActionTests {
             @Override public Optional<GameInstance<?>> load(String gameId) { return Optional.ofNullable(saved.get()); }
             @Override public void save(GameInstance<?> instance) { saved.set(instance); }
         };
-        var instanceService = new GameInstanceService(new WorldInitializationService(catalog), catalog, new com.gameneko.aigame.infrastructure.ClasspathGameEngineFactory());
+        var instanceService = new GameInstanceService(new WorldInitializationService(catalog), catalog, new com.gameneko.aigame.infrastructure.ClasspathGameEngineFactory(), CharacterFixture.model());
         var initial = instanceService.initialize("demo", InitializeWorldRequest.defaults("isekai_grey"), "ap", apAnswers());
         repository.save(initial);
 
@@ -209,7 +209,7 @@ class ApActionTests {
              */
             @Override public void save(GameInstance<?> instance) { saved.set(instance); }
         };
-        GameInstanceService instanceService = new GameInstanceService(new WorldInitializationService(catalog), catalog, new ClasspathGameEngineFactory());
+        GameInstanceService instanceService = new GameInstanceService(new WorldInitializationService(catalog), catalog, new ClasspathGameEngineFactory(), CharacterFixture.model());
         GameInstance<?> opened = instanceService.initialize("daily", InitializeWorldRequest.defaults("isekai_grey"), "ap", apAnswers());
         ApRulesetRuntime.ApState injured = ((ApRulesetRuntime.ApState) opened.rulesetState()).withVitality(5, 0);
         GameInstance<?> initial = opened.withProgress(opened.worldState(), injured);
@@ -239,7 +239,7 @@ class ApActionTests {
             @Override public Optional<GameInstance<?>> load(String gameId) { return Optional.ofNullable(saved.get()); }
             @Override public void save(GameInstance<?> instance) { saved.set(instance); }
         };
-        var instanceService = new GameInstanceService(new WorldInitializationService(catalog), catalog, new com.gameneko.aigame.infrastructure.ClasspathGameEngineFactory());
+        var instanceService = new GameInstanceService(new WorldInitializationService(catalog), catalog, new com.gameneko.aigame.infrastructure.ClasspathGameEngineFactory(), CharacterFixture.model());
         repository.save(instanceService.initialize("xp", InitializeWorldRequest.defaults("isekai_grey"), "ap", apAnswers()));
 
         @SuppressWarnings("unchecked") GameInstance<ApRulesetRuntime.ApState> updated = (GameInstance<ApRulesetRuntime.ApState>) (GameInstance<?>) new GameActionService(repository, catalog, new com.gameneko.aigame.infrastructure.ClasspathGameEngineFactory()).applyIntent("xp", 0,
@@ -257,7 +257,6 @@ class ApActionTests {
         return java.util.Map.of("characterName", new com.gameneko.aigame.engine.InitializationValue.Text("旅人"),
                 "age", new com.gameneko.aigame.engine.InitializationValue.IntegerNumber(16),
                 "gender", new com.gameneko.aigame.engine.InitializationValue.Text("未定"),
-                "archetype", new com.gameneko.aigame.engine.InitializationValue.Text("swordsman"),
                 "difficulty", new com.gameneko.aigame.engine.InitializationValue.Text("adventure"));
     }
 }

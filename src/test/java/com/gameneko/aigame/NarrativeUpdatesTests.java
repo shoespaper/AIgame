@@ -120,7 +120,7 @@ class NarrativeUpdatesTests {
                     return response(prompt.confirmedOnly() ? Map.of() : Map.of("location", text("石桥镇"), "region", text("town")));
                 }), new GameActionService(repository, catalog, engines));
         GameInitializationFlow flow = new GameInitializationFlow(new GameInitializationSchemaService(catalog, engines),
-                new GameInstanceService(new WorldInitializationService(catalog), catalog, engines),
+                new GameInstanceService(new WorldInitializationService(catalog), catalog, engines, CharacterFixture.model()),
                 narratives, new GameSaveService(repository));
         GameInitializationFlow.StartedSession started = flow.start(new GameSelection("isekai_grey", null));
         GameInitializationFlow.CheckedForm checked = flow.validate(started.id(),
@@ -173,7 +173,7 @@ class NarrativeUpdatesTests {
         ReflectionTestUtils.setField(engines, "templatesEnabled", true);
 
         ReflectionTestUtils.setField(catalog, "templatesEnabled", true);
-        GameInstanceService instances = new GameInstanceService(new WorldInitializationService(catalog), catalog, engines);
+        GameInstanceService instances = new GameInstanceService(new WorldInitializationService(catalog), catalog, engines, CharacterFixture.model());
         ReflectionTestUtils.invokeMethod(instances, "configureTemplates", registry);
         ReflectionTestUtils.setField(instances, "templatesEnabled", true);
         NarrativeApplicationService narratives = new NarrativeApplicationService(repository, catalog,
@@ -187,7 +187,7 @@ class NarrativeUpdatesTests {
         GameInitializationFlow.StartedSession started = flow.start(new GameSelection("cinder_continent", "ap"));
         GameInitializationFlow.CheckedForm checked = flow.validate(started.id(),
                 Map.of("characterName", "凯尔", "age", 19, "gender", "男", "background", "商队向导"),
-                Map.of("archetype", "swordsman", "difficulty", "adventure"));
+                Map.of("difficulty", "adventure"));
         assertNotNull(checked.version());
         assertEquals(0, proposals.get());
 
@@ -236,7 +236,7 @@ class NarrativeUpdatesTests {
                         prompt.snapshot().character().name() + "的冒险开始。", null, List.of("四处看看"))),
                 new GameActionService(repository, catalog, engines));
         GameInitializationFlow flow = new GameInitializationFlow(new GameInitializationSchemaService(catalog, engines),
-                new GameInstanceService(new WorldInitializationService(catalog), catalog, engines),
+                new GameInstanceService(new WorldInitializationService(catalog), catalog, engines, CharacterFixture.model()),
                 narratives, new GameSaveService(repository));
         GameInitializationFlow.StartedSession started = flow.start(new GameSelection("isekai_grey", null));
         GameInitializationFlow.CheckedForm original = flow.validate(started.id(),
@@ -265,10 +265,10 @@ class NarrativeUpdatesTests {
     /** 验证引擎动作与世界更新共用一次 revision 和一次保存，错误动作不产生部分写入。 */
     @Test
     void actionAndUpdatesSaveExactlyOnceAndRejectStaleOrInvalidActions() {
-        var initial = new GameInstanceService(new WorldInitializationService(catalog), catalog, engines)
+        var initial = new GameInstanceService(new WorldInitializationService(catalog), catalog, engines, CharacterFixture.model())
                 .initialize("combined", request("石桥镇"), "ap", Map.of(
                         "characterName", text("凯尔"), "age", new InitializationValue.IntegerNumber(16),
-                        "gender", text("未指定"), "archetype", text("swordsman"), "difficulty", text("adventure")));
+                        "gender", text("未指定"), "difficulty", text("adventure")));
         var repository = new CountingRepository(initial);
         var action = new ActionIntent("rest", "", List.of());
         var responses = new ArrayDeque<>(List.of(new NarrativeResponse(null, action, List.of(), Map.of("location", text("古堡"), "region", text("ruins"))),

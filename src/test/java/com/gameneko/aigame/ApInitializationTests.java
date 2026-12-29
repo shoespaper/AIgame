@@ -17,9 +17,9 @@ class ApInitializationTests {
     private final ApRulesetRuntime runtime = new ApRulesetRuntime();
 
     @Test
-    void initializesSwordsmanUsingPythonBaselineValues() {
+    void initializesAttributesAndEquipmentFromProposal() {
         var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "阿尔文", 16, "男", "swordsman", "adventure"), ApTemplateFixture.confirmed(catalog));
+                "阿尔文", 16, "男", CharacterFixture.standard(), "adventure"), ApTemplateFixture.confirmed(catalog));
 
         assertEquals(14, state.strength());
         assertEquals(12, state.constitution());
@@ -36,7 +36,7 @@ class ApInitializationTests {
     @Test
     void difficultyChangesOnlyInitialResourcesInCharacterState() {
         var state = runtime.initialize(new ApRulesetRuntime.ApInitializationRequest(
-                "旅人", 16, "未定", "mage", "hard"), ApTemplateFixture.confirmed(catalog));
+                "旅人", 16, "未定", CharacterFixture.scholar(), "hard"), ApTemplateFixture.confirmed(catalog));
 
         assertEquals(16, state.intelligence());
         assertEquals(14, state.spMax());

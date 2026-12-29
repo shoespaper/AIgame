@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AP 游戏页 · GM 挑战派发例图</title>
+  <style>
+    :root { color-scheme: dark; --bg: #10181b; --panel: #172226; --soft: #203035; --line: #34474b; --text: #edf0e7; --muted: #b0c1bc; --gold: #e0c58b; --green: #a9d3ba; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 system-ui, "Microsoft YaHei", sans-serif; }
+    button { font: inherit; }
+    a { color: var(--gold); }
+    button:focus-visible, a:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+    .frame { width: min(1120px, calc(100% - 40px)); margin: 30px auto; }
+    header, .demo, .section-title, .row, .quest-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    header { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+    h1, h2, h3, p, dl, dd { margin: 0; }
+    h1 { font-size: clamp(22px, 3vw, 32px); letter-spacing: .02em; }
+    h2 { font-size: 16px; }
+    h3 { font-size: 15px; }
+    .demo { margin: 16px 0; justify-content: flex-end; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+    .toggle, .accept { border: 1px solid var(--line); border-radius: 6px; background: var(--soft); color: var(--text); padding: 6px 12px; cursor: pointer; }
+    .toggle[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+    .layout { display: grid; grid-template-columns: minmax(285px, 330px) minmax(0, 1fr); gap: 18px; align-items: start; }
+    aside { display: grid; gap: 12px; }
+    .panel { padding: 15px 17px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+    .section-title { margin-bottom: 10px; }
+    dl .row { padding: 3px 0; }
+    dt, small, .muted { color: var(--muted); }
+    dd { text-align: right; }
+    .quest { padding: 9px 0; border-top: 1px solid var(--line); }
+    .quest:last-child { padding-bottom: 0; }
+    .quest p { margin: 2px 0 7px; font-size: 13px; }
+    .tag { color: var(--gold); font-size: 12px; flex-shrink: 0; }
+    .tag.active { color: var(--green); }
+    .accept { padding: 4px 9px; font-size: 13px; color: var(--green); }
+    .talk { padding: 22px; }
+    .talk > h2 { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+    .message { margin-top: 17px; }
+    .message strong { display: block; margin-bottom: 5px; color: var(--gold); }
+    .message > p { max-width: 43em; }
+    .receipt { margin-top: 14px; border-left: 3px solid var(--green); padding: 7px 11px; color: var(--green); background: var(--soft); }
+    @media (max-width: 680px) {
+      .frame { width: calc(100% - 24px); margin: 16px auto; }
+      header { align-items: flex-start; flex-direction: column; }
+      .demo { justify-content: flex-start; }
+      .layout { grid-template-columns: 1fr; }
+      .talk { grid-row: 1; padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <header>
+      <h1>灰石镇 · 药铺</h1>
+      <a href="./ap-gm-challenge-requirements.md">开发需求</a>
+    </header>
+    <div class="demo" role="group" aria-label="切换演示快照">
+      <span>演示快照</span>
+      <button class="toggle" type="button" data-scene="ready" aria-pressed="true">状态充足</button>
+      <button class="toggle" type="button" data-scene="injured" aria-pressed="false">重伤缺粮</button>
+    </div>
+
+    <main class="layout">
+      <aside aria-label="游戏状态">
+        <section class="panel">
+          <h2 class="section-title">世界信息</h2>
+          <dl>
+            <div class="row"><dt>地点</dt><dd>灰石镇 · 药铺</dd></div>
+            <div class="row"><dt>时间</dt><dd>第 8 天 · 上午</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel">
+          <h2 class="section-title">任务</h2>
+          <div id="quests"></div>
+          <template id="quest-template">
+            <article class="quest">
+              <div class="quest-top"><h3></h3><span class="tag"></span></div>
+              <small></small>
+              <p></p>
+              <button class="accept" type="button">立即接取</button>
+            </article>
+          </template>
+        </section>
+
+        <section class="panel">
+          <h2 class="section-title">角色</h2>
+          <dl>
+            <div class="row"><dt>等级</dt><dd>3 级</dd></div>
+            <div class="row"><dt>生命</dt><dd id="hp"></dd></div>
+            <div class="row"><dt>法力</dt><dd id="sp"></dd></div>
+            <div class="row"><dt>口粮</dt><dd id="rations"></dd></div>
+          </dl>
+        </section>
+
+        <section class="panel">
+          <h2 class="section-title">已学能力</h2>
+          <dl>
+            <div class="row"><dt>技能 · 微光</dt><dd>借反光格挡</dd></div>
+            <div class="row"><dt>法术 · 微光</dt><dd>照亮伤处，自我治疗</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel">
+          <h2 class="section-title">规则状态</h2>
+          <dl>
+            <div class="row"><dt>难度</dt><dd>冒险</dd></div>
+            <div class="row"><dt>天赋</dt><dd>边境活力</dd></div>
+            <div class="row"><dt>状态效果</dt><dd id="effects"></dd></div>
+            <div class="row"><dt>规则集</dt><dd>AP</dd></div>
+          </dl>
+        </section>
+      </aside>
+
+      <section class="panel talk" aria-labelledby="conversation">
+        <h2 id="conversation">对话</h2>
+        <div class="message">
+          <strong>你</strong>
+          <p>看看镇上有没有我现在能接的活。</p>
+        </div>
+        <div class="message">
+          <strong>GM</strong>
+          <p id="description"></p>
+        </div>
+        <p class="receipt" id="receipt" role="status" hidden></p>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const wolfQuest = {
+      id: 'wolf-den',
+      title: '清剿狼穴',
+      context: '守卫队长 · 黑松林 · 剩余 3 天',
+      goal: '确认兽群巢穴，向守卫队长报告威胁是否解除。'
+    }
+    const scenes = {
+      ready: {
+        hp: '24 / 24',
+        sp: '12 / 12',
+        rations: '3 份',
+        effects: '无',
+        description: '药师请你护送一箱药材去南门，傍晚前送到即可。守卫队长的清剿委托也还挂着。猎人说黑松林口有几行新鲜脚印，其中一行格外宽，像是头狼留下的。',
+        quests: [{
+          id: 'medicine-escort',
+          title: '护送药材',
+          context: '镇上药师 · 南门 · 剩余 1 天',
+          goal: '护送载有药材的独轮车到南门。'
+        }, wolfQuest]
+      },
+      injured: {
+        hp: '7 / 24',
+        sp: '3 / 12',
+        rations: '0 份',
+        effects: '饥饿lv1',
+        description: '药师看了看你渗血的绷带，指向街对面的谷仓：“先问问看仓人有没有口粮。我还有封信要送，走镇内就能到。”清剿委托仍挂在原处，猎人报告的多行狼脚印和头狼踪迹也都还在。',
+        quests: [{
+          id: 'granary-letter',
+          title: '给谷仓送信',
+          context: '镇上药师 · 镇内谷仓 · 无期限',
+          goal: '把药师的信交给谷仓看守。'
+        }, wolfQuest]
+      }
+    }
+
+    const accepted = new Set()
+    const receipt = document.querySelector('#receipt')
+    const quests = document.querySelector('#quests')
+    const questTemplate = document.querySelector('#quest-template')
+    const toggles = document.querySelectorAll('[data-scene]')
+
+    /** 渲染一份独立的演示快照。
+     * @param {string} sceneId 场景标识，取 ready 或 injured。
+     */
+    function renderScene(sceneId) {
+      const scene = scenes[sceneId]
+      for (const field of ['hp', 'sp', 'rations', 'effects', 'description']) {
+        document.getElementById(field).textContent = scene[field]
+      }
+      for (const toggle of toggles) {
+        toggle.setAttribute('aria-pressed', String(toggle.dataset.scene === sceneId))
+      }
+      quests.replaceChildren()
+      for (const quest of scene.quests) {
+        const card = questTemplate.content.cloneNode(true)
+        const key = sceneId + '/' + quest.id
+        const isAccepted = accepted.has(key)
+        const tag = card.querySelector('.tag')
+        const button = card.querySelector('button')
+        card.querySelector('h3').textContent = quest.title
+        card.querySelector('small').textContent = quest.context
+        card.querySelector('p').textContent = quest.goal
+        tag.textContent = isAccepted ? '进行中' : '可接取'
+        tag.classList.toggle('active', isAccepted)
+        button.hidden = isAccepted
+        button.setAttribute('aria-label', '立即接取「' + quest.title + '」，' + quest.context)
+        button.addEventListener('click', () => {
+          accepted.add(key)
+          tag.textContent = '进行中'
+          tag.classList.add('active')
+          button.hidden = true
+          tag.tabIndex = -1
+          tag.focus()
+          receipt.hidden = false
+          receipt.textContent = '系统 · 已接取「' + quest.title + '」。'
+        })
+        quests.append(card)
+      }
+      receipt.hidden = true
+      receipt.textContent = ''
+    }
+
+    for (const toggle of toggles) {
+      toggle.addEventListener('click', () => renderScene(toggle.dataset.scene))
+    }
+    renderScene('ready')
+  </script>
+</body>
+</html>

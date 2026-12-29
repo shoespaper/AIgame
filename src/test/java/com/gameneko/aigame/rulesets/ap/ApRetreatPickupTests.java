@@ -1,5 +1,6 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import com.gameneko.aigame.CharacterFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.application.InitializeWorldRequest;
 import com.gameneko.aigame.application.WorldInitializationService;
@@ -39,7 +40,7 @@ class ApRetreatPickupTests {
     private ApState initial(String difficulty) {
         Map<String, InitializationValue> answers = new HashMap<>(engine.defaultInitializationAnswers());
         answers.put("difficulty", new InitializationValue.Text(difficulty));
-        return engine.onPeriodStarted(engine.initialize(CharacterProfile.defaults(), answers), world()).nextState();
+        return engine.onPeriodStarted(engine.initialize(CharacterProfile.defaults(), answers, CharacterFixture.standard()), world()).nextState();
     }
 
     /** 返回不调用模型的第1天上午世界夹具。 */

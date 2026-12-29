@@ -1,5 +1,6 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import com.gameneko.aigame.CharacterFixture;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.engine.ActionIntent;
@@ -182,7 +183,7 @@ class ApInventoryRulesTests {
     /** 创建正常玩家状态。
      * @param engine 本次测试引擎
      */
-    private ApState initial(ApGameEngineRuntime engine) { return engine.initialize(CharacterProfile.defaults(), engine.defaultInitializationAnswers()); }
+    private ApState initial(ApGameEngineRuntime engine) { return engine.initialize(CharacterProfile.defaults(), engine.defaultInitializationAnswers(), CharacterFixture.standard()); }
 
     /** 创建已知效果的药品。
      * @param name 药名

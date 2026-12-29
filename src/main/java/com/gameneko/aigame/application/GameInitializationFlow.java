@@ -106,7 +106,7 @@ public final class GameInitializationFlow {
                     if (progress.initial == null) {
                         InitializeWorldRequest request = InitializeWorldRequest.defaults(progress.selection.worldId());
                         progress.initial = instances.initializeForOpening(progress.gameId, request, progress.selection.engineId(),
-                                progress.approved, status);
+                                progress.approved, progress.selection.play(), status);
                         progress.preparedSetup = progress.approved;
                     }
                     progress.confirmed = narratives.prepareOpening(progress.initial.instance().withPlay(progress.selection.play()),

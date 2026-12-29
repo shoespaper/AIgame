@@ -1,5 +1,7 @@
 package com.gameneko.aigame.engine;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 import java.util.List;
 import java.util.Map;
 
@@ -26,11 +28,15 @@ public interface GameEngineRuntime<S extends GameState, P> {
         return new InitializationSchema.ValidationResult(true, Map.of());
     }
 
+    /** 返回引擎提供的建角提案协议。 */
+    String initializationInstruction();
+
     /** 根据已确认的资料创建引擎初始状态。
      * @param character 通用角色资料
      * @param config 引擎专用配置字段
+     * @param proposal 待引擎校验的 GM 建角提案
      */
-    S initialize(CharacterProfile character, Map<String, InitializationValue> config);
+    S initialize(CharacterProfile character, Map<String, InitializationValue> config, JsonNode proposal);
 
     /** 指示本引擎是否启用世界时钟的结构化时段。 */
     default boolean usesTimePeriods() { return false; }

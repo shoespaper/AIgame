@@ -14,14 +14,13 @@ export interface StatEntry { key: string; label: string; value: number }
 export interface ItemView { equipped?: boolean; id: string; name: string; typeLabel: string; damage: string; count: number; effectHint: string }
 
 /** 技能/法术能力视图。 */
-export interface AbilityView { name: string; kindLabel: string; effectHint: string }
+export interface AbilityView { id: string; name: string; kindLabel: string; effectHint: string }
 
 /** 角色面板视图模型。 */
 export interface CharacterView {
   name: string
   gender: string
   age: number
-  archetypeLabel: string
   level: number
   xp: number
   xpToNext: number
@@ -75,7 +74,6 @@ export interface RulesView {
   rulesetLabel: string
 }
 
-const ARCHETYPE_LABELS: Record<string, string> = { swordsman: '剑士', mage: '法师', ranger: '游侠', alchemist: '炼金术士' }
 const DIFFICULTY_LABELS: Record<string, string> = { story: '叙事', adventure: '冒险', hard: '艰难', nightmare: '噩梦' }
 const NPC_TYPE_LABELS: Record<string, string> = {
   family: '家人',
@@ -158,7 +156,6 @@ export function parseCharacter(state: JsonMap | null): CharacterView | null {
     name,
     gender: asStr(state.gender, '未知'),
     age: asNum(state.age),
-    archetypeLabel: label(ARCHETYPE_LABELS, asStr(state.archetype)),
     level: asNum(state.level, 1),
     xp: asNum(state.xp),
     xpToNext: asNum(state.xpToNext),
@@ -365,8 +362,8 @@ export function parseAbilities(state: JsonMap | null): AbilityView[] {
   if (!state) return []
   const read = (value: JsonValue, kindLabel: string): AbilityView[] => asList(value).map((entry) => {
     const ability = asMap(entry)
-    return { name: asStr(ability?.name), kindLabel, effectHint: asStr(ability?.effectHint) || asStr(ability?.description) }
-  }).filter((ability) => ability.name)
+    return { id: asStr(ability?.id), name: asStr(ability?.name), kindLabel, effectHint: asStr(ability?.effectHint) || asStr(ability?.description) }
+  }).filter((ability) => ability.id && ability.name)
   return [...read(state.skills, '技能'), ...read(state.spells, '法术')]
 }
 

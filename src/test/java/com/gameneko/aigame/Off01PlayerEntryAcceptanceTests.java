@@ -8,6 +8,7 @@ import com.gameneko.aigame.application.GameInstanceService;
 import com.gameneko.aigame.application.InitializeWorldRequest;
 import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.application.port.NarrativeProvider;
+import com.gameneko.aigame.application.port.ModelJsonProvider;
 import com.gameneko.aigame.content.ContentCatalog;
 import com.gameneko.aigame.engine.ActionIntent;
 import com.gameneko.aigame.engine.GameEngineRuntime;
@@ -65,6 +66,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class Off01PlayerEntryAcceptanceTests {
+    @MockitoBean private ModelJsonProvider characterModel;
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
     @Autowired private GameRepository repository;
@@ -88,6 +90,7 @@ class Off01PlayerEntryAcceptanceTests {
      * @param index 一至三为直执行，四至十为自然语言
      */
     private void runGroup(int index) throws Exception {
+        when(characterModel.completeJsonOnce(any(), any(), any())).thenReturn(CharacterFixture.standard());
         ObjectNode row = mapper.createObjectNode();
         row.put("group", index <= 3 ? "D" + index : "N" + (index - 3));
         row.put("mode", index <= 3 ? "direct" : "natural_language_with_mock_model");

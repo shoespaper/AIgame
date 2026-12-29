@@ -1,5 +1,6 @@
 package com.gameneko.aigame.rulesets.ap;
 
+import com.gameneko.aigame.CharacterFixture;
 import com.gameneko.aigame.engine.WorldState;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,6 +40,7 @@ import java.util.function.IntSupplier;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -65,6 +67,60 @@ class ApCombatStatusTests {
         }
     }
 
+    /** 两种规则来源都能按存档中的实例标识施放同名初始能力。@param builtIn 是否使用内置规则 */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void startingAbilitiesSurviveReload(boolean builtIn) throws IOException {
+        ApGameEngineRuntime engine = builtIn ? ApTemplateContent.builtIn(defaults) : new ApGameEngineRuntime(content, materials, rules);
+        ObjectNode proposal = CharacterFixture.scholar().putNull("armor").putNull("weapon");
+        proposal.withArray("abilities").addObject().put("rule", "spell_damage").put("name", "微光").put("description", "灼伤敌人");
+        proposal.withArray("abilities").addObject().put("rule", "skill_guard").put("name", "微光").put("description", "格挡");
+        ApState initial = engine.initialize(CharacterProfile.defaults(), engine.defaultInitializationAnswers(), proposal);
+        ObjectMapper mapper = new ObjectMapper();
+        ApState loaded = mapper.readValue(mapper.writeValueAsBytes(initial), ApState.class);
+        assertEquals(initial.spells(), loaded.spells());
+        assertEquals(initial.skills(), loaded.skills());
+        assertEquals("", loaded.equipment().weaponId());
+        assertEquals("", loaded.equipment().armorId());
+        String spellId = loaded.spells().getFirst().id();
+        assertFalse(spellId.equals(loaded.skills().getFirst().id()));
+        ApState battle = engine.resolve(loaded, new ActionIntent("start_battle", "", List.of(
+                new ActionIntent.Argument("monsterId", new InitializationValue.Text(builtIn ? "charging_attack" : "greyback_wolf"))))).nextState();
+        assertEquals(loaded.strength(), battle.battle().combatant("player").power());
+        assertEquals(loaded.constitution() / 3, battle.battle().combatant("player").mitigation());
+        ApState cast = engine.resolve(battle, new ActionIntent("cast_spell", spellId, List.of(
+                new ActionIntent.Argument("abilityId", new InitializationValue.Text(spellId)),
+                new ActionIntent.Argument("targetId", new InitializationValue.Text("enemy-1"))))).nextState();
+        assertEquals(loaded.spCurrent() - 3, cast.spCurrent());
+    }
+
+    /** 校验属性边界、装备文本、能力数量、重复规则及额外数值。 */
+    @Test
+    void rejectsUnauthorizedStartingValues() {
+        ObjectNode proposal = CharacterFixture.scholar();
+        ApStartingKit.read(proposal, rules);
+        ObjectNode stats = proposal.withObject("/attributes");
+        stats.put("strength", 6).put("intelligence", 17);
+        assertThrows(IllegalArgumentException.class, () -> ApStartingKit.read(proposal, rules));
+        stats.put("strength", 7).put("intelligence", 16.0);
+        assertThrows(IllegalArgumentException.class, () -> ApStartingKit.read(proposal, rules));
+        stats.put("intelligence", 16);
+        proposal.put("weapon", "木".repeat(ApItem.MAX_NAME_LENGTH + 1));
+        assertThrows(IllegalArgumentException.class, () -> ApStartingKit.read(proposal, rules));
+        proposal.put("weapon", "木".repeat(ApItem.MAX_NAME_LENGTH));
+        ObjectNode first = proposal.withArray("abilities").addObject().put("rule", "unknown").put("name", "松风").put("description", "格挡");
+        assertThrows(IllegalArgumentException.class, () -> ApStartingKit.read(proposal, rules));
+        first.put("rule", "skill_guard").put("power", 99);
+        assertThrows(IllegalArgumentException.class, () -> ApStartingKit.read(proposal, rules));
+        first.remove("power");
+        ApStartingKit.read(proposal, rules);
+        proposal.withArray("abilities").add(first.deepCopy());
+        assertThrows(IllegalArgumentException.class, () -> ApStartingKit.read(proposal, rules));
+        proposal.withArray("abilities").remove(1);
+        proposal.withArray("abilities").add(first.deepCopy().put("rule", "spell_damage")).add(first.deepCopy().put("rule", "spell_self_heal"));
+        assertThrows(IllegalArgumentException.class, () -> ApStartingKit.read(proposal, rules));
+    }
+
     /** 测试两类游戏中的内部 NPC、任务和战斗动作，以及敌方自动蓄势与释放。
      * @param builtIn 是否使用无世界模板的 AP 内置规则
      */
@@ -72,7 +128,7 @@ class ApCombatStatusTests {
     @ValueSource(booleans = {false, true})
     void internalActionsUseTheSameRulesInBothModes(boolean builtIn) {
         ApGameEngineRuntime engine = builtIn ? ApTemplateContent.builtIn(defaults) : new ApGameEngineRuntime(content, materials, rules);
-        ApState initial = engine.initialize(CharacterProfile.defaults(), engine.defaultInitializationAnswers());
+        ApState initial = engine.initialize(CharacterProfile.defaults(), engine.defaultInitializationAnswers(), CharacterFixture.standard());
         ApState withNpc = engine.resolve(initial, new ActionIntent("register_npc", "", List.of(
                 new ActionIntent.Argument("npcId", new InitializationValue.Text("guide")),
                 new ActionIntent.Argument("name", new InitializationValue.Text("向导")),
@@ -215,6 +271,6 @@ class ApCombatStatusTests {
      * @param difficulty 开局难度标识
      */
     private ApState player(ApRulesetRuntime runtime, String difficulty) {
-        return runtime.initialize(new ApInitializationRequest("岚", 20, "未定", "swordsman", difficulty), content);
+        return runtime.initialize(new ApInitializationRequest("岚", 20, "未定", CharacterFixture.standard(), difficulty), content);
     }
 }

@@ -57,7 +57,7 @@ final class GameplayPromptBuilder {
      * @param request 含当前叙事约定的请求
      */
     private static String presentation(NarrativeRequest request) {
-        return SceneDescription.instruction() + PromptText.STYLE.text()
+        return SceneDescription.instruction(request.snapshot()) + PromptText.STYLE.text()
                 + (request.snapshot().worldbook() == null ? "" : request.snapshot().worldbook().focus().guidance(true))
                 + (request.snapshot().agreements().isEmpty() ? "" : PromptText.AGREEMENTS.text());
     }

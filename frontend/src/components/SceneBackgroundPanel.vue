@@ -62,7 +62,10 @@ const bindingSource = computed(() => {
 })
 const automaticPrompt = computed(() => [
   scene.value?.prompt,
-  generationType.value && `场景分类：${sceneTypeLabel(generationType.value, scene.value?.typeLabels)}。`,
+  generationType.value && generationType.value !== 'unknown' && `场景分类：${sceneTypeLabel(generationType.value, scene.value?.typeLabels)}。`,
+  ['room', 'cellar', 'bedroom', 'study', 'storeroom'].includes(generationType.value)
+    && '画面主体是单个房间，须看清尽头墙和侧墙，不延伸成连续通道。',
+  enclosed.value && '封闭空间不受外界照明，顶面与墙面均无天光、日光束或外部补光，光源照不到的区域保持暗部。',
   generationPeriod.value === 'BASE' ? '按现场已有光源表现明暗、光照范围和阴影，不额外添加光源。' : `画面时段以${periodLabels[generationPeriod.value]}为准。`,
   requestSky.value && '输出铺满画幅的场景前景图层。仅将天际线以上及门窗缝隙中可见的天空完全镂空（Alpha=0），不绘制天空、云、纯色底或棋盘格。其余区域保持不透明，完整保留地面、山脊、远处建筑、树枝、屋顶、室内和窗框，不留透明外边距。',
   `绘图风格：${style.value}。`,
@@ -87,13 +90,6 @@ const hasMatchingAsset = computed(() => Boolean(scene.value && matchesAsset(scen
 const canSubmit = computed(() => Boolean(scene.value && generationType.value
   && (hasMatchingAsset.value || scene.value.imageModelConfigured || generationType.value !== scene.value.sceneType)
   && (!scene.value.imageModelConfigured || hasMatchingAsset.value || !promptError.value)))
-const sceneTypes = computed(() => [...new Set([
-  ...(scene.value?.assets.map(asset => asset.sceneType) ?? []),
-  ...Object.keys(scene.value?.typeLabels ?? {}),
-  scene.value?.sceneType,
-  scene.value?.background?.sceneType,
-  job.value?.sceneType,
-].filter((id): id is string => Boolean(id)))])
 let polling: number | undefined
 let jobLookup = 0
 let lookup = 0
@@ -224,7 +220,8 @@ function openGeneration() {
  * @param follow 跟随剧情时允许复用通用底图，手选时段时仅查找该时段
  */
 function matchesAsset(assets: SceneAsset[], id: string, period: ScenePeriod, follow: boolean): boolean {
-  return assets.some(asset => asset.sceneType === id && ((asset.period ?? 'BASE') === period
+  return assets.some(asset => asset.sceneType === id
+    && (id !== 'unknown' || asset.placeId === scene.value?.placeId) && ((asset.period ?? 'BASE') === period
     || (follow && (asset.period ?? 'BASE') === 'BASE')))
 }
 
@@ -322,7 +319,7 @@ async function bind() {
   error.value = ''
   try {
     const saved = await saveSceneBinding(props.gameId, target, {
-      name: name.value, sceneType: type.value, makeDefault: makeDefault.value, period: bindingPeriod.value, skyMask: skyMask.value,
+      name: name.value, sceneType: type.value, makeDefault: type.value !== 'unknown' && makeDefault.value, period: bindingPeriod.value, skyMask: skyMask.value,
     }, generated)
     if (!alive) return
     closeForm()
@@ -444,7 +441,7 @@ onBeforeUnmount(() => {
       <form v-if="form === 'generate'" class="scene-section" @submit.prevent="generate">
         <fieldset class="generation-fields" :disabled="busy || pending">
           <label for="scene-type">当前场景类型</label>
-          <SceneTypeSelect id="scene-type" v-model="generationType" :types="sceneTypes"
+          <SceneTypeSelect id="scene-type" v-model="generationType"
             :labels="scene.typeLabels" :key="scene.sceneContextId" />
           <small v-if="enclosed">封闭场景使用通用底图，按现场光源绘制。</small>
           <template v-else>
@@ -544,13 +541,13 @@ onBeforeUnmount(() => {
         <label for="asset-name">素材名称</label>
         <input id="asset-name" v-model.trim="name" maxlength="100" required />
         <label for="asset-type">绑定类型</label>
-        <SceneTypeSelect id="asset-type" v-model="type" :types="sceneTypes" :labels="scene.typeLabels" />
+        <SceneTypeSelect id="asset-type" v-model="type" :labels="scene.typeLabels" />
         <p v-if="type">类型 ID：{{ type }}</p>
         <label for="asset-period">绑定时段</label>
         <select id="asset-period" v-model="bindingPeriod">
           <option v-for="(label, period) in periodLabels" :key="period" :value="period">{{ label }}</option>
         </select>
-        <label class="scene-check"><input v-model="makeDefault" type="checkbox" /> 设为该类型的默认背景</label>
+        <label v-if="type !== 'unknown'" class="scene-check"><input v-model="makeDefault" type="checkbox" /> 设为该类型的默认背景</label>
         <div class="scene-actions">
           <button v-if="!editing && sameScene" class="quiet-button compact-button" type="button"
             :disabled="busy" @click="adjustGeneration">返回调整</button>

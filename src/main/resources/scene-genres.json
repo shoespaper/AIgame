@@ -1,0 +1,68 @@
+{
+  "common": [
+    "forest", "grassland", "mountain", "valley", "cave", "river", "lakeside", "beach",
+    "coast", "sea", "village", "camp", "road", "bridge", "street", "alley",
+    "port", "pier", "town", "city", "square", "market", "yard", "garden",
+    "ruins", "house", "room", "bedroom", "kitchen", "hall", "corridor", "staircase",
+    "cellar", "warehouse", "shop", "workshop", "restaurant", "library", "unknown"
+  ],
+  "genres": {
+    "fantasy": [
+      "mountain_peak", "cliff", "desert", "snowfield", "swamp", "island", "waterfall", "farmland",
+      "forest_path", "mountain_path", "cemetery", "city_gate", "city_wall", "mansion", "castle", "palace",
+      "tower", "church", "fortress", "storeroom", "tent", "tower_interior", "smithy", "tavern",
+      "inn", "guild", "mine", "tunnel", "prison", "tomb", "underground_hall", "vault",
+      "altar", "sanctuary", "chapel", "throne_room", "barracks", "training_ground", "arena", "battlefield",
+      "carriage", "ship_deck", "ship_cabin", "floating_island", "abyss", "crystal_cave", "lava", "glacier",
+      "dungeon", "jungle", "plain", "volcano", "pasture", "barn"
+    ],
+    "cultivation": [
+      "bamboo_forest", "mountain_peak", "cliff", "canyon", "flower_field", "island", "waterfall", "pond",
+      "hot_spring", "forest_path", "mountain_path", "cemetery", "city_gate", "mansion", "palace", "tower",
+      "temple", "study", "balcony", "tent", "tower_interior", "inn", "teahouse", "tomb",
+      "underground_hall", "vault", "altar", "sanctuary", "training_ground", "arena", "battlefield", "dojo",
+      "carriage", "ship_deck", "ship_cabin", "floating_island", "abyss", "void", "crystal_cave", "lava",
+      "cloud_sea", "orchard"
+    ],
+    "wuxia": [
+      "bamboo_forest", "cliff", "canyon", "desert", "island", "waterfall", "pond", "hot_spring",
+      "canal", "farmland", "forest_path", "mountain_path", "city_gate", "city_wall", "mansion", "palace",
+      "tower", "temple", "fortress", "study", "attic", "storeroom", "tent", "tower_interior",
+      "smithy", "tavern", "inn", "teahouse", "clinic", "tunnel", "prison", "tomb",
+      "underground_hall", "barracks", "training_ground", "arena", "battlefield", "dojo", "carriage", "ship_deck",
+      "ship_cabin", "fishing_village"
+    ],
+    "contemporary": [
+      "island", "pond", "canal", "farmland", "highway", "intersection", "railway", "station",
+      "subway", "airport", "parking", "park", "playground", "cemetery", "rooftop", "construction_site",
+      "mansion", "skyscraper", "campus", "living_room", "study", "bathroom", "dining_room", "balcony",
+      "storeroom", "elevator", "dormitory", "cafe", "teahouse", "mall", "supermarket", "bar",
+      "hospital", "ward", "clinic", "classroom", "office", "meeting_room", "theater", "museum",
+      "police_station", "gym", "stadium", "pool", "laboratory", "factory", "garage", "tunnel",
+      "vehicle", "bus", "train", "aircraft", "forest_path", "beach_resort", "greenhouse", "courtroom"
+    ],
+    "scifi": [
+      "wasteland", "underwater", "highway", "intersection", "railway", "station", "subway", "airport",
+      "parking", "rooftop", "skyscraper", "living_room", "elevator", "cafe", "mall", "bar",
+      "hospital", "ward", "office", "meeting_room", "laboratory", "factory", "garage", "power_plant",
+      "control_room", "reactor", "hangar", "server_room", "mine", "tunnel", "sewer", "prison",
+      "bunker", "vehicle", "bus", "train", "aircraft", "spaceship", "submarine", "space",
+      "space_station", "alien_surface", "cyberspace", "void", "reef"
+    ],
+    "campus": [
+      "playground", "park", "rooftop", "campus", "station", "subway", "intersection", "parking",
+      "living_room", "study", "bathroom", "dining_room", "balcony", "elevator", "dormitory", "cafe",
+      "supermarket", "hospital", "clinic", "classroom", "office", "meeting_room", "theater", "museum",
+      "gym", "stadium", "pool", "laboratory", "vehicle", "bus", "train", "pond",
+      "forest_path", "tower", "church"
+    ],
+    "aftermath": [
+      "jungle", "desert", "wasteland", "snowfield", "swamp", "island", "farmland", "greenhouse",
+      "highway", "intersection", "railway", "station", "subway", "airport", "parking", "cemetery",
+      "rooftop", "construction_site", "fortress", "skyscraper", "living_room", "storeroom", "tent", "mall",
+      "supermarket", "hospital", "clinic", "police_station", "laboratory", "factory", "garage", "power_plant",
+      "control_room", "hangar", "server_room", "mine", "tunnel", "sewer", "prison", "underground_hall",
+      "bunker", "barracks", "battlefield", "trench", "vehicle", "bus", "train", "aircraft"
+    ]
+  }
+}

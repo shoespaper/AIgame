@@ -128,6 +128,7 @@ export type ScenePeriod = 'BASE' | 'DAWN' | 'DAY' | 'DUSK' | 'NIGHT'
 export type SkyMask = { mode: 'ALPHA' } | { mode: 'COLOR'; tolerance: number; seeds: number[] }
 /** 素材记录，旧素材没有时段或遮罩时按通用图展示。 */
 export interface SceneAsset {
+  placeId: string
   id: string; sceneType: string; name: string; mediaType: string; width: number; height: number
   location?: string | null; region?: string | null; period?: ScenePeriod | null; skyMask?: SkyMask | null
 }
@@ -140,6 +141,7 @@ export interface ImageLibrary {
 }
 /** 当前场景与同世界书的素材。 */
 export interface SceneBackground {
+  placeId: string
   libraryId: string
   backgroundLibraryId: string
   manualSelection: boolean

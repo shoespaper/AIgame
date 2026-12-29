@@ -14,6 +14,7 @@ import com.gameneko.aigame.content.WorldDefinition;
 import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.engine.WorldState;
 import com.gameneko.aigame.narrative.SceneDescription;
+import com.gameneko.aigame.narrative.SceneTypes;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -61,8 +62,8 @@ class ImageLibraryTests {
         Files.write(first.resolve(night.id() + ".png"), new byte[]{3});
 
         assertThat(service.libraries(List.of(world))).containsExactlyInAnyOrder(
-                new Library(forest, "林地", Map.of("grove", "林间"), List.of(day)),
-                new Library(removed, null, Map.of("grove", "林间"), List.of(night)));
+                new Library(forest, "林地", SceneTypes.LABELS, List.of(day)),
+                new Library(removed, null, SceneTypes.LABELS, List.of(night)));
         assertThat(service.libraryImage(forest, day.id()).bytes()).containsExactly(1);
         assertThat(service.libraryImage(removed, night.id()).bytes()).containsExactly(2);
         assertThatThrownBy(() -> service.libraryImage(forest, night.id())).isInstanceOf(GameRequestException.class);
@@ -89,7 +90,7 @@ class ImageLibraryTests {
         Files.write(source.resolve(day.id() + ".png"), new byte[]{1});
         Files.write(source.resolve(night.id() + ".png"), new byte[]{2});
         String original = Files.readString(source.resolve("index.json"));
-        service.observe(game, new SceneDescription("grove", null, "林地", false, false, false));
+        service.observe(game, new SceneDescription("forest", null, "林地", false, false, false));
         assertThat(service.view("game").background()).isEqualTo(day);
         Path target = writeIndex(local, List.of(base));
         Files.write(target.resolve(base.id() + ".png"), new byte[]{3});
@@ -120,8 +121,8 @@ class ImageLibraryTests {
      * @param period 素材绑定时段
      */
     private Asset asset(Period period) {
-        return new Asset(UUID.randomUUID(), "grove", "林地", "image/png", 1, 1, Instant.EPOCH,
-                null, null, period, null);
+        return new Asset(UUID.randomUUID(), "forest", "林地", "image/png", 1, 1, Instant.EPOCH,
+                null, null, null, period, null);
     }
 
     /** 写入与正式存储结构一致的测试索引。
@@ -131,7 +132,7 @@ class ImageLibraryTests {
     private Path writeIndex(UUID id, List<Asset> assets) throws IOException {
         Path directory = Files.createDirectories(root.resolve("worlds").resolve(id.toString()));
         mapper.writeValue(directory.resolve("index.json").toFile(),
-                Map.of("assets", assets, "defaults", Map.of(), "typeLabels", Map.of("grove", "林间")));
+                Map.of("assets", assets, "defaults", Map.of()));
         return directory;
     }
 }

@@ -612,6 +612,7 @@ public final class NarrativeApplicationService {
     private NarrativeSnapshot snapshot(GameInstance<?> instance, List<com.gameneko.aigame.engine.ConfirmedEvent> events) {
         return NarrativeSnapshotFactory.from(instance, events, instance.worldState().worldEvents(), projection(instance))
                 .withWorldbook(contentCatalog.worldBook(instance.worldId()).narrative().forPlay(instance.play()))
+                .withScenes(sceneBackgrounds == null ? Map.of() : sceneBackgrounds.knownScenes(instance))
                 .withMaterials(templates == null ? null : templates.world(instance.gameId()));
     }
 
@@ -622,6 +623,7 @@ public final class NarrativeApplicationService {
         GameInstance<?> instance = applied.instance();
         return NarrativeSnapshotFactory.fromConfirmed(instance, applied.events(), applied.worldEvents(), projection(instance))
                 .withWorldbook(contentCatalog.worldBook(instance.worldId()).narrative().forPlay(instance.play()))
+                .withScenes(sceneBackgrounds == null ? Map.of() : sceneBackgrounds.knownScenes(instance))
                 .withMaterials(templates == null ? null : templates.world(instance.gameId())).withTurnResult(applied.turnResult());
     }
 

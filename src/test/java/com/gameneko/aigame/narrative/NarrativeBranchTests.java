@@ -24,7 +24,7 @@ class NarrativeBranchTests {
                 new NarrativeResponse("行动成功", action, options),
                 new NarrativeResponse("", action, List.of()),
                 new NarrativeResponse(null, action, options),
-                new NarrativeResponse(null, action, List.of(), Map.of(), new SceneDescription("town", "街道", "门", false, false, false)),
+                new NarrativeResponse(null, action, List.of(), Map.of(), new SceneDescription("town", null, "门", false, false, false)),
                 new NarrativeResponse(null, action, List.of(), Map.of(), null, "needs_input"))) {
             assertThrows(NarrativeProviderException.class, bad::validateProtocol);
         }

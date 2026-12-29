@@ -25,16 +25,23 @@ button{cursor:pointer}button:first-of-type{background:#f3d6a0;color:#18262d}butt
 </section>
 <section id="generate" hidden>
 <label>当前场景类型<select id="category">
-<option value="" disabled selected>请选择场景类型</option>
-<optgroup label="当前世界"><option value="street">街道 · street</option></optgroup>
-<optgroup label="聚落与街景"><option value="town">城镇 · town</option><option value="village">村庄 · village</option><option value="square">广场 · square</option><option value="market">集市 · market</option><option value="yard">庭院 · yard</option><option value="port">港口 · port</option></optgroup>
-<optgroup label="建筑内部"><option value="hall">大厅 · hall</option><option value="room">房间 · room</option><option value="corridor">走廊 · corridor</option><option value="shop">店铺 · shop</option><option value="workshop">工坊 · workshop</option></optgroup>
-<optgroup label="野外与地貌"><option value="road">道路 · road</option><option value="forest">森林 · forest</option><option value="grassland">草原 · grassland</option><option value="mountain">山地 · mountain</option><option value="desert">沙漠 · desert</option><option value="snowfield">雪原 · snowfield</option><option value="swamp">沼泽 · swamp</option></optgroup>
-<optgroup label="水域与岸边"><option value="river">河流 · river</option><option value="lakeside">湖畔 · lakeside</option><option value="coast">海岸 · coast</option><option value="sea">海面 · sea</option></optgroup>
-<optgroup label="探索地点"><option value="camp">营地 · camp</option><option value="ruins">遗迹 · ruins</option><option value="cave">洞穴 · cave</option><option value="mine">矿井 · mine</option><option value="tunnel">隧道 · tunnel</option></optgroup>
-<option value=":custom">输入自定义类型</option>
+<optgroup label="地貌"><option value="forest">森林 · forest</option><option value="bamboo_forest">竹林 · bamboo_forest</option><option value="jungle">雨林 · jungle</option><option value="grassland">草原 · grassland</option><option value="plain">平原 · plain</option><option value="mountain">山地 · mountain</option><option value="mountain_peak">山顶 · mountain_peak</option><option value="valley">山谷 · valley</option><option value="cliff">悬崖 · cliff</option><option value="canyon">峡谷 · canyon</option><option value="desert">沙漠 · desert</option><option value="wasteland">荒地 · wasteland</option><option value="snowfield">雪原 · snowfield</option><option value="glacier">冰川 · glacier</option><option value="swamp">沼泽 · swamp</option><option value="volcano">火山 · volcano</option><option value="cave">洞穴 · cave</option><option value="flower_field">花海 · flower_field</option><option value="island">岛屿 · island</option></optgroup>
+<optgroup label="水域"><option value="river">河流 · river</option><option value="lakeside">湖畔 · lakeside</option><option value="waterfall">瀑布 · waterfall</option><option value="pond">池塘 · pond</option><option value="beach">沙滩 · beach</option><option value="coast">海岸 · coast</option><option value="sea">海面 · sea</option><option value="underwater">水下 · underwater</option><option value="hot_spring">温泉 · hot_spring</option><option value="canal">运河 · canal</option><option value="reef">珊瑚礁 · reef</option></optgroup>
+<optgroup label="乡野"><option value="farmland">农田 · farmland</option><option value="orchard">果园 · orchard</option><option value="pasture">牧场 · pasture</option><option value="barn">谷仓 · barn</option><option value="greenhouse">温室 · greenhouse</option><option value="fishing_village">渔村 · fishing_village</option><option value="village">村庄 · village</option><option value="camp">营地 · camp</option></optgroup>
+<optgroup label="道路与交通"><option value="road">道路 · road</option><option value="forest_path">林间小路 · forest_path</option><option value="mountain_path">山路 · mountain_path</option><option value="bridge">桥梁 · bridge</option><option value="street">街道 · street</option><option value="alley">小巷 · alley</option><option value="highway">公路 · highway</option><option value="intersection">路口 · intersection</option><option value="railway">铁路 · railway</option><option value="station">车站 · station</option><option value="subway">地铁站 · subway</option><option value="airport">机场 · airport</option><option value="port">港口 · port</option><option value="pier">码头 · pier</option><option value="parking">停车场 · parking</option></optgroup>
+<optgroup label="聚落与户外"><option value="town">城镇 · town</option><option value="city">城市 · city</option><option value="square">广场 · square</option><option value="market">集市 · market</option><option value="yard">庭院 · yard</option><option value="garden">花园 · garden</option><option value="park">公园 · park</option><option value="playground">游乐场 · playground</option><option value="cemetery">墓地 · cemetery</option><option value="ruins">废墟 · ruins</option><option value="rooftop">屋顶 · rooftop</option><option value="construction_site">工地 · construction_site</option><option value="beach_resort">海滨度假区 · beach_resort</option></optgroup>
+<optgroup label="建筑外景"><option value="city_gate">城门 · city_gate</option><option value="city_wall">城墙 · city_wall</option><option value="house">民居 · house</option><option value="mansion">府邸 · mansion</option><option value="castle">城堡 · castle</option><option value="palace">宫殿 · palace</option><option value="tower">塔楼 · tower</option><option value="temple">寺庙 · temple</option><option value="church">教堂 · church</option><option value="fortress">要塞 · fortress</option><option value="skyscraper">高楼 · skyscraper</option><option value="campus">校园 · campus</option></optgroup>
+<optgroup label="室内空间"><option value="room">房间 · room</option><option value="bedroom">卧室 · bedroom</option><option value="living_room">起居室 · living_room</option><option value="study">书房 · study</option><option value="kitchen">厨房 · kitchen</option><option value="bathroom">浴室 · bathroom</option><option value="dining_room">餐厅内室 · dining_room</option><option value="hall">大厅 · hall</option><option value="corridor">走廊 · corridor</option><option value="staircase">楼梯间 · staircase</option><option value="balcony">阳台 · balcony</option><option value="attic">阁楼 · attic</option><option value="cellar">地下室 · cellar</option><option value="storeroom">储物间 · storeroom</option><option value="warehouse">仓库 · warehouse</option><option value="tent">帐篷内部 · tent</option><option value="tower_interior">塔楼内部 · tower_interior</option><option value="elevator">电梯 · elevator</option><option value="dormitory">宿舍 · dormitory</option></optgroup>
+<optgroup label="商贸与餐饮"><option value="shop">商店 · shop</option><option value="workshop">作坊 · workshop</option><option value="smithy">铁匠铺 · smithy</option><option value="tavern">酒馆 · tavern</option><option value="inn">旅店 · inn</option><option value="restaurant">餐馆 · restaurant</option><option value="cafe">咖啡馆 · cafe</option><option value="teahouse">茶楼 · teahouse</option><option value="mall">商场 · mall</option><option value="supermarket">超市 · supermarket</option><option value="bar">酒吧 · bar</option></optgroup>
+<optgroup label="公共与文教"><option value="guild">公会大厅 · guild</option><option value="library">图书馆 · library</option><option value="hospital">医院 · hospital</option><option value="ward">病房 · ward</option><option value="clinic">诊所 · clinic</option><option value="classroom">教室 · classroom</option><option value="office">办公室 · office</option><option value="meeting_room">会议室 · meeting_room</option><option value="theater">剧院 · theater</option><option value="museum">博物馆 · museum</option><option value="courtroom">法庭 · courtroom</option><option value="police_station">警局 · police_station</option><option value="gym">体育馆 · gym</option><option value="stadium">体育场 · stadium</option><option value="pool">泳池 · pool</option></optgroup>
+<optgroup label="工业与科研"><option value="laboratory">实验室 · laboratory</option><option value="factory">工厂 · factory</option><option value="garage">车库 · garage</option><option value="power_plant">发电站 · power_plant</option><option value="control_room">控制室 · control_room</option><option value="reactor">能源核心 · reactor</option><option value="hangar">机库 · hangar</option><option value="server_room">机房 · server_room</option></optgroup>
+<optgroup label="地下与探险"><option value="dungeon">地城 · dungeon</option><option value="mine">矿井 · mine</option><option value="tunnel">隧道 · tunnel</option><option value="sewer">下水道 · sewer</option><option value="prison">监狱 · prison</option><option value="tomb">墓室 · tomb</option><option value="underground_hall">地下大厅 · underground_hall</option><option value="bunker">地堡 · bunker</option><option value="vault">宝库 · vault</option></optgroup>
+<optgroup label="礼仪与战斗"><option value="altar">祭坛 · altar</option><option value="sanctuary">神殿内部 · sanctuary</option><option value="chapel">礼拜堂 · chapel</option><option value="throne_room">王座大厅 · throne_room</option><option value="barracks">兵营 · barracks</option><option value="training_ground">训练场 · training_ground</option><option value="arena">竞技场 · arena</option><option value="battlefield">战场 · battlefield</option><option value="dojo">武馆 · dojo</option><option value="trench">战壕 · trench</option></optgroup>
+<optgroup label="载具"><option value="carriage">马车内部 · carriage</option><option value="vehicle">汽车内部 · vehicle</option><option value="bus">公交车厢 · bus</option><option value="train">列车内部 · train</option><option value="ship_deck">船舶甲板 · ship_deck</option><option value="ship_cabin">船舱 · ship_cabin</option><option value="aircraft">飞机内部 · aircraft</option><option value="spaceship">飞船内部 · spaceship</option><option value="submarine">潜艇内部 · submarine</option></optgroup>
+<optgroup label="科幻与奇境"><option value="space">太空 · space</option><option value="space_station">空间站 · space_station</option><option value="alien_surface">异星地表 · alien_surface</option><option value="cyberspace">虚拟空间 · cyberspace</option><option value="floating_island">浮空岛 · floating_island</option><option value="abyss">深渊 · abyss</option><option value="void">虚空 · void</option><option value="crystal_cave">水晶洞窟 · crystal_cave</option><option value="lava">熔岩地带 · lava</option><option value="cloud_sea">云海 · cloud_sea</option></optgroup>
+<optgroup label="其他"><option value="unknown" selected>未分类 · unknown</option></optgroup>
 </select></label>
-<input id="custom" hidden placeholder="自定义类型 ID" aria-label="自定义类型 ID">
+<small id="hint">未分类仅自动复用当前画面的背景，不能设为类型默认。</small>
 <label>画面时段<select id="period"><option value="follow">跟随剧情 · 白天</option><option value="base">通用底图</option><option>清晨</option><option>白天</option><option>黄昏</option><option>夜晚</option></select></label>
 <button id="submitPreview" disabled>生成预览</button>
 <button onclick="showPanel('start')">取消</button>
@@ -43,7 +50,7 @@ button{cursor:pointer}button:first-of-type{background:#f3d6a0;color:#18262d}butt
 </main>
 <script>
 const category = document.querySelector('#category')
-const custom = document.querySelector('#custom')
+const hint = document.querySelector('#hint')
 const period = document.querySelector('#period')
 const submitPreview = document.querySelector('#submitPreview')
 const result = document.querySelector('#result')
@@ -59,13 +66,14 @@ function finishPreview(reuse) {
 }
 /** 根据类型和时段更新操作。 */
 function updatePreview() {
-  custom.hidden = category.value !== ':custom'
-  const id = custom.hidden ? category.value : custom.value.trim()
+  const id = category.value
+  hint.hidden = id !== 'unknown'
   const reuse = id === 'street' && ['follow','base'].includes(period.value)
   submitPreview.disabled = !id
   submitPreview.textContent = reuse ? '使用匹配背景' : '生成预览'
   submitPreview.onclick = () => finishPreview(reuse)
 }
 document.querySelector('#generate').oninput = updatePreview
+updatePreview()
 </script>
 </html>

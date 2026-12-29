@@ -1,0 +1,262 @@
+[
+  {
+    "id": "land",
+    "label": "地貌",
+    "types": {
+      "forest": "森林",
+      "bamboo_forest": "竹林",
+      "jungle": "雨林",
+      "grassland": "草原",
+      "plain": "平原",
+      "mountain": "山地",
+      "mountain_peak": "山顶",
+      "valley": "山谷",
+      "cliff": "悬崖",
+      "canyon": "峡谷",
+      "desert": "沙漠",
+      "wasteland": "荒地",
+      "snowfield": "雪原",
+      "glacier": "冰川",
+      "swamp": "沼泽",
+      "volcano": "火山",
+      "cave": "洞穴",
+      "flower_field": "花海",
+      "island": "岛屿"
+    }
+  },
+  {
+    "id": "water",
+    "label": "水域",
+    "types": {
+      "river": "河流",
+      "lakeside": "湖畔",
+      "waterfall": "瀑布",
+      "pond": "池塘",
+      "beach": "沙滩",
+      "coast": "海岸",
+      "sea": "海面",
+      "underwater": "水下",
+      "hot_spring": "温泉",
+      "canal": "运河",
+      "reef": "珊瑚礁"
+    }
+  },
+  {
+    "id": "rural",
+    "label": "乡野",
+    "types": {
+      "farmland": "农田",
+      "orchard": "果园",
+      "pasture": "牧场",
+      "barn": "谷仓",
+      "greenhouse": "温室",
+      "fishing_village": "渔村",
+      "village": "村庄",
+      "camp": "营地"
+    }
+  },
+  {
+    "id": "routes",
+    "label": "道路与交通",
+    "types": {
+      "road": "道路",
+      "forest_path": "林间小路",
+      "mountain_path": "山路",
+      "bridge": "桥梁",
+      "street": "街道",
+      "alley": "小巷",
+      "highway": "公路",
+      "intersection": "路口",
+      "railway": "铁路",
+      "station": "车站",
+      "subway": "地铁站",
+      "airport": "机场",
+      "port": "港口",
+      "pier": "码头",
+      "parking": "停车场"
+    }
+  },
+  {
+    "id": "towns",
+    "label": "聚落与户外",
+    "types": {
+      "town": "城镇",
+      "city": "城市",
+      "square": "广场",
+      "market": "集市",
+      "yard": "庭院",
+      "garden": "花园",
+      "park": "公园",
+      "playground": "游乐场",
+      "cemetery": "墓地",
+      "ruins": "废墟",
+      "rooftop": "屋顶",
+      "construction_site": "工地",
+      "beach_resort": "海滨度假区"
+    }
+  },
+  {
+    "id": "facade",
+    "label": "建筑外景",
+    "types": {
+      "city_gate": "城门",
+      "city_wall": "城墙",
+      "house": "民居",
+      "mansion": "府邸",
+      "castle": "城堡",
+      "palace": "宫殿",
+      "tower": "塔楼",
+      "temple": "寺庙",
+      "church": "教堂",
+      "fortress": "要塞",
+      "skyscraper": "高楼",
+      "campus": "校园"
+    }
+  },
+  {
+    "id": "inside",
+    "label": "室内空间",
+    "types": {
+      "room": "房间",
+      "bedroom": "卧室",
+      "living_room": "起居室",
+      "study": "书房",
+      "kitchen": "厨房",
+      "bathroom": "浴室",
+      "dining_room": "餐厅内室",
+      "hall": "大厅",
+      "corridor": "走廊",
+      "staircase": "楼梯间",
+      "balcony": "阳台",
+      "attic": "阁楼",
+      "cellar": "地下室",
+      "storeroom": "储物间",
+      "warehouse": "仓库",
+      "tent": "帐篷内部",
+      "tower_interior": "塔楼内部",
+      "elevator": "电梯",
+      "dormitory": "宿舍"
+    }
+  },
+  {
+    "id": "trade",
+    "label": "商贸与餐饮",
+    "types": {
+      "shop": "商店",
+      "workshop": "作坊",
+      "smithy": "铁匠铺",
+      "tavern": "酒馆",
+      "inn": "旅店",
+      "restaurant": "餐馆",
+      "cafe": "咖啡馆",
+      "teahouse": "茶楼",
+      "mall": "商场",
+      "supermarket": "超市",
+      "bar": "酒吧"
+    }
+  },
+  {
+    "id": "public",
+    "label": "公共与文教",
+    "types": {
+      "guild": "公会大厅",
+      "library": "图书馆",
+      "hospital": "医院",
+      "ward": "病房",
+      "clinic": "诊所",
+      "classroom": "教室",
+      "office": "办公室",
+      "meeting_room": "会议室",
+      "theater": "剧院",
+      "museum": "博物馆",
+      "courtroom": "法庭",
+      "police_station": "警局",
+      "gym": "体育馆",
+      "stadium": "体育场",
+      "pool": "泳池"
+    }
+  },
+  {
+    "id": "industry",
+    "label": "工业与科研",
+    "types": {
+      "laboratory": "实验室",
+      "factory": "工厂",
+      "garage": "车库",
+      "power_plant": "发电站",
+      "control_room": "控制室",
+      "reactor": "能源核心",
+      "hangar": "机库",
+      "server_room": "机房"
+    }
+  },
+  {
+    "id": "adventure",
+    "label": "地下与探险",
+    "types": {
+      "dungeon": "地城",
+      "mine": "矿井",
+      "tunnel": "隧道",
+      "sewer": "下水道",
+      "prison": "监狱",
+      "tomb": "墓室",
+      "underground_hall": "地下大厅",
+      "bunker": "地堡",
+      "vault": "宝库"
+    }
+  },
+  {
+    "id": "ritual",
+    "label": "礼仪与战斗",
+    "types": {
+      "altar": "祭坛",
+      "sanctuary": "神殿内部",
+      "chapel": "礼拜堂",
+      "throne_room": "王座大厅",
+      "barracks": "兵营",
+      "training_ground": "训练场",
+      "arena": "竞技场",
+      "battlefield": "战场",
+      "dojo": "武馆",
+      "trench": "战壕"
+    }
+  },
+  {
+    "id": "vehicles",
+    "label": "载具",
+    "types": {
+      "carriage": "马车内部",
+      "vehicle": "汽车内部",
+      "bus": "公交车厢",
+      "train": "列车内部",
+      "ship_deck": "船舶甲板",
+      "ship_cabin": "船舱",
+      "aircraft": "飞机内部",
+      "spaceship": "飞船内部",
+      "submarine": "潜艇内部"
+    }
+  },
+  {
+    "id": "fantasy",
+    "label": "科幻与奇境",
+    "types": {
+      "space": "太空",
+      "space_station": "空间站",
+      "alien_surface": "异星地表",
+      "cyberspace": "虚拟空间",
+      "floating_island": "浮空岛",
+      "abyss": "深渊",
+      "void": "虚空",
+      "crystal_cave": "水晶洞窟",
+      "lava": "熔岩地带",
+      "cloud_sea": "云海"
+    }
+  },
+  {
+    "id": "fallback",
+    "label": "其他",
+    "types": {
+      "unknown": "未分类"
+    }
+  }
+]

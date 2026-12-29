@@ -152,29 +152,29 @@ class NarrationOutputReliabilityTests {
         server.verify();
     }
 
-    /** 验证中文分类名的长度边界，越界时仍保留已结算回合的描写和场景 ID。
-     * @param length 模型返回的中文分类名字符数
+    /** 验证描述长度边界，未知分类不影响已结算回合的描写。
+     * @param length 模型返回的环境描述长度
      */
     @ParameterizedTest
-    @ValueSource(ints = {32, 33})
-    void handlesSceneTypeLabelBoundary(int length) {
+    @ValueSource(ints = {320, 321})
+    void handlesSceneDescriptionBoundary(int length) {
         ObjectMapper mapper = new ObjectMapper();
         RestClient.Builder builder = RestClient.builder().baseUrl("https://model.test");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         String label = "巷".repeat(length);
         server.expect(requestTo("https://model.test/chat/completions"))
                 .andExpect(jsonPath("$.messages[0].content").value(allOf(
-                        containsString("typeLabel"), containsString("最多 32 字符"))))
+                        containsString("unknown未分类"), containsString("最多 320 字符"))))
                 .andRespond(modelReply(mapper, """
                         {"narration":"你走下台阶。","action":null,"options":["继续前行"],"updates":{},
-                         "scene":{"type":"dungeon_corridor","typeLabel":"%s","description":"石砌通道"}}
+                         "scene":{"type":"invented","description":"%s"}}
                         """.formatted(label)));
         DefaultNarrationService service = new DefaultNarrationService(
                 new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model"));
 
         NarrativeResponse response = service.describeConfirmedTurnOnce(request(), null);
         assertEquals("你走下台阶。", response.narration());
-        assertEquals(new SceneDescription("dungeon_corridor", length == 32 ? label : null, "石砌通道", false, false, false),
+        assertEquals(length == 320 ? new SceneDescription("unknown", null, label, false, false, false) : null,
                 response.scene());
         server.verify();
     }

@@ -7,6 +7,7 @@ export default defineConfig(({ mode }) => {
     plugins: [vue()],
     server: {
       port: 5173,
+      fs: { allow: ['.', '../src/main/resources/scene-types.json'] },
       proxy: {
         '/api': {
           target: env.VITE_BACKEND_URL || 'http://localhost:8080',

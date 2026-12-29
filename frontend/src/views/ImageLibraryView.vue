@@ -16,13 +16,7 @@ const query = ref('')
 const failed = ref(new Set<string>())
 const preview = ref<HTMLDialogElement>()
 
-/** 仅为浏览归类已知细分类型，保留素材原始绑定和世界书内的显示名。 */
-const displayTypes = new Map([
-  ['guild_hall', 'hall'], ['guildhall', 'hall'], ['chapel_interior', 'hall'],
-  ['tavern_interior', 'hall'], ['stone_cottage', 'room'], ['forest_path', 'forest'],
-  ['mine_entrance', 'mine'],
-])
-const categories = [...sceneTypeGroups, { id: 'custom', label: '自定义场景', types: {} }]
+const categories = sceneTypeGroups
 const groupByType = new Map(sceneTypeGroups.flatMap(group =>
   Object.keys(group.types).map(id => [id, group.id] as const)))
 
@@ -38,12 +32,12 @@ function worldLabel(library: ImageLibrary): string {
 const images = computed(() => libraries.value.flatMap(library => {
   const label = worldLabel(library)
   return library.assets.map(asset => {
-    const id = displayTypes.get(asset.sceneType) ?? asset.sceneType
-    const group = groupByType.get(id) ?? 'custom'
+    const id = groupByType.has(asset.sceneType) ? asset.sceneType : 'unknown'
+    const group = groupByType.get(id) ?? 'fallback'
     const type = sceneTypeLabel(asset.sceneType, library.typeLabels)
     return {
       asset, libraryId: library.id, world: label, group, typeId: id, type,
-      categoryLabel: group === 'custom' ? type : sceneTypeLabel(id),
+      categoryLabel: sceneTypeLabel(id),
       src: libraryImageUrl(library.id, asset.id),
       period: periodLabels[asset.period ?? 'BASE'],
     }
@@ -52,7 +46,7 @@ const images = computed(() => libraries.value.flatMap(library => {
 const groups = computed(() => categories.map(group => {
   const items = images.value.filter(image => image.group === group.id)
   const ids = new Set(items.map(image => image.typeId))
-  const types = group.id === 'custom' ? [...ids].sort() : Object.keys(group.types).filter(id => ids.has(id))
+  const types = Object.keys(group.types).filter(id => ids.has(id))
   return { ...group, count: items.length, ids: types }
 }).filter(group => group.count))
 const typeOptions = computed(() => groups.value.filter(group => !category.value || group.id === category.value))

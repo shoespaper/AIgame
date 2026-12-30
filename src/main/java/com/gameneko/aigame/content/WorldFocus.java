@@ -34,6 +34,15 @@ public record WorldFocus(List<String> genres, List<String> play) {
     /** 玩家可选的玩法。@param id 稳定标识 @param label 展示名 @param hint 说明 */
     public record PlayChoice(String id, String label, String hint) {}
 
+    /** 导入时可选的题材。@param id 稳定标识 @param label 中文名称 */
+    public record GenreChoice(String id, String label) {}
+
+    /** 从指导目录提供题材选项。 */
+    public static List<GenreChoice> genreChoices() {
+        return CATALOGUE.genres().entrySet().stream()
+                .map(entry -> new GenreChoice(entry.getKey(), entry.getValue().label())).toList();
+    }
+
     /** 只公开玩家可见的玩法说明。 */
     public static List<PlayChoice> playChoices() {
         return CATALOGUE.play().entrySet().stream()

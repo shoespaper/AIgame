@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>世界书 · 导入与导出草图</title>
+<style>
+*{box-sizing:border-box}body{color-scheme:dark;margin:6vh auto;width:min(920px,92%);background:#0c1318;color:#edf1ed;font:16px/1.65 "Microsoft YaHei",sans-serif}
+header,nav,footer,article{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,article{justify-content:space-between}nav{border-bottom:1px solid #304047;padding-bottom:18px;margin-bottom:36px}small,p,label{color:#a4b7bb}nav small{margin-left:auto}
+h1,h2,p{margin:0 0 12px}h1{font-size:28px}button,input{font:inherit;border-radius:8px;background:#101c23;border:1px solid #41565b;color:inherit;padding:8px 16px;cursor:pointer}
+button:hover,button[aria-pressed=true],.active{border-color:#dfc184;color:#dfc184}button.gold{background:#dfc184;color:#14212a;font-weight:bold}button:disabled{opacity:.45;cursor:default}
+article,dialog{padding:24px;border:1px solid #304047;border-radius:14px;background:#131e25;margin:14px 0}article div{flex:1;min-width:min(240px,100%);overflow-wrap:anywhere}article p{margin:6px 0;font-size:14px}strong{font-size:20px}
+dialog{margin:auto;width:min(620px,94%);color:inherit}dialog::backdrop{background:#030a10ce}input{display:block;width:100%;cursor:text;margin:6px 0 12px}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto;background:#0c1318;padding:16px;border-radius:8px}
+footer{justify-content:flex-end;margin-top:20px}#notice{color:#8bd9c8}#warn{color:#efc37e}#error{color:#ffa397}#pick{border:1px dashed #607379;padding:28px;text-align:center;border-radius:12px}#pick button{margin:4px}
+[hidden]{display:none!important}.options{display:grid;gap:9px;margin:15px 0}.options button{text-align:left}.options small{display:block}.options button[aria-pressed=true]{background:#302b22}#kind,#formatNote{color:#dfc184}#pick{padding:18px}#pick small{display:block;margin-top:12px}#choose{width:100%;margin:0}#error:empty{display:none}dialog{max-height:92vh}#info{display:block;margin-top:12px}#exportName{overflow-wrap:anywhere}
+fieldset{border:1px solid #41565b;border-radius:10px;margin:12px 0;padding:12px}legend{color:#bbcace;font-size:14px}#genres{display:flex;gap:7px;flex-wrap:wrap}#genres button,#useName{padding:6px 10px;font-size:14px;overflow-wrap:anywhere}#genres button[aria-pressed=true]{background:#332e24}#kind{overflow-wrap:anywhere}pre{max-height:19vh;margin:5px 0}#warn{font-size:14px}
+</style>
+<nav><button id="start">开始游戏</button><button id="manage">世界书管理</button><small>交互草图 · 刷新后重置</small></nav>
+<header><h1 id="heading"></h1><div><button id="custom" disabled>＋ 自定义世界</button> <button class="gold" id="open">导入世界书</button></div></header>
+<p id="hint"></p><p id="notice" role="status"></p><main></main>
+<dialog aria-labelledby="title">
+<h2 id="title">导入世界书</h2>
+<p>支持 MD、TXT 和 AIgame JSON。导入不调用 AI。玩法与规则在开局第二阶段选择。</p>
+<input type="file" accept=".md,.markdown,.txt,.json" id="file" hidden style="display:none">
+<div id="pick"><button id="choose">选择文件</button><small>或试用示例文件</small>
+<button id="example">完整 MD · 同名</button><button id="plain">纯正文 MD</button><button id="text">TXT</button><button id="json">JSON</button><button id="invalid">损坏的文件</button></div>
+<p id="error" role="alert"></p>
+<section hidden>
+<p id="kind"></p>
+<label>世界名称<input id="name" maxlength="200" required></label>
+<button hidden id="useName"></button>
+<fieldset><legend>世界题材 · 可选</legend>
+<div id="genres"></div>
+<small id="info" aria-live="polite"></small>
+</fieldset>
+<small>世界设定 · 原文预览</small><pre tabindex="0"></pre>
+<p id="warn"></p>
+<button id="again">换一份文件</button>
+</section>
+<footer><button id="cancel">取消</button><button class="gold" id="save" disabled>确认导入</button></footer>
+</dialog>
+<dialog id="export" aria-labelledby="exportName">
+<h2 id="exportName"></h2>
+<p>仅导出已保存的内容。分享前请检查剧透和私人信息。</p>
+<div class="options">
+<button data-format="md">Markdown · 推荐<small>完整世界书，适合阅读、修改和分享。</small></button>
+<button data-format="txt">TXT · 仅正文<small>保留正文中的标题符号和换行，省略名称和题材。</small></button>
+<button data-format="json">JSON · 完整数据<small>保留结构化字段，适合备份和程序处理。</small></button>
+</div>
+<p id="formatNote"></p>
+<footer><button id="closeExport">取消</button><button class="gold" id="download">下载</button></footer>
+</dialog>
+<script>
+const $=selector=>document.querySelector(selector)
+const sample={world_name_hint:'雾港来信',world_desc_hint:'每逢退潮，雾港邮局便收到来自七年前的信。\n\n今晚，一名引航员认出了信封上自己的笔迹。他想请你在天亮前找到收件人。',focus:{genres:['fantasy']}}
+const books=new Map([['fog',sample],['isle',{world_name_hint:'风铃岛',world_desc_hint:'岛上的工坊以风声计时。你接手了一家只剩半扇门的钟表铺。',focus:{genres:['fantasy']}}]])
+const labels=new Map(Object.entries({fantasy:'西方奇幻、剑与魔法',cultivation:'仙侠、修真',wuxia:'武侠江湖',contemporary:'当代现实生活',scifi:'科幻、赛博朋克',campus:'校园生活',aftermath:'末世、灾后世界'}))
+let managing=false,selected='fog',added='',pending
+/** 展示示例目录，按标识选择或导出。 */
+function draw(){
+ $('#manage').setAttribute('aria-pressed',managing)
+ $('#start').setAttribute('aria-pressed',!managing)
+ $('#custom').hidden=managing
+ $('#heading').textContent=managing?'世界书管理':'选择世界书'
+ $('#hint').textContent=managing?'导出已保存的世界设定和题材，不含角色或游戏进度。':'导入后会自动选中新世界书，你仍可以更换选择。'
+ $('main').replaceChildren()
+ for(const [id,b] of books){
+  const row=document.createElement('article')
+  row.innerHTML='<div><small></small><br><strong></strong><p></p></div><button></button>'
+  row.querySelector('small').textContent=(id==='fog'?'内置 · 只读':'我的世界书')+(id===added?' · 刚导入':'')+' · '+id.slice(0,8)
+  row.querySelector('small').textContent+=' · '+(b.focus.genres.map(id=>labels.get(id)).join(' / ')||'未指定题材')
+  row.querySelector('strong').textContent=b.world_name_hint
+  row.querySelector('p').textContent=b.world_desc_hint.slice(0,76)
+  const btn=row.querySelector('button')
+  if(managing){btn.textContent='导出';btn.onclick=()=>openExport(id)}
+  else{if(id===selected)row.className='active';btn.textContent=id===selected?'✓ 已选中':'选择';btn.onclick=()=>{selected=id;$('#notice').textContent='';draw()}}
+  $('main').append(row)
+ }
+}
+let exportId,format
+/** 选择下载格式。@param ext 文件扩展名 */
+function chooseFormat(ext){
+ format=ext
+ for(const button of document.querySelectorAll('[data-format]'))button.setAttribute('aria-pressed',button.dataset.format===ext)
+ $('#formatNote').textContent=ext==='txt'?'TXT 只保留正文，再次导入时可手动选择题材。':'完整文件再次导入无需 AI。'
+ $('#download').textContent='下载 .'+ext
+}
+for(const button of document.querySelectorAll('[data-format]'))button.onclick=()=>chooseFormat(button.dataset.format)
+/** 按目录标识打开格式选择。@param id 世界书唯一标识 */
+function openExport(id){
+ exportId=id
+ $('#exportName').textContent='导出「'+books.get(id).world_name_hint+'」'
+ const empty=!books.get(id).world_desc_hint.trim()
+ $('[data-format="txt"]').disabled=empty
+ $('[data-format="txt"] small').textContent=empty?'正文为空，无法导出 TXT。':'保留正文中的标题符号和换行，省略名称和题材。'
+ chooseFormat('md')
+ $('#export').showModal()
+}
+$('#closeExport').onclick=()=>$('#export').close()
+/** 生成带 YAML 文件头的 Markdown。@param book 世界设定 @param v 内容版本 */
+function markdown(book,v){
+ const header={format_version:1,version:v,name:book.world_name_hint,genres:book.focus?.genres??[]}
+ return '---\n'+Object.entries(header).map(([key,value])=>key+': '+JSON.stringify(value)).join('\n')+'\n---\n'+book.world_desc_hint
+}
+$('#download').onclick=()=>{
+ const {contentVersion='1.0',...book}=books.get(exportId)
+ const raw=format==='md'?markdown(book,contentVersion):format==='txt'?book.world_desc_hint:JSON.stringify({_meta:{format_version:1,version:contentVersion},world_setting:book},null,2)
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([raw],{type:({md:'text/markdown',txt:'text/plain',json:'application/json'})[format]+';charset=utf-8'}))
+ a.download=book.world_name_hint.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,80)+'.'+format
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+ $('#export').close()
+}
+/** 解析示例所用的单行 YAML 字段和简单列表。@param raw 文件全文 */
+function parseHeader(raw){
+ const match=/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw)
+ if(!match||!/^format_version:/m.test(match[1])){
+  if(/^---\r?\n/.test(raw)&&/^format_version:/m.test(raw))throw Error('文件头缺少结束分隔行 ---。')
+  return null
+ }
+ const fields=new Map()
+ for(const line of match[1].split(/\r?\n/)){
+  if(!line.trim())continue
+  const item=/^(\w+):\s*(.*?)\s*$/.exec(line)
+  if(!item||fields.has(item[1])||!['format_version','version','name','type','genres','play'].includes(item[1]))throw Error('请检查文件头的字段或重复项。')
+  const [,key,value]=item
+  let parsed=value
+  if(value.startsWith('"')||key==='format_version')parsed=JSON.parse(value)
+  if(value.startsWith('['))parsed=/^\[[\w, -]*\]$/.test(value)?value.slice(1,-1).split(',').map(s=>s.trim()).filter(Boolean):JSON.parse(value)
+  fields.set(key,parsed)
+ }
+ const f=Object.fromEntries(fields)
+ return {_meta:{format_version:f.format_version,version:f.version},world_setting:{world_name_hint:f.name,world_desc_hint:raw.slice(match[0].length),focus:{genres:f.genres??[]}}}
+}
+/** 更新同名提醒和明确的提交动作。 */
+function check(){
+ const name=$('#name').value.trim()
+ const same=[...books.values()].some(b=>b.world_name_hint===name)
+ $('#warn').textContent=!name?'请填写名称。':name.length>200?'名称最多 200 个字符。':same?'已有同名世界书。将另存为新书，原书保持不变。':'将新建一份可编辑的世界书。'
+ $('#save').disabled=!name||!pending||name.length>200
+ $('#save').textContent=managing?'导入到世界书':'导入并选中'
+}
+/** 展示题材顺序，取消主项后自动递补。 */
+function drawGenres(){
+ const ids=pending.focus.genres
+ $('#genres').replaceChildren()
+ for(const [id,label] of labels){
+  const button=document.createElement('button')
+  const pos=ids.indexOf(id)
+  button.setAttribute('aria-pressed',pos>=0)
+  button.textContent=(pos===0?'主 · ':pos===1?'次 · ':'')+label
+  button.disabled=pos<0&&ids.length>=2
+  button.onclick=()=>{
+   if(pos>=0)ids.splice(pos,1)
+   else ids.push(id)
+   drawGenres()
+   $('#genres').querySelector('[data-id="'+id+'"]').focus()
+  }
+  button.dataset.id=id
+  $('#genres').append(button)
+ }
+ $('#info').textContent=['最多选两项，先选主题材。留空时不限定题材。','可再选一个次题材，点击已选项可取消。','已选两项。更换时请先取消一项。'][ids.length]
+}
+/** 清除上次选择和预览。 */
+function reset(){
+ pending=null
+ $('#file').value=''
+ $('#pick').hidden=false
+ $('section').hidden=true
+ $('#error').textContent=''
+ $('#save').disabled=true
+}
+/** 按扩展名加载本地内容。@param filename 文件名 @param raw 解码后的文本 */
+function preview(filename,raw){
+ reset()
+ try{
+  const ext=filename.split('.').pop().toLowerCase()
+  if(!['md','markdown','txt','json'].includes(ext))throw Error('请选择 MD、TXT 或 JSON 文件。')
+  const data=ext==='json'?JSON.parse(raw):ext==='txt'?null:parseHeader(raw)
+  const structured=ext==='json'||data!==null
+  const b=structured?data?.world_setting:null
+  if(structured&&((data?._meta?.format_version??1)!==1||typeof b?.world_desc_hint!=='string'))throw Error('请检查世界书版本与正文。')
+  if(!structured&&!raw.trim())throw Error('未找到正文，请更换文件。')
+  const ids=b?.focus?.genres??[]
+  if(!Array.isArray(ids)||ids.length>2||new Set(ids).size!==ids.length||ids.some(id=>!labels.has(id)))throw Error('题材无效，请检查题材标识、重复项和数量。')
+  pending={world_desc_hint:b?.world_desc_hint??raw,focus:{genres:[...ids]},contentVersion:data?._meta?.version??'1.0'}
+  $('#pick').hidden=true
+  $('section').hidden=false
+  $('#kind').textContent=filename+(ids.length?' · 已预选文件中的题材，可修改':'')
+  $('#name').value=filename.replace(/\.[^.]+$/,'')
+  const original=typeof b?.world_name_hint==='string'?b.world_name_hint.trim():''
+  $('#useName').hidden=!original||original===$('#name').value
+  $('#useName').textContent='使用书内名称「'+original+'」'
+  $('#useName').onclick=()=>{$('#name').value=original;check()}
+  $('pre').textContent=pending.world_desc_hint||'未填写世界设定'
+  $('pre').scrollTop=0
+  drawGenres()
+  check()
+ }catch(e){$('#error').textContent=e instanceof SyntaxError?'文件格式有误，请检查 JSON 或 MD 文件头。':e.message}
+}
+$('#start').onclick=()=>{managing=false;$('#notice').textContent='';draw()}
+$('#manage').onclick=()=>{managing=true;$('#notice').textContent='';draw()}
+$('#open').onclick=()=>{reset();$('dialog').showModal()}
+$('#cancel').onclick=()=>$('dialog').close()
+$('#again').onclick=reset
+$('#choose').onclick=()=>$('#file').click()
+$('#example').onclick=()=>preview('雾港来信.md',markdown(sample,'1.0'))
+$('#plain').onclick=()=>preview('星湖.md','# 星湖\n\n湖上的渔民用星光织网。每到新月，渔获就会消失。')
+$('#text').onclick=()=>preview('长夜城.txt','城中已经七年没有日出。灯匠们掌管着最后一批火种。')
+$('#json').onclick=()=>preview('港口奇闻.json',JSON.stringify({_meta:{format_version:1,version:'1.0'},world_setting:sample}))
+$('#invalid').onclick=()=>preview('损坏.json','{')
+$('#name').oninput=check
+$('#file').onchange=async()=>{
+ const [file]=$('#file').files
+ if(!file)return
+ if(file.size>1048576){reset();$('#error').textContent='文件超过 1 MiB。';return}
+ try{const raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if($('#file').files[0]===file)preview(file.name,raw)}catch{reset();$('#error').textContent='读取失败，请使用 UTF-8 文件。'}
+}
+$('#save').onclick=()=>{
+ added=crypto.randomUUID()
+ books.set(added,{...pending,world_name_hint:$('#name').value.trim()})
+ if(!managing)selected=added
+ $('dialog').close()
+ draw()
+ $('#notice').textContent=managing?'已导入，见下方「刚导入」条目。':'已导入并选中。下一步可选择玩法与规则。'
+ $('.active, main article:last-child')?.scrollIntoView({block:'nearest'})
+}
+draw()
+</script>
+</html>

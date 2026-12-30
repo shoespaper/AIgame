@@ -5,6 +5,8 @@ import MarkdownIt from 'markdown-it'
 import type { CheckedInitialization, CreationProgress, GameCatalog, GameSelection, InitializationField, InitializationFormValues, InitializationSession } from '../api/types'
 import { ApiError, createInitializationSession, loadGameCatalog, validateInitialization } from '../api/client'
 import InitializationFormField from './InitializationFormField.vue'
+import WorldbookTransfer from './WorldbookTransfer.vue'
+import WorldbookTags from './WorldbookTags.vue'
 import NarrationRetryNotice from './NarrationRetryNotice.vue'
 import { useGameStore } from '../stores/game'
 import { useWorldbuildStore } from '../stores/worldbuild'
@@ -13,6 +15,20 @@ const router = useRouter()
 const store = useGameStore()
 const worldbuild = useWorldbuildStore()
 const catalog = ref<GameCatalog | null>(null)
+const transfer = ref<InstanceType<typeof WorldbookTransfer>>()
+const importedId = ref('')
+
+/** 选中新书并保留当前开局步骤。
+ * @param updated 刷新后的目录
+ * @param id 新建世界书标识
+ */
+async function imported(updated: GameCatalog, id: string) {
+  catalog.value = updated
+  selection.worldId = importedId.value = id
+  error.value = ''
+  await nextTick()
+  document.getElementById('choice-' + id)?.scrollIntoView({ block: 'nearest' })
+}
 const step = ref(1)
 const customMode = ref(false)
 const worldChat = ref<HTMLElement | null>(null)
@@ -371,20 +387,26 @@ onMounted(() => { void loadCatalog() })
         <template v-else>
           <div class="onboarding-label">
             选择世界书
-            <button type="button" class="onboarding-secondary" @click="startCustomWorld">＋ 自定义世界</button>
+            <div class="world-buttons">
+              <button type="button" class="onboarding-secondary" @click="startCustomWorld">＋ 自定义世界</button>
+              <button type="button" class="onboarding-secondary" :disabled="!catalog" @click="transfer?.open()">导入世界书</button>
+            </div>
           </div>
+          <WorldbookTransfer v-if="catalog" ref="transfer" :catalog="catalog" select-after @imported="imported" />
           <div class="world-choice-grid">
             <button
               v-for="world in catalog?.worlds || []"
               :key="world.id"
               type="button"
               class="world-choice"
+              :id="'choice-' + world.id"
               :class="{ selected: selection.worldId === world.id }"
               :aria-pressed="selection.worldId === world.id"
               @click="selection.worldId = world.id"
             >
               <span class="choice-check" aria-hidden="true">{{ selection.worldId === world.id ? '✓' : '' }}</span>
               <strong>{{ world.name }}</strong>
+              <WorldbookTags v-if="catalog" :catalog="catalog" :world="world" :fresh="world.id === importedId" />
               <span>{{ world.description }}</span>
             </button>
             <p v-if="catalog && !catalog.worlds.length" class="onboarding-empty">当前没有可用的世界书。</p>

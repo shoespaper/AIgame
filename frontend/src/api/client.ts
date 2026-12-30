@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import type { WorldbookPreview, WorldbookFormat } from './types'
 import type { GmChange, GmOverview, GmQuestion, GmReply } from './types'
 import type { CreationProgress, NarrationStreamEvent, NarrationTurnRequest } from './types'
 import type { ImageJob, ImageLibrary, ImageSettings, ImageSettingsChange, ImageParameterProfile, ImageProtocol, SceneAsset, SceneBackground, SceneBinding, SceneGeneration, SceneSelection } from './types'
@@ -38,7 +39,7 @@ export class ApiError extends Error {
  */
 async function fetchApi(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers)
-  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   let response: Response
   try {
     response = await fetch(`${apiRoot}${path}`, { ...init, headers })
@@ -164,6 +165,33 @@ export function saveSceneBinding(gameId: string, id: string, binding: SceneBindi
 }
 export function health(): Promise<{ status: string }> { return request<{ status: string }>('/health') }
 export function loadGameCatalog(): Promise<GameCatalog> { return request<GameCatalog>('/games/initialization/catalog') }
+
+/** 预览选中的文件。@param file 原始文件 */
+export function previewWorldbook(file: File): Promise<WorldbookPreview> {
+  const body = new FormData()
+  body.append('file', file)
+  return request('/games/initialization/worldbooks/import/preview', { method: 'POST', body })
+}
+
+/** 保存玩家确认的世界书。
+ * @param file 原始文件
+ * @param name 确认的世界名称
+ * @param genres 依主次排列的题材标识
+ */
+export function importWorldbook(file: File, name: string, genres: string[]): Promise<WorldbookResponse> {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('options', new Blob([JSON.stringify({ name, genres })], { type: 'application/json' }))
+  return request('/games/initialization/worldbooks/import', { method: 'POST', body })
+}
+
+/** 下载已保存的世界书。
+ * @param id 世界书稳定标识
+ * @param format 导出扩展名
+ */
+export async function exportWorldbook(id: string, format: WorldbookFormat): Promise<Blob> {
+  return (await fetchApi(`/games/initialization/worldbooks/${encodeURIComponent(id)}/export?format=${format}`)).blob()
+}
 /** 读取单个世界书的完整叙事内容供编辑。
  * @param id 世界书标识
  */

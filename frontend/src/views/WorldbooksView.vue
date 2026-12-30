@@ -1,9 +1,26 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
+import WorldbookTransfer from '../components/WorldbookTransfer.vue'
+import WorldbookTags from '../components/WorldbookTags.vue'
 import { deleteWorldbook, getWorldbook, loadGameCatalog, updateWorldbook } from '../api/client'
 import type { GameCatalog, WorldbookEdit } from '../api/types'
 
 const catalog = ref<GameCatalog | null>(null)
+const transfer = ref<InstanceType<typeof WorldbookTransfer>>()
+const importedId = ref('')
+
+/** 定位刚导入的世界书。
+ * @param updated 已刷新的目录
+ * @param id 新书的稳定标识
+ */
+async function imported(updated: GameCatalog, id: string) {
+  catalog.value = updated
+  importedId.value = id
+  error.value = ''
+  notice.value = '世界书已导入。'
+  await nextTick()
+  document.getElementById('book-' + id)?.scrollIntoView({ block: 'nearest' })
+}
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -52,8 +69,10 @@ onMounted(() => { void load() })
 <template>
   <section class="page-content game-flow worldbooks-page">
     <div class="section-heading">
-      <div><p class="eyebrow">WORLDBOOKS</p><h1>世界书</h1><p class="lede">管理已保存的世界书：编辑叙事设定，或删除不再需要的世界。内置世界书只读。</p></div>
+      <div><p class="eyebrow">WORLDBOOKS</p><h1>世界书</h1><p class="lede">导入、编辑或分享世界设定。内置世界书只读，可导出。</p></div>
+      <button v-if="!editing" class="primary-button" type="button" :disabled="!catalog || busy" @click="transfer?.open()">导入世界书</button>
     </div>
+    <WorldbookTransfer v-if="catalog" ref="transfer" :catalog="catalog" @imported="imported" />
 
     <p v-if="notice" class="success-message" role="status">{{ notice }}</p>
     <p v-if="error" class="form-error" role="alert">{{ error }}</p>
@@ -76,13 +95,15 @@ onMounted(() => { void load() })
     </form>
 
     <div v-else class="save-list">
-      <div v-for="world in catalog?.worlds || []" :key="world.id" class="save-row world-row">
+      <div v-for="world in catalog?.worlds || []" :key="world.id" :id="'book-' + world.id" class="save-row world-row">
         <div class="world-row-main">
           <strong>{{ world.name }}</strong>
-          <small>{{ world.description || '暂无描述' }}</small>
+          <WorldbookTags v-if="catalog" :catalog="catalog" :world="world" :fresh="world.id === importedId" />
+          <small class="world-summary">{{ world.description || '暂无描述' }}</small>
         </div>
         <div class="world-row-actions">
           <span v-if="!world.editable" class="world-builtin">内置 · 只读</span>
+          <button class="secondary-button" type="button" :disabled="busy" @click="transfer?.open(world)">导出</button>
           <button v-if="world.editable" class="secondary-button" type="button" :disabled="busy" @click="startEdit(world.id)">编辑</button>
           <button v-if="world.editable" class="quiet-button" type="button" :disabled="busy" @click="remove(world.id)">删除</button>
         </div>

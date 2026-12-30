@@ -8,12 +8,17 @@ export type InitializationValue =
   | { type: 'object'; value: { [key: string]: JsonValue } }
 export interface GameSelection { worldId: string; engineId: string | null; play: string[] }
 export interface GameCatalog {
-  worlds: { id: string; version: string; name: string; description: string; editable: boolean; defaultPlay: string[] }[]
+  worlds: { id: string; version: string; name: string; description: string; editable: boolean; defaultPlay: string[]; genres: string[] }[]
+  genreChoices: { id: string; label: string }[]
+  maxGenres: number
+  maxWorldbookBytes: number
   engines: { id: string; version: string; displayName: string; description: string }[]
   playChoices: { id: string; label: string; hint: string }[]
   maxPlay: number
 }
 export interface WorldbookResponse { worldbookId: string }
+export interface WorldbookPreview { name: string; descriptionHint: string; genres: string[]; version: string }
+export type WorldbookFormat = 'md' | 'txt' | 'json'
 /** 世界书详情与编辑请求共用的可编辑字段。 */
 export interface WorldbookEdit {
   name: string

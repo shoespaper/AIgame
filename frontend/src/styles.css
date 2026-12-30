@@ -205,6 +205,13 @@ body:has(.creation-shell) { min-height: 100dvh; }
 .world-choice:hover, .engine-choice:hover { border-color: var(--muted); background: var(--surface-raised); }
 .world-choice.selected, .engine-choice.selected { border-color: var(--accent); background: rgba(197, 169, 106, .09); }
 .world-choice strong, .engine-choice strong { padding-right: 22px; font-size: 16px; }
+.world-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.world-summary { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.world-row-main, .world-choice { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .worldbooks-page .world-row, .worldbooks-page .section-heading { flex-direction: column; align-items: stretch; }
+  .worldbooks-page .world-row-actions { flex-wrap: wrap; }
+}
 .world-choice > span:last-child, .engine-choice > span { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.65; }
 .choice-check { position: absolute; top: 18px; right: 16px; width: 19px; height: 19px; border: 1px solid var(--line); border-radius: 50%; text-align: center; line-height: 17px; font-size: 12px; }
 .world-choice.selected .choice-check { background: var(--accent); color: var(--canvas); }

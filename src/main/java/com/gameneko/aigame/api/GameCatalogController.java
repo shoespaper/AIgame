@@ -22,6 +22,16 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /** 提供选世界书和引擎所需的静态目录，不暴露旧的表单 schema 接口。 */
@@ -61,8 +71,53 @@ public final class GameCatalogController {
     public CatalogResponse catalog() {
         return new CatalogResponse(worlds.available().stream().map(book ->
                 new WorldChoice(book.id(), book.version(), book.definition().nameHint(), book.definition().descriptionHint(),
-                        isEditable(book.id()), book.narrative().focus().play())).toList(),
-                engines.available(), WorldFocus.playChoices(), WorldFocus.MAX_PER_GROUP);
+                        isEditable(book.id()), book.narrative().focus().play(), book.narrative().focus().genres())).toList(),
+                engines.available(), WorldFocus.playChoices(), WorldFocus.MAX_PER_GROUP, WorldFocus.genreChoices(), WorldFocus.MAX_PER_GROUP, WorldbookFile.MAX_BYTES);
+    }
+
+    /** 预览导入内容，不改变目录。@param file 原始世界书文件 */
+    @PostMapping("/worldbooks/import/preview")
+    public WorldbookFile preview(@RequestPart("file") MultipartFile file) {
+        return WorldbookFile.read(file);
+    }
+
+    /** 玩家确认的字段。@param name 世界名 @param genres 按主次排列的题材，可为空列表 */
+    public record ImportOptions(String name, List<String> genres) {}
+
+    /** 重验文件，以新身份保存原文和玩家选择。
+     * @param file 玩家预览过的文件
+     * @param options 玩家确认的名称与题材
+     */
+    @PostMapping("/worldbooks/import")
+    public WorldbookResponse importWorldbook(@RequestPart("file") MultipartFile file,
+                                            @RequestPart("options") ImportOptions options) {
+        WorldbookFile source = WorldbookFile.read(file);
+        String name = options.name() == null ? "" : options.name().strip();
+        validateWorldbook("", name, "");
+        WorldFocus focus = WorldbookFile.focus(options.genres());
+        String id = newId("custom_", null);
+        worldbookRepository.save(new WorldbookDefinition(id, source.version(), name, "", "", source.descriptionHint(), focus));
+        return new WorldbookResponse(id);
+    }
+
+    /** 导出已保存的叙事内容。
+     * @param id 目录中的世界书标识
+     * @param format 下载扩展名
+     */
+    @GetMapping("/worldbooks/{id}/export")
+    public ResponseEntity<byte[]> exportWorldbook(@PathVariable String id, @RequestParam String format)
+            throws JsonProcessingException {
+        WorldbookDefinition book = worlds.worldBook(id).narrative();
+        byte[] bytes = WorldbookFile.encode(book, format).getBytes(StandardCharsets.UTF_8);
+        String filename = book.name().replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_") + "." + format;
+        ContentDisposition disposition = ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build();
+        String mime = switch (format) {
+            case "json" -> "application/json";
+            case "md" -> "text/markdown";
+            default -> "text/plain";
+        };
+        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .contentType(MediaType.parseMediaType(mime + ";charset=UTF-8")).body(bytes);
     }
 
     /** 返回单个世界书的完整叙事内容供编辑。
@@ -162,7 +217,8 @@ public final class GameCatalogController {
      * @param templateId 可空的模板标识
      */
     private void validateWorldbook(String type, String name, String templateId) {
-        validateIdentity(type, name);
+        if (!templatesEnabled && (type == null || type.isEmpty())) validateName(name);
+        else validateIdentity(type, name);
         if (templatesEnabled && templateId != null && !templateId.isBlank()
                 && !templates.template(templateId).type().equals(type)) {
             throw GameRequestException.invalid("Template type mismatch");
@@ -177,7 +233,12 @@ public final class GameCatalogController {
         if (!WorldbookDefinition.isValidTypeId(type)) {
             throw GameRequestException.invalid("世界类型须以小写字母开头，使用小写字母、数字、下划线或连字符，共 2 至 64 个字符");
         }
-        if (name == null || name.isBlank() || name.length() > 200) throw GameRequestException.invalid("World name is required (maximum 200 characters)");
+        validateName(name);
+    }
+
+    /** 核对展示名。@param name 世界名称 */
+    private void validateName(String name) {
+        if (name == null || name.isBlank() || name.length() > 200) throw GameRequestException.invalid("世界名称必填且最多 200 个字符。");
     }
 
     /** 生成或校验新内容的安全标识。
@@ -196,10 +257,14 @@ public final class GameCatalogController {
      * @param worlds 可选世界书
      * @param engines 可选引擎
      * @param playChoices 玩法目录
+     * @param genreChoices 题材目录
+     * @param maxGenres 题材数量上限
+     * @param maxWorldbookBytes 导入文件字节上限
      * @param maxPlay 玩法数量上限
      */
     public record CatalogResponse(List<WorldChoice> worlds, List<GameEngineDescriptor> engines,
-                                  List<WorldFocus.PlayChoice> playChoices, int maxPlay) {}
+                                  List<WorldFocus.PlayChoice> playChoices, int maxPlay,
+                                  List<WorldFocus.GenreChoice> genreChoices, int maxGenres, int maxWorldbookBytes) {}
 
     /** 世界书的展示资料。
      * @param id 世界书标识
@@ -207,10 +272,11 @@ public final class GameCatalogController {
      * @param name 展示名称
      * @param description 展示描述
      * @param editable 是否为可编辑删除的自定义世界书
+     * @param genres 按主次排列的题材
      * @param defaultPlay 沿用世界方向时生效的玩法
      */
     public record WorldChoice(String id, String version, String name, String description,
-                              boolean editable, List<String> defaultPlay) {}
+                              boolean editable, List<String> defaultPlay, List<String> genres) {}
 
     /** 自定义世界书提交数据。
      * @param id 可选稳定标识

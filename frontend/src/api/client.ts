@@ -3,7 +3,7 @@ import type { WorldbookPreview, WorldbookFormat } from './types'
 import type { GmChange, GmOverview, GmQuestion, GmReply } from './types'
 import type { CreationProgress, NarrationStreamEvent, NarrationTurnRequest } from './types'
 import type { ImageJob, ImageLibrary, ImageSettings, ImageSettingsChange, ImageParameterProfile, ImageProtocol, SceneAsset, SceneBackground, SceneBinding, SceneGeneration, SceneSelection } from './types'
-import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, RewindResponse, WorldState, NarrativeSettings, SaveContextEntry, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookEdit, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
+import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection, NarrativeResponse, RewindResponse, WorldState, TextProvider, NarrativeSettings, SaveContextEntry, SaveMetadata, InitializationSession, CheckedInitialization, InitializationFormValues, InitializationFinalizeResult, WorldbookEdit, WorldbookResponse, WorldbuildSession, WorldbuildTurn } from './types'
 
 const apiRoot = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
@@ -254,7 +254,21 @@ export function loadSaveContext(gameId: string, signal: AbortSignal): Promise<Sa
   return request(`${gamePath(gameId)}/context`, { signal })
 }
 export function loadWorldProjection(gameId: string): Promise<WorldState> { return request<WorldState>(`${gamePath(gameId)}/save`) }
+/** 创建服务商标识。 */
+export function newProviderId(): Promise<string> {
+  return request('/settings/narrative/id', { method: 'POST' })
+}
+/** 获取当前表单的候选模型。@param provider 服务商配置 */
+export function discoverModels(provider: TextProvider): Promise<string[]> {
+  return request('/settings/narrative/models', { method: 'POST', body: JSON.stringify(provider) })
+}
+/** 检测单个模型。@param provider 服务商配置 @param modelId 上游模型标识 */
+export function checkModel(provider: TextProvider, modelId: string): Promise<void> {
+  return request('/settings/narrative/check', { method: 'POST', body: JSON.stringify({ provider, modelId }) })
+}
+/** 读取脱敏配置。 */
 export function getNarrativeSettings(): Promise<NarrativeSettings> { return request<NarrativeSettings>('/settings/narrative') }
+/** 保存完整目录。@param settings 当前页的目录与用途 */
 export function saveNarrativeSettings(settings: NarrativeSettings): Promise<NarrativeSettings> { return request<NarrativeSettings>('/settings/narrative', { method: 'PUT', body: JSON.stringify(settings) }) }
 export function listGames(): Promise<SaveMetadata[]> { return request<SaveMetadata[]>('/games') }
 /** 加载所选世界和规则对应的角色表单。

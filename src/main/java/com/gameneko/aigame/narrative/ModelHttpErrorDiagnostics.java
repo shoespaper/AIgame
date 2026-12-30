@@ -16,8 +16,9 @@ final class ModelHttpErrorDiagnostics {
     private static final int MAX_ERROR_BODY_BYTES = 16_384;
     private static final List<String> ERROR_CODES = List.of("invalid_request_error", "invalid_parameter",
             "unsupported_value", "model_not_found", "invalid_api_key", "insufficient_quota",
-            "context_length_exceeded", "rate_limit_exceeded", "server_error");
-    private static final List<String> PARAMETERS = List.of("response_format", "messages", "max_tokens", "model");
+            "context_length_exceeded", "rate_limit_exceeded", "server_error", "unsupported_parameter",
+            "authentication_error", "permission_error", "not_found_error", "rate_limit_error", "overloaded_error");
+    private static final List<String> PARAMETERS = List.of("response_format", "messages", "max_tokens", "max_completion_tokens", "model");
     private static final Pattern REQUEST_ID = Pattern.compile(
             "(?:req_[0-9a-fA-F]{16,64}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})");
 
@@ -35,6 +36,7 @@ final class ModelHttpErrorDiagnostics {
                                        String format, String system, String user) {
         JsonNode error = errorObject(mapper, exception.getResponseBodyAsByteArray());
         String code = allowed(error.path("code").textValue(), ERROR_CODES);
+        if (code == null) code = allowed(error.path("type").textValue(), ERROR_CODES);
         String parameter = allowed(error.path("param").textValue(), PARAMETERS);
         String message = error.path("message").asText("").toLowerCase(Locale.ROOT);
         HttpHeaders headers = exception.getResponseHeaders();

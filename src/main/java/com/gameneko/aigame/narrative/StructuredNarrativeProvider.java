@@ -17,7 +17,9 @@ import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.gameneko.aigame.engine.InitializationValue;
 import com.gameneko.aigame.narrative.prompt.PromptText;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.http.ResponseEntity;
+import com.gameneko.aigame.application.NarrativeRuntimeSettingsService.Model;
+import com.gameneko.aigame.application.NarrativeRuntimeSettingsService.Protocol;
+import com.gameneko.aigame.application.NarrativeRuntimeSettingsService.TokenField;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
@@ -33,14 +35,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** OpenAI Chat Completions 兼容服务的结构化叙事适配器，带瞬时错误重试、截断自动扩容与明确失败。 */
-public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvider, ModelJsonProvider {
+/** 跨协议的结构化叙事适配器，带瞬时错误重试、截断自动扩容与明确失败。 */
+public final class StructuredNarrativeProvider implements NarrativeProvider, ModelJsonProvider {
     private static final int MAX_ATTEMPTS = 3;
     private static final int MAX_CORRECTIONS = 2;
     private static final String CORRECTION_INSTRUCTION = NarrativeProviderConfiguration.SCHEMA_DESCRIPTION + "\n\n" + PromptText.FORMAT.text();
     private static final List<String> LOG_FIELDS = List.of("narration", "action", "options", "updates",
             "draft", "reply", "status", "issues", "type", "value", "target", "arguments", "name");
-    private final RestClient client;
+    private final ModelTransport transport;
     private final ObjectMapper objectMapper;
     private final String model;
     private final int maxTokens;
@@ -51,7 +53,7 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
      * @param objectMapper 用于编码请求和解码响应的 JSON 映射器
      * @param model 外部叙事服务使用的模型标识
      */
-    public OpenAiCompatibleNarrativeProvider(RestClient client, ObjectMapper objectMapper, String model) {
+    public StructuredNarrativeProvider(RestClient client, ObjectMapper objectMapper, String model) {
         this(client, objectMapper, model, NarrativeRuntimeSettingsService.DEFAULT_MAX_TOKENS);
     }
 
@@ -62,11 +64,19 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
      * @param model 外部叙事服务使用的模型标识
      * @param maxTokens 首轮请求的输出 token 上限，输出被截断时按倍数扩容
      */
-    public OpenAiCompatibleNarrativeProvider(RestClient client, ObjectMapper objectMapper, String model, int maxTokens) {
-        this.client = client;
-        this.objectMapper = objectMapper;
-        this.model = model;
-        this.maxTokens = Math.max(NarrativeRuntimeSettingsService.MIN_ALLOWED_MAX_TOKENS, maxTokens);
+    public StructuredNarrativeProvider(RestClient client, ObjectMapper objectMapper, String model, int maxTokens) {
+        this(new ModelTransport(client, objectMapper, null, Protocol.OPENAI_CHAT,
+                new Model(model, maxTokens, TokenField.max_tokens, true)));
+    }
+
+    /** 共用各协议的校验、日志和重试逻辑。
+     * @param transport 已绑定模型的单次通信适配器
+     */
+    StructuredNarrativeProvider(ModelTransport transport) {
+        this.transport = transport;
+        this.objectMapper = transport.mapper();
+        this.model = transport.model().id();
+        this.maxTokens = transport.model().maxTokens();
     }
 
     /**
@@ -196,7 +206,9 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
      * @param <T> 业务响应类型
      */
     private <T> T complete(String stage, ModelOperation<T> operation, Function<T, String> actionType, int attempts) {
-        DiagnosticLog.ModelCall modelCall = DiagnosticLog.modelCall(stage, NarrativeProviderConfiguration.JSON_OBJECT_FORMAT);
+        DiagnosticLog.ModelCall modelCall = DiagnosticLog.modelCall(stage,
+                transport.model().jsonObject() ? NarrativeProviderConfiguration.JSON_OBJECT_FORMAT : "prompt_json",
+                transport.providerId(), transport.protocol().name(), transport.model().tokenField().name());
         int budget = maxTokens;
         for (int attempt = 1; ; attempt++) {
             CallAttempt call = new CallAttempt(modelCall, attempt, budget, System.nanoTime());
@@ -248,22 +260,17 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
     private String request(String system, String user, CallAttempt call) {
         call.systemMessage = NarrativeProviderConfiguration.jsonModeSystemMessage(system);
         call.userMessage = user;
-        ChatRequest request = new ChatRequest(model, List.of(
-                new ChatMessage("system", call.systemMessage), new ChatMessage("user", call.userMessage)), call.budget,
-                NarrativeProviderConfiguration.jsonObjectResponseFormat(objectMapper));
-        ChatResponse response;
+        ModelTransport.Reply response;
         long upstreamStarted = System.nanoTime();
         try {
-            ResponseEntity<ChatResponse> upstream = client.post().uri("/chat/completions").body(request)
-                    .retrieve().toEntity(ChatResponse.class);
-            call.status = upstream.getStatusCode().value();
-            response = upstream.getBody();
+            response = transport.send(call.systemMessage, call.userMessage, call.budget);
+            call.status = response.status();
         } catch (RestClientResponseException exception) {
             call.status = exception.getStatusCode().value();
             call.upstreamError = ModelHttpErrorDiagnostics.classify(objectMapper, exception, call.modelCall.format(),
                     call.systemMessage, call.userMessage);
             boolean retryable = call.status == 429 || call.status >= 500;
-            throw call.failure("模型服务返回 HTTP " + call.status, retryable, exception,
+            throw call.failure("模型服务返回 HTTP " + call.status, retryable, null,
                     call.status == 429 ? "rate_limited" : "upstream_http_error");
         } catch (ResourceAccessException exception) {
             Throwable cause = exception.getMostSpecificCause();
@@ -276,23 +283,24 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
             DiagnosticLog.modelUpstream(call.modelCall, call.number, call.status,
                     TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - upstreamStarted));
         }
-        if (response != null) call.usage = response.usage();
-        if (response == null || response.choices() == null || response.choices().isEmpty()
-                || response.choices().getFirst() == null || response.choices().getFirst().message() == null) {
+        call.reply = response;
+        call.modelResponse = response.content();
+        call.modelRefusal = response.refusal();
+        boolean messages = transport.protocol() == Protocol.ANTHROPIC;
+        if ("length".equals(response.stop()) || "max_tokens".equals(response.stop())) {
+            throw call.failure((messages ? "stop_reason=max_tokens" : "finish_reason=length")
+                    + "，本次请求 " + transport.model().tokenField() + "=" + call.budget
+                    + "，服务端实际输出 " + (response.output() == null ? "未知" : response.output()) + " tokens",
+                    false, null, "output_truncated");
+        }
+        if ((call.modelRefusal != null && !call.modelRefusal.isBlank()) || "content_filter".equals(response.stop())) {
+            throw call.failure("模型拒绝了本次请求", false, null, "model_refusal");
+        }
+        if (response.stop() == null && call.modelResponse == null) {
             throw call.failure("模型服务未返回有效候选结果", false, null, "missing_choice");
         }
-        Choice choice = response.choices().getFirst();
-        call.modelResponse = choice.message().content();
-        call.modelRefusal = choice.message().refusal();
-        if ("length".equals(choice.finish_reason())) {
-            throw call.failure("finish_reason=length，本次请求 max_tokens=" + call.budget
-                    + "，服务端实际输出 " + completionTokens(response) + " tokens", false, null, "output_truncated");
-        }
-        if (!"stop".equals(choice.finish_reason())) {
+        if (!(messages ? "end_turn" : "stop").equals(response.stop())) {
             throw call.failure("模型未完整生成结果", false, null, "incomplete_output");
-        }
-        if (call.modelRefusal != null && !call.modelRefusal.isBlank()) {
-            throw call.failure("模型拒绝了本次请求", false, null, "model_refusal");
         }
         String content = call.modelResponse;
         if (content == null || content.isBlank()) throw call.failure("模型返回了空内容", false, null, "empty_output");
@@ -315,10 +323,11 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
      * @param actionType 可空的模型提议动作类型
      */
     private DiagnosticLog.ModelAttempt metrics(CallAttempt call, String actionType) {
-        Usage usage = call.usage;
+        ModelTransport.Reply usage = call.reply;
         return new DiagnosticLog.ModelAttempt(model, call.number, call.status, call.budget,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - call.started),
-                usage == null ? null : usage.prompt_tokens(), usage == null ? null : usage.completion_tokens(), actionType,
+                usage == null ? null : usage.input(), usage == null ? null : usage.output(), actionType,
+                usage == null ? null : usage.stop(),
                 call.systemMessage, call.userMessage, call.modelResponse, call.modelRefusal,
                 call.modelCall, call.upstreamError, call.outputError);
     }
@@ -483,16 +492,6 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
         return text.substring(start, end + 1).trim();
     }
 
-    /**
-     * 读取响应中的实际输出 token 数，服务端未返回用量时以未知标记代替。
-     * @param response 模型返回的完整响应体
-     * @return 实际输出 token 数的可读文本
-     */
-    private static String completionTokens(ChatResponse response) {
-        return response.usage() == null || response.usage().completion_tokens() == null
-                ? "未知" : String.valueOf(response.usage().completion_tokens());
-    }
-
     /** 计算第 attempt 次尝试后的退避毫秒数。 */
     /** @param attempt 当前尝试次数（从 1 开始） */
     private static long backoffMillis(int attempt) {
@@ -535,7 +534,7 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
         private final int budget;
         private final long started;
         private Integer status;
-        private Usage usage;
+        private ModelTransport.Reply reply;
         private String systemMessage;
         private String userMessage;
         private String modelResponse;
@@ -612,18 +611,6 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
             this.upstreamStatus = upstreamStatus;
         }
     }
-    /** Chat Completions 请求体。 */
-    private record ChatRequest(String model, List<ChatMessage> messages, int max_tokens, JsonNode response_format) {}
-    /** Chat Completions 消息。 */
-    private record ChatMessage(String role, String content) {}
-    /** Chat Completions 响应体。 */
-    private record ChatResponse(List<Choice> choices, Usage usage) {}
-    /** 服务端返回的 token 用量。 */
-    private record Usage(Integer prompt_tokens, Integer completion_tokens) {}
-    /** 模型返回的候选结果。 */
-    private record Choice(CompletionMessage message, String finish_reason) {}
-    /** 外部服务返回的消息内容和拒绝标记。 */
-    private record CompletionMessage(String content, String refusal) {}
     /** 结构化输出的根 DTO。 */
     @JsonIgnoreProperties("scene")
     record WireResponse(String narration, IntentWire action, List<String> options,

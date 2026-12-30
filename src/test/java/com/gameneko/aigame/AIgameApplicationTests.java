@@ -22,7 +22,7 @@ import com.gameneko.aigame.narrative.NarrativeProviderException;
 import com.gameneko.aigame.narrative.NarrativeResponse;
 import com.gameneko.aigame.narrative.SceneDescription;
 import com.gameneko.aigame.narrative.NarrativeSnapshot;
-import com.gameneko.aigame.narrative.OpenAiCompatibleNarrativeProvider;
+import com.gameneko.aigame.narrative.StructuredNarrativeProvider;
 import com.gameneko.aigame.persistence.ConfirmedTemplateRegistry;
 import com.gameneko.aigame.rulesets.ap.ApItem;
 import com.gameneko.aigame.rulesets.ap.ApRulesetRuntime.ApState;
@@ -855,7 +855,7 @@ class AIgameApplicationTests {
                  "updates":{"location":{"type":"text","value":"长灯镇"},"region":{"type":"text","value":"北境"},
                             "scene":{"type":"town","description":"雨中的石街"}}}
                 """), APPLICATION_JSON));
-        OpenAiCompatibleNarrativeProvider wireProvider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-opening");
+        StructuredNarrativeProvider wireProvider = new StructuredNarrativeProvider(builder.build(), mapper, "test-opening");
         when(narrativeProvider.respond(any())).thenAnswer(call -> wireProvider.respond(call.getArgument(0)));
         List<String> selectedPlay = List.of("mystery", "daily");
         GameInitializationFlow.StartedSession session = initialization.start(new GameSelection("cinder_continent", null, selectedPlay));

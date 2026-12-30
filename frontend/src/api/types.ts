@@ -87,7 +87,34 @@ export interface CharacterProfile { name: string; age: number; gender: string; b
 export interface GameInstanceResponse { gameId: string; worldId: string; contentVersion: string; rulesetId: string | null; rulesetVersion: string | null; lifecycle: Lifecycle; revision: number; world: WorldState; character: CharacterProfile; rulesetState: { [key: string]: JsonValue } | null; confirmedEvents: EngineConfirmedEvent[]; actionChoices: EngineActionChoice[]; history?: PlayHistory }
 /** 后端错误响应的提示、稳定错误码和可选请求 ID。 */
 export interface ApiErrorPayload { error?: string; code?: string; requestId?: string }
-export interface NarrativeSettings { apiKey: string; enabled: boolean; baseUrl: string; model: string; maxTokens: number }
+/** 文字模型的上游参数。 */
+export interface TextModel {
+  id: string
+  maxTokens: number
+  tokenField: 'max_tokens' | 'max_completion_tokens'
+  jsonObject: boolean
+}
+/** 服务商目录，密钥只在编辑时传入。 */
+export interface TextProvider {
+  id: string
+  name: string
+  protocol: 'OPENAI_CHAT' | 'ANTHROPIC'
+  baseUrl: string
+  models: TextModel[]
+  keyConfigured: boolean
+  apiKey?: string
+  clearKey: boolean
+}
+/** 按服务商和上游标识定位具体模型。 */
+export interface ModelBinding { providerId: string; modelId: string }
+export interface NarrativeSettings {
+  enabled: boolean
+  providers: TextProvider[]
+  defaultBinding: ModelBinding | null
+  judgeBinding: ModelBinding | null
+  revision: string | null
+  requiresSetup: boolean
+}
 
 /** 玩家可选的生图服务协议。 */
 export type ImageProtocol = 'OPENAI' | 'VOLCENGINE_ARK'

@@ -21,7 +21,7 @@ public final class WorldDraftModel {
     private static final int MAX_NAME = 200;
     private static final int MAX_DRAFT_CHARACTERS = 4096;
     private static final String GENERATION_STAGE = "world_draft_generation";
-    private static final String JUDGE_STAGE = "world_draft_judge";
+    static final String JUDGE_STAGE = "world_draft_judge";
     private static final String IDENTIFY_STAGE = "world_draft_identify";
     private static final String FOCUS_STAGE = "world_draft_focus";
     private static final String FOCUS = PromptText.FOCUS.text().formatted(WorldFocus.MAX_PER_GROUP, WorldFocus.choices());

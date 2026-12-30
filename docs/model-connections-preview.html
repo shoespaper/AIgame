@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文字模型 · 设置预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ee;color:#223c37;font:15px/1.65 system-ui,"Microsoft Yahei",sans-serif}main{max-width:960px;margin:6vh auto;padding:0 20px}small,p{color:#63726e}header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}h1{margin:5px 0;font: bold 32px serif}h2{font-size:18px;margin:0 0 14px}article,aside{background:white;border:1px solid #dedfd7;border-radius:16px;padding:24px}section{display:grid;grid-template-columns:1fr 2fr;gap:16px;margin:20px 0}button,select,input{border:1px solid #cdd6cf;background:white;color:inherit;font:inherit;padding:10px 14px;border-radius:9px;max-width:100%}button,select{cursor:pointer}select,input,aside button{width:100%}aside button{text-align:left;margin-bottom:10px}aside small{display:block;overflow-wrap:anywhere}button:hover,[aria-pressed=true]{background:#ecf6ed;border-color:#44826d}button.primary{background:#175947;color:white}label{display:block;margin:12px 0;font-weight:600}select,input{margin-top:4px;font-weight:400}.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}output{display:block;background:#f5f4ed;padding:12px;border-radius:8px;margin:12px 0}strong{color:#996323}footer{margin:20px 0} @media(max-width:680px){section,.pair{grid-template-columns:1fr;gap:8px}article,aside{padding:16px}}
+</style>
+<main><header><div><small>AI GAME　 /　 模型配置</small><h1>文字模型</h1></div><strong>交互草图 · 不联网 · 刷新重置</strong></header>
+<section><aside><h2>服务商</h2><div id="list"></div><button id="add">＋ 新增连接</button><p>本草图先暂存当前服务，再分配用途。正式版保留多服务草稿，统一提交。</p></aside>
+<article><h2>连接详情</h2><form id="edit">
+<div class="pair"><label>服务商名称<input id="titleField" required></label><label>服务预设<select id="preset"><option>DeepSeek</option><option>OpenAI</option><option>硅基流动</option><option>OpenRouter</option><option>本机 Ollama</option><option>本机 LM Studio</option><option>自定义兼容服务</option><option>Claude 原生</option></select></label></div>
+<small id="protocol"></small>
+<label>服务地址<input id="url" type="url" required></label>
+<label>API Key<input id="keyField" type="password" autocomplete="off" disabled placeholder="草图禁用密钥输入"></label><small id="auth"></small>
+<div class="pair"><label>模型 ID（逗号分隔）<input id="model" required><button type="button" id="discover">模拟获取模型列表</button></label><label>首轮输出上限<input id="limit" type="number" min="256" max="65536" required></label></div>
+<label>待检测模型<select id="targetModel" required></select></label><div class="pair" id="chatFields"><label>预算字段<select><option>max_tokens</option><option>max_completion_tokens</option></select></label><label>输出模式<select><option>请求 JSON 模式</option><option>仅提示约束</option></select></label></div><label>模拟检测情形<select id="scenario"><option value="ok">返回符合约定的 JSON</option><option value="text">服务可达，返回普通文本</option><option value="auth">鉴权失败</option><option value="cut">输出被截断</option></select></label>
+<output id="result" aria-live="polite"></output>
+<header><button type="button" id="check">模拟检测</button><button class="primary">暂存连接</button></header></form></article></section>
+<article><h2>用途分配</h2><div class="pair"><label>默认 GM<select id="gm"></select></label><label>世界草案验收 · Judge<select id="judge"></select></label></div>
+<small>Judge 始终独立调用。指定其他服务时，该服务会收到验收所需的世界资料。</small>
+<footer><span id="appliedInfo" role="status"></span><button class="primary" id="apply">保存全部配置</button></footer></article>
+<p>所有模型名及结果均为演示。正式检测会发出一次短请求，可能计费，不包含游戏资料。</p></main>
+<script>
+const connections=new Map([['cloud',{label:'云端主力',service:'DeepSeek',base:'https://api.deepseek.com',modelId:'story-demo, review-demo',tokens:4096}],['local',{label:'本地试用',service:'本机 Ollama',base:'http://localhost:11434/v1',modelId:'local-demo',tokens:2048}]])
+let current='cloud',active=JSON.stringify(['cloud','story-demo']),review=''
+/** 根据连接标识载入编辑内容。@param id 稳定连接标识，空串表示新建 */
+function selectConnection(id){
+ current=id
+ const data=connections.get(id)
+ titleField.value=data?.label??''
+ preset.value=data?.service??'自定义兼容服务'
+ url.value=data?.base??''
+ model.value=data?.modelId??''
+ limit.value=data?.tokens??2048
+ refresh()
+ renderList()
+}
+/** 去重并清理手填的模型名。@param raw 逗号分隔的模型标识 */
+function modelNames(raw){return [...new Set(raw.split(/[,，]/).map(v=>v.trim()).filter(Boolean))]}
+/** 查询用途绑定的显示名称。@param ref 服务商及模型的组合标识 */
+function describe(ref){
+ const [id,name]=JSON.parse(ref)
+ return connections.get(id).label+' / '+name
+}
+discover.onclick=()=>{
+ model.value=modelNames(model.value+', story-demo, review-demo').join(', ')
+ refresh()
+ result.textContent='已合并示例列表，保留手填项。可编辑后保存。'
+}
+/** 更新协议说明及检测状态。 */
+function refresh(){
+ const prior=targetModel.value
+ targetModel.replaceChildren()
+ for(const name of modelNames(model.value))targetModel.add(new Option(name,name))
+ if(modelNames(model.value).includes(prior))targetModel.value=prior
+ chatFields.style.display=preset.value==='Claude 原生'?'none':'grid'
+ protocol.textContent=preset.value==='Claude 原生'?'Anthropic Messages · 提示约束':'OpenAI Chat Completions'
+ auth.textContent=preset.value.startsWith('本机 ')?'本机服务可免密钥':connections.get(current)?.base===url.value&&connections.get(current)?.service===preset.value?'已配置 · 留空沿用':'请为新地址单独配置密钥'
+ result.textContent='当前编辑内容尚未检测'
+}
+/** 判断用途是否引用该服务。@param ref 组合标识 @param id 服务商标识 */
+function boundTo(ref,id){const [providerId]=JSON.parse(ref);return providerId===id}
+/** 重绘连接列表及已生效的用途。 */
+function renderList(){
+ list.replaceChildren()
+ gm.replaceChildren()
+ judge.replaceChildren(new Option('跟随默认 GM',''))
+ for(const [id,data] of connections){
+ const b=document.createElement('button'),s=document.createElement('small')
+ b.textContent=data.label
+ s.textContent=(boundTo(active,id)?'默认 GM · ':'')+(review&&boundTo(review,id)?'Judge · ':'')+data.modelId
+ b.append(s)
+ b.setAttribute('aria-pressed',String(current===id))
+ b.onclick=()=>selectConnection(id)
+ list.append(b)
+ for(const modelName of modelNames(data.modelId)){
+ const ref=JSON.stringify([id,modelName])
+ const name=data.label+' / '+modelName+' · '+id
+ gm.add(new Option(name,ref))
+ judge.add(new Option(name,ref))
+ }
+ }
+ gm.value=active
+ judge.value=review
+ appliedInfo.textContent='已应用　GM '+describe(active)+' · Judge '+(review?describe(review):'跟随 GM')
+}
+add.onclick=()=>selectConnection('')
+preset.onchange=()=>{
+ url.value=({'OpenAI':'https://api.openai.com/v1','硅基流动':'https://api.siliconflow.cn/v1','OpenRouter':'https://openrouter.ai/api/v1','DeepSeek':'https://api.deepseek.com','本机 LM Studio':'http://127.0.0.1:1234/v1','本机 Ollama':'http://localhost:11434/v1','Claude 原生':'https://api.anthropic.com/v1'})[preset.value]??''
+ model.value=''
+ refresh()
+}
+edit.oninput=refresh
+check.onclick=()=>{
+ if(edit.reportValidity())result.textContent=targetModel.value+' · '+{ok:'样例通过 · 尚未验证实际 GM 表现',text:'JSON 校验失败 · 请核对模型的结构化输出支持',auth:'鉴权失败 · 请核对地址与密钥',cut:'输出截断 · 请检查输出上限'}[scenario.value]
+}
+/** 将演示连接存入页面内存。@param event 表单提交事件 */
+function saveConnection(event){
+ event.preventDefault()
+ for(const ref of [active,review].filter(Boolean)){
+ const [id,name]=JSON.parse(ref)
+ if(id===current&&!modelNames(model.value).includes(name)){
+ result.textContent='请先在用途分配中更换已引用的模型 '+name
+ return
+ }
+ }
+ current=current||crypto.randomUUID()
+ connections.set(current,{label:titleField.value,service:preset.value,base:url.value,modelId:model.value,tokens:limit.value})
+ renderList()
+ result.textContent='已保存到演示页面 · 用途以已应用的分配为准'
+}
+edit.onsubmit=saveConnection
+apply.onclick=()=>{active=gm.value;review=judge.value;renderList()}
+selectConnection(active)
+</script></html>

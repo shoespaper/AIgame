@@ -1,5 +1,6 @@
 package com.gameneko.aigame.api;
 
+import com.gameneko.aigame.application.ModelSettingsScope;
 import com.gameneko.aigame.application.GameRequestException;
 import com.gameneko.aigame.application.NarrativeApplicationService;
 import com.gameneko.aigame.application.NarrativeApplicationService.AttemptFailure;
@@ -80,7 +81,7 @@ public final class NarrationStreamController {
         String requestId = MDC.get(RequestLoggingFilter.REQUEST_ID);
         DiagnosticLog.stream(gameId, turnId, owner ? "owner" : attached.result().isDone() ? "replay" : "attached", null, null);
         if (owner) {
-            Thread.startVirtualThread(() -> DiagnosticLog.withAsyncModelCalls(() -> execute(key, attached, stream, requestId)));
+            Thread.startVirtualThread(ModelSettingsScope.capture(() -> DiagnosticLog.withAsyncModelCalls(() -> execute(key, attached, stream, requestId))));
         } else {
             attached.result().thenAccept(event -> finish(key, stream, event, requestId));
         }

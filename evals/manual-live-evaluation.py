@@ -90,7 +90,7 @@ def prepare():
     worlds = {
         "stone": ("石桥边镇", "北方山口下的灰石镇，生活靠采石与驿道运输。主角林舟二十四岁，会使短剑，刚结束一段行旅，在镇上找活。熟识的守备队员乔里在礼拜堂前等他，队长担心上游旧哨塔两个守夜人失联，愿请人走一趟带回可靠消息。镇上医师阿岑卖草药和解毒剂，铁匠何叔愿教基础架挡，行脚修士懂得简单自愈术。北面路旁有普通野兽，旧采石场偶有带毒生物。补给由队长按进展发放，付酬要完成实际任务。开局在林舟住处的门口，乔里来敲门，玩家自己决定去向。"),
         "reed": ("苇港渡镇", "南方泽地中的芦汀港，生活靠渡运、修船与药草。主角林舟二十四岁，会使短剑，是刚到码头的旅人。摆渡人阿芦要找一名能到旧水闸查看通行情况的帮手，确认路线后愿付报酬。码头药师杜衡卖疗伤药和解毒剂，船匠傅婶懂得实用架挡，游方医者会自愈术。堤岸上有护巢野兽，废船湾偶见毒物，河港官员按实际差事发放口粮。林舟从码头的旅店门外开局，阿芦过来问他是否愿意谈谈。人物没有听说过北方灰石镇的那桩失踪。")}
-    manifest = {"created": datetime.now().astimezone().isoformat(), "model": read(ROOT / "data/narrative-settings.json")["model"],
+    manifest = {"created": datetime.now().astimezone().isoformat(), "model": read(ROOT / "data/narrative-settings.json")["defaultBinding"]["modelId"],
                 "expectedRuns": 12, "minimumTurnsPerRun": 60, "services": {}, "runs": {}}
     for mode in ("on", "off"):
         folder = OUT / mode

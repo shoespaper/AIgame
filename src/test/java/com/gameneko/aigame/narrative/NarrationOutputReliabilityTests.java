@@ -1,5 +1,6 @@
 package com.gameneko.aigame.narrative;
 
+import com.gameneko.aigame.application.NarrativeRuntimeSettingsService.Model;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -51,7 +52,7 @@ class NarrationOutputReliabilityTests {
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("https://model.test/chat/completions"))
                 .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
-        OpenAiCompatibleNarrativeProvider provider = new OpenAiCompatibleNarrativeProvider(builder.build(),
+        StructuredNarrativeProvider provider = new StructuredNarrativeProvider(builder.build(),
                 new ObjectMapper(), "test-model");
         NarrativePrompt single = new NarrativePrompt("生成叙事", "观察四周", request().snapshot(), "zh-CN", List.of(), false, true);
 
@@ -68,7 +69,7 @@ class NarrationOutputReliabilityTests {
         RestClient.Builder builder = RestClient.builder().baseUrl("https://model.test");
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         server.expect(requestTo("https://model.test/chat/completions")).andRespond(modelReply(mapper, "  \n"));
-        OpenAiCompatibleNarrativeProvider provider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model");
+        StructuredNarrativeProvider provider = new StructuredNarrativeProvider(builder.build(), mapper, "test-model");
 
         NarrativeProviderException failure = assertThrows(NarrativeProviderException.class,
                 () -> provider.completeJsonOnce("world_draft_generation", "返回草案 JSON", "{}"));
@@ -86,7 +87,7 @@ class NarrationOutputReliabilityTests {
         server.expect(requestTo("https://model.test/chat/completions")).andRespond(modelReply(mapper, """
                 {"narration":"","action":null,"options":[],"updates":{"template":{"type":"text","value":"{}"}}}
                 """));
-        OpenAiCompatibleNarrativeProvider provider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model");
+        StructuredNarrativeProvider provider = new StructuredNarrativeProvider(builder.build(), mapper, "test-model");
         NarrativePrompt prompt = new NarrativePrompt("返回模板提案", "", request().snapshot(), "zh-CN", List.of(), false, true);
 
         assertEquals(new InitializationValue.Text("{}"), provider.respond(prompt).updates().get("template"));
@@ -119,7 +120,7 @@ class NarrationOutputReliabilityTests {
                 .andExpect(jsonPath("$.messages[1].content").value(allOf(
                         containsString("历史正文"), containsString("已确认结果"), not(containsString("上轮建议")))))
                 .andRespond(modelReply(mapper, reply));
-        OpenAiCompatibleNarrativeProvider provider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model");
+        StructuredNarrativeProvider provider = new StructuredNarrativeProvider(builder.build(), mapper, "test-model");
         List<NarrativeRequest.ConversationMessage> history = List.of(
                 new NarrativeRequest.ConversationMessage("player", "询问", false, List.of(), List.of("已确认结果")),
                 new NarrativeRequest.ConversationMessage("gm", "历史正文", false, List.of("上轮建议"), List.of()));
@@ -145,7 +146,7 @@ class NarrationOutputReliabilityTests {
                 .andRespond(modelReply(mapper, """
                         {"narration":"玛拉把登记簿推给你。","action":null,"options":["看看登记簿"],"updates":{}}
                         """));
-        OpenAiCompatibleNarrativeProvider provider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model");
+        StructuredNarrativeProvider provider = new StructuredNarrativeProvider(builder.build(), mapper, "test-model");
         DefaultNarrationService service = new DefaultNarrationService(provider);
 
         assertEquals("玛拉把登记簿推给你。", service.describeConfirmedTurnOnce(request(), null).narration());
@@ -168,7 +169,7 @@ class NarrationOutputReliabilityTests {
                  "updates":{"scene":{"type":"Town","description":"市集","changed":"yes"}}}
                 """));
         DefaultNarrationService service = new DefaultNarrationService(
-                new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model"));
+                new StructuredNarrativeProvider(builder.build(), mapper, "test-model"));
         NarrativeResponse opening = service.proposeOpeningOnce(request(), List.of(), null);
         assertEquals(new SceneDescription("town", null, "石路", false, true, false), opening.scene());
         assertTrue(opening.updates().isEmpty());
@@ -197,7 +198,7 @@ class NarrationOutputReliabilityTests {
                          "scene":{"type":"invented","description":"%s"}}
                         """.formatted(label)));
         DefaultNarrationService service = new DefaultNarrationService(
-                new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model"));
+                new StructuredNarrativeProvider(builder.build(), mapper, "test-model"));
 
         NarrativeResponse response = service.describeConfirmedTurnOnce(request(), null);
         assertEquals("你走下台阶。", response.narration());
@@ -265,7 +266,7 @@ class NarrationOutputReliabilityTests {
     /** 验证解析器容忍未知字段与代码围栏，但拒绝重复 JSON 键。 */
     @Test
     void strictJsonReaderToleratesUnknownFieldsAndFencesButRejectsDuplicates() {
-        var provider = new OpenAiCompatibleNarrativeProvider(org.springframework.web.client.RestClient.create(),
+        var provider = new StructuredNarrativeProvider(org.springframework.web.client.RestClient.create(),
                 new ObjectMapper(), "test-model");
         String valid = """
                 {"narration":"可以","action":null,"options":["继续前进"],"updates":{}}
@@ -281,7 +282,7 @@ class NarrationOutputReliabilityTests {
     /** 验证更新对象支持全部四种类型，并拒绝未声明的类型标签。 */
     @Test
     void updatesDeserializeWithFourFiniteValueTypes() throws Exception {
-        var provider = new OpenAiCompatibleNarrativeProvider(org.springframework.web.client.RestClient.create(),
+        var provider = new StructuredNarrativeProvider(org.springframework.web.client.RestClient.create(),
                 new ObjectMapper(), "test-model");
         String json = """
                 {"narration":"已确认","action":null,"options":[],"updates":{
@@ -332,7 +333,7 @@ class NarrationOutputReliabilityTests {
             assertTrue(input.path("latestError").asText().contains("value"));
         }).andRespond(modelReply(mapper, finalReplyValid ? fixed : fixed.replace("你走到柜台前。", "你已完成登记。")));
 
-        OpenAiCompatibleNarrativeProvider provider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model");
+        StructuredNarrativeProvider provider = new StructuredNarrativeProvider(builder.build(), mapper, "test-model");
         NarrativeRequest request = request();
         NarrativePrompt prompt = new NarrativePrompt("协议纠错测试", request.playerInput(), request.snapshot(), request.locale(), request.history(), true);
         if (finalReplyValid) {
@@ -370,17 +371,13 @@ class NarrationOutputReliabilityTests {
         return mapper.readTree(messages.path(1).path("content").asText());
     }
 
-    /** 验证输出上限缺失或越界时收敛到允许区间，避免旧配置文件读出 0。 */
+    /** 验证输出上限缺失或越界时收敛到允许区间，避免发送无效的零预算。 */
     @Test
     void maxTokensSettingIsNormalized() {
-        assertEquals(2048, new com.gameneko.aigame.application.NarrativeRuntimeSettingsService.Settings(
-                "k", true, "", "", null).maxTokens());
-        assertEquals(2048, new com.gameneko.aigame.application.NarrativeRuntimeSettingsService.Settings(
-                "k", true, "", "", 10).maxTokens());
-        assertEquals(4096, new com.gameneko.aigame.application.NarrativeRuntimeSettingsService.Settings(
-                "k", true, "", "", 4096).maxTokens());
-        assertEquals(65536, new com.gameneko.aigame.application.NarrativeRuntimeSettingsService.Settings(
-                "k", true, "", "", 99999).maxTokens());
+        assertEquals(2048, new Model("demo", null, null, true).maxTokens());
+        assertEquals(2048, new Model("demo", 10, null, true).maxTokens());
+        assertEquals(4096, new Model("demo", 4096, null, true).maxTokens());
+        assertEquals(65536, new Model("demo", 99999, null, true).maxTokens());
     }
 
     /** 验证输出截断时扩大 token 预算，且每轮分别记录发出的消息和收到的正文。
@@ -407,7 +404,7 @@ class NarrationOutputReliabilityTests {
                 .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
                         completed, org.springframework.http.MediaType.APPLICATION_JSON));
 
-        var provider = new OpenAiCompatibleNarrativeProvider(builder.build(), new ObjectMapper(), "test-model", 256);
+        var provider = new StructuredNarrativeProvider(builder.build(), new ObjectMapper(), "test-model", 256);
         Logger logger = (Logger) LoggerFactory.getLogger("com.gameneko.aigame.narrative.diagnostics");
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
@@ -474,7 +471,7 @@ class NarrationOutputReliabilityTests {
                         {"error":{"message":"private-unknown-text","code":"private-code","param":"private-param"}}
                         """));
 
-        OpenAiCompatibleNarrativeProvider provider = new OpenAiCompatibleNarrativeProvider(builder.build(),
+        StructuredNarrativeProvider provider = new StructuredNarrativeProvider(builder.build(),
                 new ObjectMapper(), "test-model");
         Logger logger = (Logger) LoggerFactory.getLogger("com.gameneko.aigame.narrative.diagnostics");
         ListAppender<ILoggingEvent> appender = new ListAppender<>();

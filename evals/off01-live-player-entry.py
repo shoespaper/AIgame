@@ -206,7 +206,13 @@ class Proxy(BaseHTTPRequestHandler):
 def serve():
     """启动隔离后端与费用代理；真实认证只在代理内存读取，不另存。"""
     manifest = read(OUT / 'manifest.json')
-    settings = read(ROOT / 'data/narrative-settings.json')
+    directory = read(ROOT / 'data/narrative-settings.json')
+    binding = directory['defaultBinding']
+    provider = next(p for p in directory['providers'] if p['id'] == binding['providerId'])
+    model = next(m for m in provider['models'] if m['id'] == binding['modelId'])
+    if not directory['enabled'] or provider['protocol'] != 'OPENAI_CHAT' or model['tokenField'] != 'max_tokens' or not model['jsonObject']:
+        raise RuntimeError('原评测仅支持已启用的 Chat JSON 模型和 max_tokens 预算。')
+    settings = dict(provider, model=model['id'])
     if settings['model'] != 'deepseek-flash' or settings['baseUrl'].rstrip('/') != 'https://api.deepseek.com':
         raise RuntimeError('供应商或模型已变，必须重新核算价格。')
     server = ThreadingHTTPServer(('127.0.0.1', manifest['proxyPort']), Proxy)
@@ -214,8 +220,10 @@ def serve():
     server.upstream = build_opener(ProxyHandler({}), VerifiedApiHandler())
     server.stopping = threading.Event()
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    save(OUT / 'model.json', {'enabled': True, 'apiKey': 'local-budget-gateway',
-                             'baseUrl': f"http://127.0.0.1:{manifest['proxyPort']}", 'model': settings['model'], 'maxTokens': 8192})
+    proxy = dict(provider, apiKey='local-budget-gateway', baseUrl=f"http://127.0.0.1:{manifest['proxyPort']}",
+                 models=[dict(model, maxTokens=8192)])
+    save(OUT / 'model.json', {'enabled': True, 'providers': [proxy], 'defaultBinding': binding,
+                              'judgeBinding': None, 'revision': str(uuid4()), 'requiresSetup': False})
     properties = {'server.port': manifest['port'], 'server.address': '127.0.0.1',
                   'aigame.templates.enabled': 'false', 'aigame.content.root': OUT.as_posix(),
                   'aigame.persistence.root': (OUT / 'saves').as_posix(),

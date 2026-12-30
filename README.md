@@ -57,7 +57,7 @@ AP 战斗中，每个单位每回合只行动一次，通过校验的行动自�
 | Maven | 已安装 Maven，或使用仓库提供的 Maven Wrapper |
 | Node.js | 20.19+ |
 | npm | 10.9+ |
-| 叙事模型 | 支持 OpenAI Chat Completions 兼容接口及 JSON 对象输出的模型服务 |
+| 叙事模型 | 支持 OpenAI Chat Completions 或 Anthropic Messages 且能生成 JSON 对象的模型服务 |
 
 ### 2. 获取项目并启动后端
 
@@ -95,16 +95,16 @@ npm run dev
 
 ### 4. 配置 GM 模型
 
-进入首页的「设置」，填写并保存：
+进入首页的「设置」，选择服务预设并新增服务。填写密钥后获取模型列表，或手动添加上游模型 ID。选定默认 GM 后启用文字模型，点击「保存全部配置」。世界草案 Judge 可以跟随 GM 或单独选择，场景生图仍独立配置。
 
-| 字段 | 说明 |
+| 设置 | 说明 |
 | --- | --- |
-| API key | 所用模型服务的密钥，必填。 |
-| Base URL | 模型服务的 API 基础地址，例如 `https://api.openai.com/v1`；程序会追加 `/chat/completions`，无需填写完整接口路径。 |
-| 模型 | 服务商提供的模型标识。 |
-| 输出上限 `max_tokens` | 默认 2048；若提示输出被截断，可在设置页适当调大。 |
+| 服务地址 | OpenAI Chat 基础地址例如 `https://api.openai.com/v1`，Anthropic Messages 例如 `https://api.anthropic.com/v1`。后端追加具体接口。 |
+| API Key | 云端必填。本机回环允许 HTTP 和免密。改地址或协议须重新填写。请仅在可信的本机环境使用，配置文件和旧版备份含明文密钥。 |
+| 模型参数 | 首轮输出上限默认 2048。Chat 可选预算字段和 JSON 模式，Messages 使用 max_tokens 与提示约束。 |
+| 检测 | 每次手动检测发送一次 JSON 样例，可能计费。目录获取失败可手填。通过样例不保证完整游戏回合成功。 |
 
-模型设置保存后，下一次模型请求立即使用新配置。世界构建、模板提案和游戏叙事共用这套叙事模型配置；场景生图使用独立配置。
+旧版单连接配置需要重新填写，首次确认保存会在同目录生成含密钥的 .bak 备份。编辑只影响保存后新发起的操作。[测试准备与验收清单](docs/model-connections-data.md) · [设置页草图](docs/model-connections-preview.html)
 
 ### 5. 开始第一场冒险
 

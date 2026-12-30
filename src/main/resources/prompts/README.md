@@ -13,7 +13,7 @@
 | 剧情外咨询 | GmConsultation 使用[答疑](gameplay/consultation.md)，独立于游玩提案 |
 | 世界构建 | WorldDraftModel 先用[识别指令](world/focus.md)选择[指导目录](world/guides.json)中的题材和玩法，再将[草案](world/draft.md)和[独立 Judge](world/judge.md)分别与[共同标准](world/criteria.md)、所选 build 片段组合。保存时使用[元数据](world/metadata.md) |
 | 模板提案 | ConfirmedTemplateRegistry 在模板开关开启时使用[提案](template/proposal.md)、[生成](template/generation.md)与[引用](template/references.md)或[补齐](template/repair.md)，按所选引擎附[规则](template/rules.md)，最后给出[素材约束](template/materials.md)和[响应示例](template/example.md)。默认关闭，加载静态指令不会读取世界模板目录 |
-| 格式修复 | OpenAiCompatibleNarrativeProvider 的独立[格式纠错](correction/format.md)只修正表示方式。单次游玩调用的重试由业务层管理 |
+| 格式修复 | StructuredNarrativeProvider 的独立[格式纠错](correction/format.md)只修正表示方式。单次游玩调用的重试由业务层管理 |
 
 ## 题材与玩法
 

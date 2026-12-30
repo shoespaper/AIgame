@@ -1,5 +1,6 @@
 package com.gameneko.aigame.api;
 
+import com.gameneko.aigame.application.ModelSettingsScope;
 import com.gameneko.aigame.application.CreationProgress;
 import com.gameneko.aigame.application.GameRequestException;
 import com.gameneko.aigame.logging.DiagnosticLog;
@@ -25,7 +26,7 @@ final class CreationStream {
         SseEmitter stream = new SseEmitter(1_200_000L);
         stream.onTimeout(stream::complete);
         String requestId = MDC.get(RequestLoggingFilter.REQUEST_ID);
-        Thread.startVirtualThread(() -> DiagnosticLog.withAsyncModelCalls(() -> execute(stream, route, work, requestId)));
+        Thread.startVirtualThread(ModelSettingsScope.capture(() -> DiagnosticLog.withAsyncModelCalls(() -> execute(stream, route, work, requestId))));
         return stream;
     }
 

@@ -162,7 +162,7 @@ public final class DiagnosticLog {
             event.addKeyValue("field", error.field()).addKeyValue("expectedType", identifier(error.expectedType()))
                     .addKeyValue("line", error.line()).addKeyValue("column", error.column());
         }
-        event.addKeyValue("model", identifier(attempt.model())).addKeyValue("attempt", attempt.number())
+        event.addKeyValue("stopReason", identifier(attempt.stopReason())).addKeyValue("model", identifier(attempt.model())).addKeyValue("attempt", attempt.number())
                 .addKeyValue("upstreamStatus", attempt.status()).addKeyValue("maxTokens", attempt.maxTokens())
                 .addKeyValue("durationMs", attempt.durationMs()).addKeyValue("promptTokens", attempt.promptTokens())
                 .addKeyValue("completionTokens", attempt.completionTokens()).addKeyValue("proposedActionType", identifier(attempt.proposedActionType()))
@@ -214,6 +214,17 @@ public final class DiagnosticLog {
      * @param format 实际请求的响应格式
      */
     public static ModelCall modelCall(String operation, String format) {
+        return modelCall(operation, format, null, null, null);
+    }
+
+    /** 分配带协议元数据的请求序号。
+     * @param operation 业务阶段
+     * @param format 真实输出模式
+     * @param providerId 服务商标识，可为空
+     * @param protocol 传输协议，可为空
+     * @param tokenField 预算字段名，可为空
+     */
+    public static ModelCall modelCall(String operation, String format, String providerId, String protocol, String tokenField) {
         RequestAttributes request = RequestContextHolder.getRequestAttributes();
         Integer index = currentModelCallIndex();
         if (request != null) {
@@ -223,7 +234,7 @@ public final class DiagnosticLog {
             index++;
             ASYNC_MODEL_CALL_INDEX.set(index);
         }
-        return new ModelCall(operation, index, format);
+        return new ModelCall(operation, index, format, providerId, protocol, tokenField);
     }
 
     /** 获取当前请求内最近的逻辑模型调用序号，后台调用时为空。 */
@@ -254,6 +265,8 @@ public final class DiagnosticLog {
     private static void modelCallFields(LoggingEventBuilder event, ModelCall call) {
         event.addKeyValue("operation", identifier(call.operation())).addKeyValue("callIndex", call.index())
                 .addKeyValue("responseFormat", identifier(call.format()));
+        if (call.protocol() != null) event.addKeyValue("protocol", call.protocol())
+                .addKeyValue("providerId", call.providerId()).addKeyValue("tokenField", call.tokenField());
     }
 
     /** 记录上游调用阶段的调试耗时。
@@ -362,6 +375,7 @@ public final class DiagnosticLog {
      * @param durationMs 本次尝试耗时，单位毫秒
      * @param promptTokens 可用的输入 token 数
      * @param completionTokens 可用的输出 token 数
+     * @param stopReason 上游报告的停止原因，未返回时为空
      * @param proposedActionType 可空的提议动作类型
      * @param systemMessage 发往模型的系统消息，未构造时为空
      * @param userMessage 发往模型的用户消息，未编码时为空
@@ -372,7 +386,7 @@ public final class DiagnosticLog {
      * @param outputError 可空的结构化回复解析详情
      */
     public record ModelAttempt(String model, int number, Integer status, int maxTokens, long durationMs,
-                               Integer promptTokens, Integer completionTokens, String proposedActionType,
+                               Integer promptTokens, Integer completionTokens, String proposedActionType, String stopReason,
                                String systemMessage, String userMessage, String modelResponse, String modelRefusal,
                                ModelCall call, UpstreamModelError upstreamError, ModelOutputError outputError) {}
 
@@ -380,8 +394,11 @@ public final class DiagnosticLog {
      * @param operation 固定业务阶段标识
      * @param index 当前 HTTP 请求内的调用序号，后台调用时为空
      * @param format 实际请求的响应格式
+     * @param providerId 服务商标识
+     * @param protocol 调用协议
+     * @param tokenField 预算参数名
      */
-    public record ModelCall(String operation, Integer index, String format) {}
+    public record ModelCall(String operation, Integer index, String format, String providerId, String protocol, String tokenField) {}
 
     /** 经白名单或规则映射得到的上游错误信息。
      * @param diagnosis 本地稳定诊断码

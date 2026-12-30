@@ -1,5 +1,7 @@
 package com.gameneko.aigame.narrative;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.gameneko.aigame.application.GameRequestException;
 
 import java.util.List;
@@ -32,8 +34,30 @@ public record NarrativeRequest(String gameId, long expectedRevision, String play
         history = history == null ? List.of() : List.copyOf(history);
     }
 
-    /** 玩家或 GM 的一条非权威叙事消息。 */
-    /** 一条不参与状态结算的玩家或 GM 对话。 */
-    /** @param role 对话角色，只允许 player 或 gm @param text 对话正文 */
-    public record ConversationMessage(String role, String text) {}
+    /** 一条历史消息。仅服务端提供游玩背景，私聊和世界草案仍只接收角色与正文。
+     * @param role 对话角色 player 或 gm
+     * @param text 原始输入或正文
+     * @param opening 是否为本分支开场
+     * @param options 当时的文本建议，非建议消息为空
+     * @param outcomes 此次输入对应的历史结算摘录，不能视为当前状态
+     */
+    @JsonIgnoreProperties(value = {"opening", "options", "outcomes"}, allowGetters = true)
+    public record ConversationMessage(String role, String text,
+                                      @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean opening,
+                                      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> options,
+                                      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> outcomes) {
+        /** 固定可选的展示信息。 */
+        public ConversationMessage {
+            options = options == null ? List.of() : List.copyOf(options);
+            outcomes = outcomes == null ? List.of() : List.copyOf(outcomes);
+        }
+
+        /** 创建普通对话。
+         * @param role 对话角色
+         * @param text 对话正文
+         */
+        public ConversationMessage(String role, String text) {
+            this(role, text, false, List.of(), List.of());
+        }
+    }
 }

@@ -360,7 +360,11 @@ class AIgameApplicationTests {
         ArgumentCaptor<NarrativePrompt> prompts = ArgumentCaptor.forClass(NarrativePrompt.class);
         verify(narrativeProvider, times(2)).respond(prompts.capture());
         assertEquals("custom_strike", prompts.getValue().snapshot().confirmedEvents().getFirst().target());
-        assertTrue(prompts.getValue().systemInstruction().contains("描写本轮已经发生的结果"));
+        assertTrue(prompts.getValue().confirmedOnly());
+        for (NarrativePrompt prompt : prompts.getAllValues()) {
+            assertTrue(prompt.systemInstruction().contains("## 回合与决策"));
+            assertFalse(prompt.systemInstruction().contains("普通回合尽量在一两百字"));
+        }
 
         performAction(gameId, 1, "create_skill", Map.of("abilityId", "custom_guard", "name", "架盾", "template_id", "skill_guard"))
                 .andExpect(status().isOk());
@@ -1016,7 +1020,7 @@ class AIgameApplicationTests {
 
         doAnswer(invocation -> {
             NarrativePrompt prompt = invocation.getArgument(0);
-            if (prompt.systemInstruction().contains("描写本轮已经发生的结果")) return confirmed;
+            if (prompt.confirmedOnly()) return confirmed;
             JsonNode snapshot = mapper.valueToTree(prompt.snapshot());
             JsonNode engineState = snapshot.at("/engineProjection/state");
             JsonNode state = engineState.path("player");
@@ -1409,7 +1413,7 @@ class AIgameApplicationTests {
         CountDownLatch finishDescription = new CountDownLatch(1);
         doAnswer(invocation -> {
             NarrativePrompt prompt = invocation.getArgument(0);
-            if (prompt.systemInstruction().contains("描写本轮已经发生的结果")) {
+            if (prompt.confirmedOnly()) {
                 describing.countDown();
                 assertTrue(finishDescription.await(5, TimeUnit.SECONDS));
                 return new NarrativeResponse("这段未来描写已作废。", null, List.of("继续"));
@@ -1625,7 +1629,7 @@ class AIgameApplicationTests {
         assertEquals(5, battle.at("/combatants/1/currentAp").asInt());
         assertEquals("READY", battle.at("/tactics/enemy-1/weakness").asText());
         assertEquals("battle_inspected", observed.at("/confirmedEvents/0/type").asText());
-        assertTrue(observed.at("/confirmedEvents/0/outcome").asText().contains("腹侧"));
+        assertTrue(observed.at("/confirmedEvents/0/outcome").asText().contains("侧面会短暂露出破绽"));
 
         UUID hitTurn = UUID.randomUUID();
         Map<String, Object> hit = Map.of("expectedRevision", 2, "choiceId", "attack:enemy-1");
@@ -1643,7 +1647,7 @@ class AIgameApplicationTests {
         assertEquals(3, battle.at("/tactics/enemy-1/pendingCharge/releaseRound").asInt());
         assertEquals("battle_critical", receipt.at("/confirmedEvents/0/type").asText());
         assertEquals("battle_charge", receipt.at("/confirmedEvents/2/type").asText());
-        assertTrue(receipt.path("narration").asText().contains("后腿发力"));
+        assertTrue(receipt.path("narration").asText().contains("正在积蓄力量"));
         MockMvc fresh = MockMvcBuilders.standaloneSetup(new NarrationStreamController(narrativeApplication)).build();
         JsonNode recovered = stream(fresh, gameId, hitTurn, hit).getLast().path("result");
         assertEquals(receipt, recovered);

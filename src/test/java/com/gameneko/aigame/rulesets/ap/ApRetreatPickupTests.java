@@ -7,6 +7,7 @@ import com.gameneko.aigame.application.WorldInitializationService;
 import com.gameneko.aigame.content.ClasspathContentCatalog;
 import com.gameneko.aigame.engine.ActionIntent;
 import com.gameneko.aigame.engine.CharacterProfile;
+import com.gameneko.aigame.engine.ConfirmedEvent;
 import com.gameneko.aigame.engine.EngineResolution;
 import com.gameneko.aigame.engine.EngineActionChoice;
 import com.gameneko.aigame.engine.InitializationValue;
@@ -47,6 +48,23 @@ class ApRetreatPickupTests {
     private WorldState world() {
         ClasspathContentCatalog catalog = new ClasspathContentCatalog(mapper, new DefaultResourceLoader());
         return new WorldInitializationService(catalog).initialize(InitializeWorldRequest.defaults("isekai_grey")).startPeriods();
+    }
+
+    /** 按事件选择结算指导，合并同一回合的不同说明，不影响普通提案。 */
+    @Test
+    void scopesGuidanceToConfirmedEvents() {
+        ApState state = initial("adventure");
+        ConfirmedEvent exchange = new ConfirmedEvent(engine.id(), "npc_exchange_proposed", "待确认");
+        ConfirmedEvent use = new ConfirmedEvent(engine.id(), "battle_action", "使用道具", 1, "player", "item",
+                Map.of("remainingCount", new InitializationValue.IntegerNumber(0)));
+        assertTrue(engine.projectForNarration(state, List.of()).resultGuidance().isEmpty());
+        String offer = engine.projectForNarration(state, List.of(exchange)).resultGuidance();
+        assertTrue(offer.contains("proposed"));
+        assertFalse(offer.contains("remainingCount"));
+        String battle = engine.projectForNarration(state, List.of(use)).resultGuidance();
+        assertTrue(battle.contains("remainingCount"));
+        assertTrue(battle.contains("减伤"));
+        assertFalse(battle.contains("proposed"));
     }
 
     /** 以畅通退路开始一场单怪遭遇。@param state 开战前状态 */
@@ -281,6 +299,9 @@ class ApRetreatPickupTests {
         assertTrue(fed.requiresClarificationAfterRejection(""));
         ApState ready = engine.resolve(fed, new ActionIntent("battle_rest", "", List.of())).nextState();
         EngineResolution<ApState> done = engine.resolve(ready, escape);
+        assertSame(ready.battle(), engine.projectForNarration(ready, List.of()).state().battle());
+        assertSame(done.nextState().battle(), engine.projectForNarration(done.nextState(), done.events()).state().battle());
+        assertNull(engine.projectForNarration(done.nextState(), List.of()).state().battle());
         assertEquals(ApBattle.Result.ESCAPED, done.nextState().battle().result());
         assertEquals(ready.hpCurrent(), done.nextState().hpCurrent());
         assertEquals(1, done.events().size());

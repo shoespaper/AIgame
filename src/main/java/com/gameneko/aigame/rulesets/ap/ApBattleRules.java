@@ -692,7 +692,7 @@ final class ApBattleRules {
         return new RulesetResolution<>(updated, events);
     }
 
-    /** 确认战斗结束并结算一次战利奖励。
+    /** 战斗结束时一次发放奖励，明确告知已入包的结果。
      * @param state 当前 AP 状态
      */
     private RulesetResolution<ApState, ApEvent> settleBattle(ApState state) {
@@ -706,9 +706,9 @@ final class ApBattleRules {
             for (ApItem loot : battle.combatants().stream().filter(c -> !c.player()).flatMap(c -> c.lootItems().stream()).toList()) {
                 next = next.withPlayer(next.player().withInventory(next.player().inventory().add(new ApItem(null, loot.name(), loot.type(), loot.count(), loot.effects(), loot.damage(), loot.weaponDamageBonus(), loot.armorMitigationBonus()))));
                 ApItem merged = next.inventory().stream().filter(item -> item.sameKind(loot)).findFirst().orElseThrow();
-                events.add(new ApEvent("battle_loot", loot.count(), "获得「" + loot.name() + "」×" + loot.count() + "（ID：" + merged.id() + "）。", "player", merged.id()));
+                events.add(new ApEvent("battle_loot", loot.count(), "已收入背包「" + loot.name() + "」×" + loot.count() + "（ID：" + merged.id() + "）。", "player", merged.id()));
             }
-            events.add(new ApEvent("battle_settled", xp, "战斗获胜，获得 " + xp + " 点经验和 " + copper + " 枚铜币。", "player", ""));
+            events.add(new ApEvent("battle_settled", xp, "战斗获胜，已结算 " + xp + " 点经验，" + copper + " 枚铜币已收入背包，无需拾取。", "player", ""));
             return new RulesetResolution<>(next, events);
         }
         return result(state, new ApEvent("battle_settled", 0, "战斗已结束，未获得胜利奖励。", "player", ""));

@@ -51,7 +51,7 @@
 | --- | --- |
 | [游戏页](../frontend/src/views/GameView.vue) 已有发送、历史、交易和回溯弹窗。[游戏 store](../frontend/src/stores/game.ts) 用 `pendingTurn` 恢复普通回合 | 能直接加入口和独立组件。询问不能调用现有 `send` 或复用 `pendingTurn`，否则影响正文与断线恢复 |
 | [普通叙事编排](../src/main/java/com/gameneko/aigame/application/NarrativeApplicationService.java) 的 `retryNarration` 会走动作和世界更新，空动作也可能归档；`needs_input` 会写入近期澄清上下文 | 单独提供只读问答入口，复用当前配置的 GM、传输和诊断，不能借用空动作或澄清模拟私聊。正式提案和确认后描写分别构造快照，两处都要读取已确认约定 |
-| 同一服务的 `currentHistory` 取最近 40 条消息。[存档端口](../src/main/java/com/gameneko/aigame/application/port/GameRepository.java) 已有输入 ID、展示、确认事件和回溯回执 | 私聊混进去会挤掉剧情，旧约定也会丢失。应单独保存有效约定，旧文按回合 ID 定点读取。正文展示和给模型的历史必须共用生效版本 |
+| 同一服务的 `currentHistory` 单独保留开场，近期对话按[完整回合和文本预算](gm-history.md)截取。[存档端口](../src/main/java/com/gameneko/aigame/application/port/GameRepository.java) 已有输入 ID、展示、确认事件和回溯回执 | 私聊混进去会挤掉剧情，旧约定也会丢失。应单独保存有效约定，旧文按回合 ID 定点读取。正文展示和给模型的历史必须共用生效版本 |
 | [文件存档](../src/main/java/com/gameneko/aigame/persistence/FileGameRepository.java) 同一文件保存状态和时间线，含每回合的 `before`。现有 `finishTurn` 仅更新最新展示，不增加修订号，回溯会截断回合 | 可在同一文件扩充修订记录。现有方法不能直接充当纠错提交。需要补充受限的回合前证据读取、原子写入、预览版本核对和回溯截断 |
 | [物品使用](../src/main/java/com/gameneko/aigame/rulesets/ap/ApItemUseRules.java) 一次扣一份，[AP 事件映射](../src/main/java/com/gameneko/aigame/rulesets/ap/ApGameEngineRuntime.java) 已提供 `itemId/count/remainingCount`。[游戏响应](../src/main/java/com/gameneko/aigame/api/GameInstanceResponse.java) 不传完整前快照 | 足以区分一部分口误和可验证的不一致。由引擎读取可信证据并给出受限方案，不能将完整快照传到浏览器或让模型计算补偿 |
 
@@ -81,7 +81,7 @@
 ### 4.2 怎样让后续 GM 真正记住
 
 - **正文修订**在同一时间线新增带稳定 ID 的修订记录，包含目标回合 ID、前后展示内容、来源及提交修订号。保留原始输入、事件和原始展示。游戏页、历史、读档和 `currentHistory` 统一解析有效展示，不把错误原句和修正句一起喂回 GM。禁止改写已确认的数值、地点、消耗、胜负或任务状态，冲突时仅给解释。能结构化核对的事实由后端校验，开放文本仍有语义误判风险，因此保留差异确认和原文。
-- **约定**单独记录新增、替换和停用，使用约定 ID，范围默认本局，自确认起有效。作为独立的叙事偏好投影加到自由文本提案、结算后描写、直执行描写及询问中，不随 40 条历史滚走。明确优先级为引擎确认事实与规则、当前玩家明确意图、已确认的叙事偏好、旧叙述。不能把「我有一千枚铜币」记成事实，也不能用偏好预授权以后交易。只承诺持续提供给模型，无法保证模型每次遵循。
+- **约定**单独记录新增、替换和停用，使用约定 ID，范围默认本局，自确认起有效。作为独立的叙事偏好投影加到自由文本提案、结算后描写、直执行描写及询问中，不随近期历史滚走。明确优先级为引擎确认事实与规则、当前玩家明确意图、已确认的叙事偏好、旧叙述。不能把「我有一千枚铜币」记成事实，也不能用偏好预授权以后交易。只承诺持续提供给模型，无法保证模型每次遵循。
 - **数据修复**形成独立回执，记来源事件、对象 ID、修复前后值与修订号。旧事件回答「当时如何结算」，修复回执和最新状态回答「现在是什么」。不把全部私聊用作长期记忆，不将纠正行为写成角色在世界里的经历。
 
 把人物称呼、曾经说过的话等连续性问题放在同一套约定中，另附来源回合 ID 和可用的人物 ID。没有稳定人物标识时，先请玩家指明具体出场记录，仍有歧义则只讨论该句。旧台词证明某人说过什么，未必证明内容为真。来源被修订、回溯或与新确认事实冲突时，暂停引用并提示重新核对。[AP 人物记录](../src/main/java/com/gameneko/aigame/rulesets/ap/ApNpc.java) 中的好感、状态、互动记录仍由引擎管理。若玩家问「上次好感明明有 20」，要先核对期间的互动和日结变化，不能把历史数值当成永久约定。

@@ -78,7 +78,14 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
         String schema = prompt.confirmedOnly() ? NarrativeProviderConfiguration.CONFIRMED_SCHEMA_DESCRIPTION
                 : NarrativeProviderConfiguration.SCHEMA_DESCRIPTION;
         String system = prompt.systemInstruction() + "\n\n" + schema;
-        UserInput input = new UserInput(prompt.locale(), prompt.snapshot(), prompt.history(), prompt.userInput());
+        // 提案时可用上轮选项理解“选第二个”。结算后已确定行动，避免把旧建议当成待办事项。
+        List<NarrativeRequest.ConversationMessage> history = prompt.confirmedOnly()
+                ? prompt.history().stream().map(message -> message.options().isEmpty() ? message
+                        : new NarrativeRequest.ConversationMessage(message.role(), message.text(), message.opening(),
+                                List.of(), message.outcomes())).toList()
+                : prompt.history();
+        UserInput input = new UserInput(prompt.locale(), history, prompt.snapshot(), prompt.userInput(),
+                outputReminder(prompt));
         try {
             return requestNarration("narration", system, input, prompt.repairOutput(),
                     null, prompt.singleAttempt());
@@ -562,12 +569,27 @@ public final class OpenAiCompatibleNarrativeProvider implements NarrativeProvide
 
     /** 先提供只读事实和历史，最后呈现本次请求。
      * @param locale 叙事语言
-     * @param confirmedSnapshot 已确认的世界和角色状态
-     * @param history 此前对话
+     * @param history 此前对话，置于当前事实之前
+     * @param confirmedSnapshot 紧邻本轮输入的已确认世界和角色状态
      * @param playerInput 玩家本轮原文或开场请求
+     * @param outputFormat 长上下文末尾的格式提醒，不改变玩家原文
      */
-    private record UserInput(String locale, NarrativeSnapshot confirmedSnapshot,
-                             List<NarrativeRequest.ConversationMessage> history, String playerInput) {}
+    private record UserInput(String locale, List<NarrativeRequest.ConversationMessage> history,
+                             NarrativeSnapshot confirmedSnapshot, String playerInput, String outputFormat) {}
+
+    /** 在长对话末尾提示时间和地点边界，区分提案与已结算描写。
+     * @param prompt 本次提案或结算后描写
+     */
+    private static String outputReminder(NarrativePrompt prompt) {
+        NarrativeSnapshot.WorldView world = prompt.snapshot().world();
+        String time = world.time() == null || world.time().isBlank() ? ""
+                : "当前第" + world.day() + "天" + world.time() + "。"
+                + (prompt.confirmedOnly() ? "现场停在此时段。" : "未提交时间变化就留在此时段。");
+        if (!prompt.confirmedOnly()) return time + "以本次完整意图确定终点。";
+        return time + (world.location() == null || world.location().isBlank() ? ""
+                : "结尾现场保持在「" + world.location() + "」。");
+    }
+
     /** 交给纠错模型的原始回复、可空的上一版纠错结果和最新错误。 */
     private record CorrectionInput(String originalReply, String previousCorrection, String latestError) {}
 

@@ -28,7 +28,7 @@ public record WorldFocus(List<String> genres, List<String> play) {
         Guide primary = CATALOGUE.play().get(play.getFirst());
         String extra = play.stream().skip(1).map(id -> CATALOGUE.play().get(id).label()).collect(Collectors.joining("、"));
         return "\n本局主玩法是「" + primary.label() + "」。" + (extra.isEmpty() ? "" : "兼顾「" + extra + "」。")
-                + (primary.opening() == null ? primary.scene() : primary.opening());
+                + (primary.opening() == null ? "" : primary.opening());
     }
 
     /** 玩家可选的玩法。@param id 稳定标识 @param label 展示名 @param hint 说明 */
@@ -104,7 +104,7 @@ public record WorldFocus(List<String> genres, List<String> play) {
     public String guidance(boolean gameplay) {
         if (equals(EMPTY)) return "";
         StringBuilder text = new StringBuilder(gameplay
-                ? "\n## 本世界的叙事方向（仅供取材，服从正文事实、本局约定、当前意图和规则，不能追加结算）\n"
+                ? "\n## 本世界的叙事方向\n按主要玩法提供机会，题材决定表现，次要玩法顺势融入。\n"
                 : "\n## 题材和玩法参考（只用符合玩家原意的部分，不是必备清单，不据此增加限制）\n");
         for (String id : genres) append(text, "题材", CATALOGUE.genres().get(id), gameplay);
         for (String id : play) append(text, id.equals(play.getFirst()) ? "主要玩法" : "次要玩法", CATALOGUE.play().get(id), gameplay);

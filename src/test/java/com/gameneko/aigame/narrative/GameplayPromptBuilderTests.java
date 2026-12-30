@@ -1,5 +1,8 @@
 package com.gameneko.aigame.narrative;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gameneko.aigame.rulesets.ap.ApTemplateContent;
+import com.gameneko.aigame.rulesets.ap.ApTemplatePolicy;
 import com.gameneko.aigame.content.WorldFocus;
 import com.gameneko.aigame.content.WorldbookDefinition;
 import com.gameneko.aigame.engine.ActionProtocol;
@@ -8,6 +11,7 @@ import com.gameneko.aigame.engine.SupportedAction;
 import com.gameneko.aigame.narrative.prompt.PromptText;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -30,6 +34,8 @@ class GameplayPromptBuilderTests {
         assertTrue(GameplayPromptBuilder.proposal(player, List.of(), null, true).userInput()
                 .endsWith(local.focus().openingDirection()));
         assertTrue(local.focus().openingDirection().contains("主玩法是「冒险、探索」"));
+        assertFalse(local.focus().openingDirection().contains("让熟人"));
+        assertFalse(defaults.openingDirection().contains("按玩家喜欢的节奏"));
         assertEquals("买早餐", GameplayPromptBuilder.proposal(player, List.of(), null, false).userInput());
         assertThrows(IllegalArgumentException.class, () -> WorldFocus.checkedPlay(List.of("fantasy")));
         assertThrows(IllegalArgumentException.class, () -> WorldFocus.checkedPlay(List.of("daily", "daily")));
@@ -84,6 +90,23 @@ class GameplayPromptBuilderTests {
         assertFalse(system.contains("开场叙事"));
     }
 
+    /** 故意打乱动作顺序，验证引用按标识解析，保留完整的批量参数声明。 */
+    @Test
+    void sharesDefinitionsOnlyWhenPresent() throws IOException {
+        List<SupportedAction> actions = ApTemplateContent.builtIn(new ApTemplatePolicy(new ObjectMapper()).defaults())
+                .supportedActions().reversed();
+        SupportedAction batch = actions.stream().filter(action -> action.type().equals("offer_quests")).findFirst().orElseThrow();
+        String system = GameplayPromptBuilder.proposal(request, actions, null, false).systemInstruction();
+        assertTrue(system.contains("参数见 offer_quest"));
+        assertEquals(system.indexOf("仅明确约定逾期失效"), system.lastIndexOf("仅明确约定逾期失效"));
+        assertTrue(system.contains("仅明确约定逾期失效"));
+        assertTrue(batch.parameters().stream().anyMatch(field -> field.name().equals("terms4")));
+        String alone = GameplayPromptBuilder.proposal(request, List.of(batch), null, false).systemInstruction();
+        assertTrue(alone.contains("terms4(object"));
+        assertFalse(alone.contains("参数见 offer_quest"));
+        assertFalse(NarrativeProviderConfiguration.SCHEMA_DESCRIPTION.contains("usually two"));
+    }
+
     /** 开局和纯叙事不引入无关的背包规则或其他引擎动作。 */
     @Test
     void openingUsesItsOwnInputAndRetry() {
@@ -94,7 +117,7 @@ class GameplayPromptBuilderTests {
         assertTrue(system.contains("不返回 needs_input"));
         assertTrue(system.contains("当前没有可提交的引擎动作"));
         assertFalse(system.contains(ActionProtocol.instruction()));
-        assertFalse(system.contains(PromptText.ITEMS.text()));
+        assertFalse(system.contains("背包条目"));
         assertFalse(system.contains(PromptText.INTENT.text()));
         assertFalse(system.contains("agreements"));
     }

@@ -35,8 +35,8 @@
       "charge_cost": 2,
       "release_cost": 3,
       "release_power_percent": 160,
-      "charge_cue": "灰背狼退开半步，压低肩膀，后腿发力。",
-      "weakness_hint": "它压低肩膀时，腹侧会露出一瞬破绽。",
+      "charge_cue": "对手暂缓攻势，正在积蓄力量。",
+      "weakness_hint": "对手蓄势时，侧面会短暂露出破绽。",
       "attack_habit": "它通常先在近处试探，再伺机扑向对手。"
     }
   },

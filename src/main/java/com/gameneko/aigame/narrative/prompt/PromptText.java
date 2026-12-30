@@ -15,7 +15,6 @@ public enum PromptText {
     CONSULTATION("gameplay/consultation"),
     GM("gameplay/gm"),
     INTENT("gameplay/intent"),
-    ITEMS("gameplay/items"),
     LOCATION("gameplay/location"),
     OPENING("gameplay/opening"),
     OPENING_INPUT("gameplay/opening-input"),

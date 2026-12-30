@@ -19,14 +19,12 @@ final class GameplayPromptBuilder {
      * @param opening 是否正在生成开场
      */
     static NarrativePrompt proposal(NarrativeRequest request, List<SupportedAction> actions, String correction, boolean opening) {
-        StringBuilder system = new StringBuilder(PromptText.GM.text().formatted(
-                NarrativeResponse.MAX_OPTIONS, NarrativeResponse.MAX_OPTION_LENGTH));
-        system.append(renderActions(actions));
+        StringBuilder system = new StringBuilder(PromptText.GM.text());
+        system.append(direction(request)).append(renderActions(actions));
         if (actions != null && !actions.isEmpty()) {
             system.append(ActionProtocol.instruction()).append('\n');
-            if (!opening) system.append(PromptText.ITEMS.text());
         }
-        system.append(presentation(request));
+        system.append(presentation(request.snapshot()));
         if (opening) system.append(PromptText.OPENING.text()).append(PromptText.LOCATION.text());
         else system.append(PromptText.INTENT.text());
         if (correction != null) {
@@ -47,19 +45,24 @@ final class GameplayPromptBuilder {
      */
     static NarrativePrompt confirmed(NarrativeRequest request, String correction, boolean opening) {
         String intro = opening ? PromptText.OPENING_INTRO.text() + PromptText.OPENING.text() : PromptText.TURN_INTRO.text();
-        String system = intro + PromptText.CONFIRMED.text().formatted(
-                NarrativeResponse.MAX_OPTIONS, NarrativeResponse.MAX_OPTION_LENGTH) + presentation(request);
+        String system = intro + direction(request) + PromptText.CONFIRMED.text() + presentation(request.snapshot());
         if (correction != null) system += PromptText.CONFIRMED_RETRY.text().formatted(correction);
         return new NarrativePrompt(system, request.playerInput(), request.snapshot(), request.locale(), request.history(), true, true, true);
     }
 
-    /** 组装不同阶段共享的场景、文风和本局偏好说明。
-     * @param request 含当前叙事约定的请求
+    /** 在各阶段的规则细节前给出本局玩法和明确偏好。
+     * @param request 当前请求及其世界书和约定
      */
-    private static String presentation(NarrativeRequest request) {
-        return SceneDescription.instruction(request.snapshot()) + PromptText.STYLE.text()
-                + (request.snapshot().worldbook() == null ? "" : request.snapshot().worldbook().focus().guidance(true))
+    private static String direction(NarrativeRequest request) {
+        return (request.snapshot().worldbook() == null ? "" : request.snapshot().worldbook().focus().guidance(true))
                 + (request.snapshot().agreements().isEmpty() ? "" : PromptText.AGREEMENTS.text());
+    }
+
+    /** 组装各阶段共享的场景、文风与建议规则。
+     * @param snapshot 本轮叙事快照，提供题材和本局已知画面
+     */
+    private static String presentation(NarrativeSnapshot snapshot) {
+        return SceneDescription.instruction(snapshot) + PromptText.STYLE.text();
     }
 
     /** 将引擎动作清单渲染为提示词里的「可用行动」清单；纯叙事世界为空清单。
@@ -72,6 +75,11 @@ final class GameplayPromptBuilder {
         StringBuilder builder = new StringBuilder("\n## 可用行动\n");
         for (SupportedAction action : engineActions) {
             builder.append("- ").append(action.type()).append("：").append(action.description());
+            if (!action.parameterSource().isEmpty()
+                    && engineActions.stream().anyMatch(source -> source.type().equals(action.parameterSource()))) {
+                builder.append(" 参数见 ").append(action.parameterSource()).append("。\n");
+                continue;
+            }
             if (action.parameters().isEmpty()) {
                 builder.append(" 参数：无");
             } else {

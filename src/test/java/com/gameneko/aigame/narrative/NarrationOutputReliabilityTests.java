@@ -103,6 +103,33 @@ class NarrationOutputReliabilityTests {
         assertTrue(NarrativeProviderConfiguration.SCHEMA_DESCRIPTION.contains("narration"));
     }
 
+    /** 验证提案可理解选项指代，结算后仅保留历史正文与已确认结果。 */
+    @Test
+    void onlyProposalReceivesPriorOptions() {
+        ObjectMapper mapper = new ObjectMapper();
+        RestClient.Builder builder = RestClient.builder().baseUrl("https://model.test");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        String reply = """
+                {"narration":"已登记。","action":null,"options":["查看名单"],"updates":{}}
+                """;
+        server.expect(requestTo("https://model.test/chat/completions"))
+                .andExpect(jsonPath("$.messages[1].content").value(containsString("上轮建议")))
+                .andRespond(modelReply(mapper, reply));
+        server.expect(requestTo("https://model.test/chat/completions"))
+                .andExpect(jsonPath("$.messages[1].content").value(allOf(
+                        containsString("历史正文"), containsString("已确认结果"), not(containsString("上轮建议")))))
+                .andRespond(modelReply(mapper, reply));
+        OpenAiCompatibleNarrativeProvider provider = new OpenAiCompatibleNarrativeProvider(builder.build(), mapper, "test-model");
+        List<NarrativeRequest.ConversationMessage> history = List.of(
+                new NarrativeRequest.ConversationMessage("player", "询问", false, List.of(), List.of("已确认结果")),
+                new NarrativeRequest.ConversationMessage("gm", "历史正文", false, List.of("上轮建议"), List.of()));
+        for (boolean confirmed : List.of(false, true)) {
+            provider.respond(new NarrativePrompt("主持", "第一项", request().snapshot(), "zh-CN",
+                    history, false, true, confirmed));
+        }
+        server.verify();
+    }
+
     /** 验证结算描写发送的完整系统消息只允许空动作和空更新。 */
     @Test
     void confirmedDescriptionSendsReadOnlySchema() {

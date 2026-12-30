@@ -51,15 +51,20 @@ enum ApManeuver {
         return surveyed || this == QUICK || this == TEAM;
     }
 
-    /** 指导模型按本轮情境提供不涉及资产的建议。@param surveyed 是否已观察战场 */
-    static String instruction(boolean surveyed) {
-        return "战斗进行中，options 专用于特殊行动，每条写成「档位｜目标ID｜具体做法」，省略数值，"
-                + "目标ID用存活敌人实例id如enemy-2，通用动作或决胜用任意。例：巧击｜任意｜佯攻后刺击。做法需交代出手与伤害来源，不写目标名称、方位或编号，界面另显目标。" + Arrays.stream(values()).filter(move -> move.unlocked(surveyed)).map(ApManeuver::summary).collect(Collectors.joining("；"))
-                + (surveyed ? "。已观察战场，给出1至3个基于发现的险攻或决胜，保留仍可利用的机会。仅有合理全歼机会才给决胜。"
-                        : "。尚未观察，只给显而易见的巧击和强袭，隐藏机会留待观察。")
+    /** 按当前行动点和观察进度列出可支付的特殊行动，避免将未解锁的档位写入正文。
+     * @param surveyed 是否已观察战场
+     * @param availableAp 轮到玩家时剩余的行动点
+     */
+    static String instruction(boolean surveyed, int availableAp) {
+        String moves = Arrays.stream(values()).filter(move -> move.unlocked(surveyed) && move.cost <= availableAp)
+                .map(ApManeuver::summary).collect(Collectors.joining("；"));
+        if (moves.isEmpty()) return "当前行动点不足以使用特殊行动，options 只提示查看可用按钮。";
+        return "战斗进行中，当前 " + availableAp + " AP，仍可出招。options 只列以下可用特殊行动，其他操作由按钮提供。"
+                + moves + "。每条写成「档位｜目标ID｜具体做法」，目标ID用存活敌人实例id，通用动作或决胜用任意。"
+                + "做法交代出手与伤害来源，省略数值、目标名称、方位和编号，界面另显目标。"
+                + (surveyed && availableAp >= RISK.cost ? "优先利用观察发现，仅有合理全歼机会才给决胜。" : "")
                 + "不得使用库存或消耗道具，道具另走物品菜单。"
-                + "至少一个选项结合在场同伴或可用环境（若有）；仅真实在场者能协助，协助后下一轮休整，用过的一次性环境和已识破的骗术不再提供。"
-                + "按历史与本次确认的成败写清后果，同行者没有独立数值和额外回合。";
+                + "可利用环境或在场同伴，协助者下一轮休整，没有独立数值和额外回合。用过的一次性环境和已识破的骗术不再提供。";
     }
 
     /** 匹配已知档位。@param option 当前时间线中的建议 */

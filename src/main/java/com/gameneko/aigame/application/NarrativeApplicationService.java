@@ -1,6 +1,7 @@
 package com.gameneko.aigame.application;
 
 import com.gameneko.aigame.logging.TurnTrace;
+import com.gameneko.aigame.application.GameplayHistory.Exchange;
 import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.application.port.GameRepository.History;
 import com.gameneko.aigame.application.port.GameRepository.Narration;
@@ -9,6 +10,7 @@ import com.gameneko.aigame.application.port.GameRepository.TurnInput;
 import com.gameneko.aigame.application.port.GamePersistenceException;
 import com.gameneko.aigame.application.GameActionService.TurnDraft;
 import com.gameneko.aigame.content.ContentCatalog;
+import com.gameneko.aigame.engine.ConfirmedEvent;
 import com.gameneko.aigame.engine.EngineActionChoice;
 import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.engine.GameEngineRuntime;
@@ -20,7 +22,6 @@ import com.gameneko.aigame.narrative.NarrativeResponse;
 import com.gameneko.aigame.narrative.TurnResult;
 import com.gameneko.aigame.narrative.TurnResult.Rejection;
 import com.gameneko.aigame.narrative.NarrativeSnapshot;
-import com.gameneko.aigame.narrative.NarrativeSnapshot.ConfirmedEvent;
 import com.gameneko.aigame.narrative.NarrativeSnapshotFactory;
 import com.gameneko.aigame.narrative.NarrationService;
 import com.gameneko.aigame.narrative.prompt.CorrectionHints;
@@ -37,13 +38,16 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import com.gameneko.aigame.persistence.ConfirmedTemplateRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 /** 编排叙事与引擎结算，保持权威状态由服务端持有：世界声明与经引擎校验的动作共同结算一次。 */
 @Service
 public final class NarrativeApplicationService {
     /** 游玩回合提案与结算后描写共用的模型调用上限，包含首次。 */
     public static final int MAX_MODEL_ATTEMPTS = 10;
-    /** 两种游玩接口向模型传递的近期对话上限。 */
+    /** 每个存档在同一修订下暂存的完整澄清问答数。 */
+    private static final int MAX_CLARIFICATIONS = 4;
+    /** 客户端补充对话的消息上限，独立于服务端存档窗口。 */
     public static final int MAX_HISTORY_MESSAGES = 40;
     private final Map<String, Clarification> clarifications = new LinkedHashMap<>();
     private final Map<String, Integer> activeTurns = new LinkedHashMap<>();
@@ -74,6 +78,16 @@ public final class NarrativeApplicationService {
 
     private ConfirmedTemplateRegistry templates;
     private SceneBackgroundService sceneBackgrounds;
+    private int historyTextChars = GameplayHistory.DEFAULT_TEXT_CHARS;
+
+    /** 配置正文、建议与结算摘录共享的近期历史预算。
+     * @param chars 近期字符上限，必须为正数
+     */
+    @Value("${aigame.narrative.history-text-chars:" + GameplayHistory.DEFAULT_TEXT_CHARS + "}")
+    void configureHistoryBudget(int chars) {
+        if (chars <= 0) throw new IllegalArgumentException("近期历史字符预算必须为正数");
+        historyTextChars = chars;
+    }
 
     /** 注入已注册素材目录。
      * @param registry 开局确认后的模板目录
@@ -270,12 +284,12 @@ public final class NarrativeApplicationService {
         return turn;
     }
 
-    /** 同一次历史读取产生的回合上下文。@param messages 有界正文 @param agreements 本局约定 */
+    /** 同一次历史读取产生的回合上下文。@param messages 开场及近期对话 @param agreements 本局约定 */
     private record TurnContext(List<NarrativeRequest.ConversationMessage> messages, List<String> agreements) {}
 
-    /** 从同一修订的服务端历史构造近期上下文。
+    /** 从同一修订的服务端历史构造开场、近期回合和澄清上下文。
      * @param instance 叙事即将使用的权威实例
-     * @param supplied 仅用于尚未记录开场或回溯的直接建档入口
+     * @param supplied 仅用于尚未记录开场且未回溯的直接建档入口
      */
     private TurnContext currentHistory(GameInstance<?> instance, List<NarrativeRequest.ConversationMessage> supplied) {
         History history;
@@ -283,47 +297,36 @@ public final class NarrativeApplicationService {
             load(instance.gameId(), instance.revision());
             history = repository.history(instance.gameId());
         }
-        List<NarrativeRequest.ConversationMessage> messages = new ArrayList<>();
-        if (history.opening() != null) {
-            messages.add(new NarrativeRequest.ConversationMessage("gm", history.opening().narration()));
-        } else if (history.lastRewind() == null && supplied != null) {
-            messages.addAll(supplied);
-        }
-        for (TurnEntry turn : history.turns()) {
-            messages.add(new NarrativeRequest.ConversationMessage("player", turn.input().text()));
-            if (!turn.display().receiptOnly()) {
-                messages.add(new NarrativeRequest.ConversationMessage("gm", turn.display().narration()));
-            }
-        }
+        List<Exchange> pendingMessages = List.of();
         synchronized (clarifications) {
             Clarification pending = clarifications.get(instance.gameId());
-            if (pending != null && pending.revision() == instance.revision()) messages.addAll(pending.messages());
+            if (pending != null && pending.revision() == instance.revision()) pendingMessages = pending.messages();
             else clarifications.remove(instance.gameId());
         }
-        return new TurnContext(List.copyOf(messages.subList(Math.max(0, messages.size() - MAX_HISTORY_MESSAGES), messages.size())),
+        return new TurnContext(GameplayHistory.messages(history, supplied, pendingMessages, historyTextChars),
                 history.agreements().stream().map(GameRepository.Correction::after).toList());
     }
 
-    /** 返回不推进权威状态的澄清，并保存有界的会话上下文。
+    /** 返回不推进权威状态的澄清，保留近期问答及当时的建议。
      * @param instance 当前权威实例
      * @param input 玩家原始输入
      * @param response 经过协议校验的澄清回复
      */
     private NarratedTurn clarification(GameInstance<?> instance, String input, NarrativeResponse response) {
         synchronized (clarifications) {
-            if (clarifications.size() >= 128) clarifications.remove(clarifications.keySet().iterator().next());
             Clarification existing = clarifications.get(instance.gameId());
-            List<NarrativeRequest.ConversationMessage> messages = new ArrayList<>();
+            if (existing == null && clarifications.size() >= 128) clarifications.remove(clarifications.keySet().iterator().next());
+            List<Exchange> messages = new ArrayList<>();
             if (existing != null && existing.revision() == instance.revision()) messages.addAll(existing.messages());
-            messages.add(new NarrativeRequest.ConversationMessage("player", input));
-            messages.add(new NarrativeRequest.ConversationMessage("gm", response.narration()));
-            clarifications.put(instance.gameId(), new Clarification(instance.revision(), List.copyOf(messages.subList(Math.max(0, messages.size() - 8), messages.size()))));
+            messages.add(new Exchange(input, response.narration(), response.options()));
+            if (messages.size() > MAX_CLARIFICATIONS) messages.removeFirst();
+            clarifications.put(instance.gameId(), new Clarification(instance.revision(), List.copyOf(messages)));
         }
         return new NarratedTurn(instance, response.narration(), response.options(), List.of(), gameActionService.actionChoices(instance), false, true, DiagnosticLog.currentRequestId());
     }
 
     /** 非权威澄清上下文。@param revision 关联修订号 @param messages 有界的原文与问题 */
-    private record Clarification(long revision, List<NarrativeRequest.ConversationMessage> messages) {}
+    private record Clarification(long revision, List<Exchange> messages) {}
 
     /** 仅直接发布没有被拒绝或过滤的纯叙事，防止把未生效的变化写入历史。
      * @param response 协议已校验的 GM 回复
@@ -498,7 +501,7 @@ public final class NarrativeApplicationService {
             GameActionService.AppliedAction applied = gameActionService.applyChoice(
                     gameId, expectedRevision, choice.intent(), new TurnDraft(new TurnInput(turnId, choice.label(), false)));
             GameInstance<?> committed = applied.instance();
-            List<ConfirmedEvent> events = NarrativeSnapshotFactory.fromConfirmed(committed, applied.events(),
+            List<NarrativeSnapshot.ConfirmedEvent> events = NarrativeSnapshotFactory.fromConfirmed(committed, applied.events(),
                     applied.worldEvents(), null).confirmedEvents();
             NarratedTurn receipt = confirmedOnly(committed, events, applied.turnResult());
             onCommit.accept(receipt);
@@ -523,7 +526,7 @@ public final class NarrativeApplicationService {
      * @param progress 接收开场提案及后续描写的进度
      */
     NarratedTurn prepareOpening(GameInstance<?> instance, String locale,
-                                 List<com.gameneko.aigame.engine.ConfirmedEvent> initialEvents,
+                                 List<ConfirmedEvent> initialEvents,
                                  Consumer<CreationProgress> progress) {
         NarrativeSnapshot opening = snapshot(instance, initialEvents);
         NarrativeRequest request = new NarrativeRequest(instance.gameId(), instance.revision(), "", locale, opening);
@@ -581,9 +584,9 @@ public final class NarrativeApplicationService {
      * @param progress 开场描写进度通知
      */
     private NarratedTurn finishOpening(GameActionService.AppliedAction applied, NarrativeResponse response,
-                                       List<com.gameneko.aigame.engine.ConfirmedEvent> initialEvents,
+                                       List<ConfirmedEvent> initialEvents,
                                        String locale, Rejection lastRejection, int attempt, Consumer<CreationProgress> progress) {
-        List<com.gameneko.aigame.engine.ConfirmedEvent> events = new ArrayList<>(initialEvents);
+        List<ConfirmedEvent> events = new ArrayList<>(initialEvents);
         events.addAll(applied.events());
         TurnResult result = new TurnResult(events.isEmpty() ? "none" : "confirmed", applied.turnResult().worldChanges(), lastRejection);
         TurnTrace.resolved(result);
@@ -609,8 +612,8 @@ public final class NarrativeApplicationService {
      * @param instance 当前权威实例
      * @param events 本轮已确认的引擎事件
      */
-    private NarrativeSnapshot snapshot(GameInstance<?> instance, List<com.gameneko.aigame.engine.ConfirmedEvent> events) {
-        return NarrativeSnapshotFactory.from(instance, events, instance.worldState().worldEvents(), projection(instance))
+    private NarrativeSnapshot snapshot(GameInstance<?> instance, List<ConfirmedEvent> events) {
+        return NarrativeSnapshotFactory.from(instance, events, instance.worldState().worldEvents(), projection(instance, events))
                 .withWorldbook(contentCatalog.worldBook(instance.worldId()).narrative().forPlay(instance.play()))
                 .withScenes(sceneBackgrounds == null ? Map.of() : sceneBackgrounds.knownScenes(instance))
                 .withMaterials(templates == null ? null : templates.world(instance.gameId()));
@@ -621,7 +624,7 @@ public final class NarrativeApplicationService {
      */
     private NarrativeSnapshot confirmedSnapshot(GameActionService.AppliedAction applied) {
         GameInstance<?> instance = applied.instance();
-        return NarrativeSnapshotFactory.fromConfirmed(instance, applied.events(), applied.worldEvents(), projection(instance))
+        return NarrativeSnapshotFactory.fromConfirmed(instance, applied.events(), applied.worldEvents(), projection(instance, applied.events()))
                 .withWorldbook(contentCatalog.worldBook(instance.worldId()).narrative().forPlay(instance.play()))
                 .withScenes(sceneBackgrounds == null ? Map.of() : sceneBackgrounds.knownScenes(instance))
                 .withMaterials(templates == null ? null : templates.world(instance.gameId())).withTurnResult(applied.turnResult());
@@ -632,8 +635,8 @@ public final class NarrativeApplicationService {
      * @param events 本轮确认事件
      * @param result 服务端结果上下文
      */
-    private NarratedTurn confirmedOnly(GameInstance<?> instance, List<ConfirmedEvent> events, TurnResult result) {
-        Narration display = Narration.receipt(result.receiptLines(events.stream().map(ConfirmedEvent::outcome).toList()),
+    private NarratedTurn confirmedOnly(GameInstance<?> instance, List<NarrativeSnapshot.ConfirmedEvent> events, TurnResult result) {
+        Narration display = Narration.receipt(result.receiptLines(events.stream().map(NarrativeSnapshot.ConfirmedEvent::outcome).toList()),
                 DiagnosticLog.currentRequestId());
         return new NarratedTurn(instance, display.narration(), display.options(), events,
                 gameActionService.actionChoices(instance), true);
@@ -644,7 +647,7 @@ public final class NarrativeApplicationService {
      * @param response 本轮经过校验的 GM 描写、建议和场景信息
      * @param events 本轮已确认事件
      */
-    private NarratedTurn turn(GameInstance<?> instance, NarrativeResponse response, List<ConfirmedEvent> events) {
+    private NarratedTurn turn(GameInstance<?> instance, NarrativeResponse response, List<NarrativeSnapshot.ConfirmedEvent> events) {
         if (sceneBackgrounds != null) {
             try {
                 sceneBackgrounds.observe(instance, response.scene());
@@ -666,7 +669,7 @@ public final class NarrativeApplicationService {
      * @param requestId 生成本轮结果的原始请求标识，可为空
      */
     public record NarratedTurn(GameInstance<?> instance, String narration, List<String> options,
-                               List<ConfirmedEvent> confirmedEvents, List<EngineActionChoice> actionChoices, boolean receiptOnly, boolean needsInput, String requestId) {
+                               List<NarrativeSnapshot.ConfirmedEvent> confirmedEvents, List<EngineActionChoice> actionChoices, boolean receiptOnly, boolean needsInput, String requestId) {
         /** 复制选项和确认事件，保持返回快照不可变。
          * @param instance 当前权威实例
          * @param narration 本轮叙事
@@ -693,7 +696,7 @@ public final class NarrativeApplicationService {
          * @param receiptOnly 是否为系统回执
          */
         public NarratedTurn(GameInstance<?> instance, String narration, List<String> options,
-                            List<ConfirmedEvent> confirmedEvents, List<EngineActionChoice> actionChoices, boolean receiptOnly) {
+                            List<NarrativeSnapshot.ConfirmedEvent> confirmedEvents, List<EngineActionChoice> actionChoices, boolean receiptOnly) {
             this(instance, narration, options, confirmedEvents, actionChoices, receiptOnly, false, DiagnosticLog.currentRequestId());
         }
 
@@ -728,11 +731,12 @@ public final class NarrativeApplicationService {
 
     /** 通过选中引擎生成只读投影，不读取具体引擎字段。
      * @param instance 当前权威游戏实例
+     * @param events 本轮确认的引擎事件，提案阶段可为空列表
      */
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private Object projection(GameInstance<?> instance) {
+    private Object projection(GameInstance<?> instance, List<ConfirmedEvent> events) {
         if (instance.rulesetId() == null) return null;
         GameEngineRuntime runtime = gameActionService.runtimeForNarration(instance, contentCatalog.world(instance.worldId()));
-        return runtime.project(instance.rulesetState());
+        return runtime.projectForNarration(instance.rulesetState(), events);
     }
 }

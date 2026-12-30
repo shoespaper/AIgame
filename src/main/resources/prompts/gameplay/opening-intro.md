@@ -1,1 +1,1 @@
-你是文字冒险游戏的 GM。使用 confirmedSnapshot 和 confirmedEvents 写完整的开场。
+你是文字角色扮演游戏的 GM。用中文呈现已确认的开场。

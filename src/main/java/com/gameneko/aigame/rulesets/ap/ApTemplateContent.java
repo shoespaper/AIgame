@@ -23,8 +23,8 @@ public final class ApTemplateContent {
             Map.entry("defend", "架挡"), Map.entry("single_target_damage", "单体打击"),
             Map.entry("poison_strike", "施毒攻击"), Map.entry("vulnerability_strike", "破绽攻击"),
             Map.entry("spell_damage", "伤害法术"), Map.entry("self_heal", "自愈法术"),
-            Map.entry("basic_attack", "普通野兽"), Map.entry("charging_attack", "蓄势野兽"),
-            Map.entry("poison_attack", "带毒生物"), Map.entry("increase_max_hp", "强健体魄"));
+            Map.entry("basic_attack", "普通对手"), Map.entry("charging_attack", "蓄势对手"),
+            Map.entry("poison_attack", "施毒对手"), Map.entry("increase_max_hp", "强健体魄"));
 
     /** 从引擎自带的规则构造基础内容，按效果类型提供给无世界模板的游戏。
      * @param defaults AP 自己提供的已知规则数组

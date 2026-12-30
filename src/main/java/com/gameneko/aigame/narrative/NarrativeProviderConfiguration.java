@@ -80,13 +80,13 @@ public class NarrativeProviderConfiguration {
 
     /** 期望模型输出的叙事 JSON 结构描述，供 json_object 模式下模型对齐字段。 */
     private static final String NARRATIVE_SCHEMA = """
-            Respond with a single JSON object containing the following fields:
+            Return one JSON object. Always include narration, action, options and updates.
             1. "narration": %s
             2. "action": %s
-            3. "options": an array of short strings, each a suggested next action for the player (each at most %d characters, including punctuation).
+            3. "options": an array of nonblank suggestions (each at most %d characters, including punctuation).
             4. "updates": %s%s
             Structural limits:
-            - options: 1 to %d items with text. %s
+            - With narration, options has 1 to %d items. %s
             Start the reply immediately with `{"narration":` and end with `}`. Output only the JSON object, with no Markdown or leading whitespace.
             """;
 
@@ -100,11 +100,9 @@ public class NarrativeProviderConfiguration {
             "an object with at most " + NarrativeResponse.MAX_UPDATES + " fields, with typed values "
                     + "{\"type\": \"text\"|\"integer\"|\"decimal\"|\"flag\", \"value\": ...}. "
                     + "Declare confirmed values directly; use {} when there are no updates.",
-            "\n5. \"disposition\": use \"needs_input\" for a question about facts, rules, prices or conditions, "
-                    + "or when asking the player to clarify or decide. Otherwise use \"propose\".",
+            "\n5. \"disposition\": use \"needs_input\" only for a direct GM query or clarification before acting. Otherwise use \"propose\".",
             NarrativeResponse.MAX_OPTIONS,
-            "For an engine action use [] and omit scene. 咨询答复或澄清必须在顶层写出 "
-                    + "\"disposition\":\"needs_input\"，action=null、updates={}、无 scene。漏写会推进回合。");
+            "For an engine action set options=[] and omit scene. For \"disposition\":\"needs_input\" use action=null, updates={} and omit scene.");
 
     static final String CONFIRMED_SCHEMA_DESCRIPTION = NARRATIVE_SCHEMA.formatted(
             "complete text describing the confirmed result.", "must be null.",

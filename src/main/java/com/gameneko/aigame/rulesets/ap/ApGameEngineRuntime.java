@@ -75,7 +75,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
             new SupportedAction.Parameter("silhouette", "text", "首名敌人外观。" + SILHOUETTE_GUIDANCE, false),
             new SupportedAction.Parameter("others", "list", "除首名敌人外同场其余敌人，每只一个对象 {monsterId, silhouette}，类型可重复，最多 "
                     + (ApBattle.MAX_ENEMIES - 1) + " 个，字段填普通字符串", false),
-            new SupportedAction.Parameter("loot", "list", "开战时固定的额外掉落物品列表，胜利后按统一背包规则发放。" + ApItemProtocol.instruction(), false),
+            new SupportedAction.Parameter("loot", "list", "开战时固定的额外掉落物品列表，沿用 exchange_with_npc 的 receive 格式，胜利后发放。", false),
             new SupportedAction.Parameter("retreatOpen", "flag", "根据开战场景确认有可用退路时填 true；省略按未确认处理，本场沿用该事实", false));
     private static final Set<String> START_BATTLE_FIELDS = START_BATTLE_PARAMETERS.stream()
             .map(SupportedAction.Parameter::name).collect(Collectors.toUnmodifiableSet());
@@ -209,11 +209,11 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
         }
         return List.of(
                 new SupportedAction("rest", "战斗外就地休息，恢复少量生命和法力。", List.of()),
-                new SupportedAction("advance_time", "剧情进入下一时段时提交。战斗中不可推进。" + ApMealRules.instruction(), List.of()),
+                new SupportedAction("advance_time", "剧情进入下一时段时提交。战斗中不可推进。餐段规则见 engineProjection.mealRules。", List.of()),
                 new SupportedAction("advance_day", "推进到次日上午，逐餐检查漏餐并触发一次日结，不自动扣食品。战斗中不可推进。", List.of()),
                 new SupportedAction("grant_experience", "获得经验值。", List.of(
                         new SupportedAction.Parameter("amount", "integer", "经验值数量", true))),
-                new SupportedAction("start_battle", "由玩家行动和场景决定是否发生遭遇。结合角色等级、能力和当前生命、法力、口粮、状态，选择符合已知环境的敌人，首名用 monsterId，多名务必在 others 中列出其余敌人。"
+                new SupportedAction("start_battle", "由玩家行动和场景决定是否发生遭遇。玩家亲自迎战、双方已就位就用本动作，包含不致死的正式比试，每场单独开战。不要先用纯叙事让玩家选招。旁观或练习无需开战。结合角色等级、能力和当前生命、法力、口粮、状态，选择符合已知环境的敌人，首名用 monsterId，多名务必在 others 中列出其余敌人。"
                         + "危险可提前发现时，给出足迹、地形等具体线索；情境允许时可给受伤角色绕路或暂缓的机会。"
                         + "有明确畅通退路时务必提交 retreatOpen=true，否则为 false。保留已确认的敌人和危险；玩家主动挑战时按已确认事实选择素材。"
                         + (builtIn ? "AP 按内置怪物规则和本局开局难度生成敌人。" : "AP 按素材模板和本局开局难度生成敌人。")
@@ -242,8 +242,8 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                 new SupportedAction("talk_npc", "与已登记角色交谈。", List.of(new SupportedAction.Parameter("npcId", "text", "角色标识", true))),
                 new SupportedAction(EXCHANGE, "玩家明确交易意愿且 NPC 同意具体条件时，直接提出待玩家确认的交易或赠礼方案。"
                         + "到货、报价和是否出售由剧情决定。单纯到货、询价或协商只叙述，不交付。NPC没有库存前置，新商品可直接写入 receive，无需补货、拾取或预先登记。"
-                        + "give 使用玩家背包精确物品ID，receive 按约定写完整物品描述和实际效果。名称不能代替药效；不能兑现约定效果时先说明差异并重新协商，不擅自替换或省略。"
-                        + "赠送只有 give，收礼只有 receive，易物两侧都填；交付不是玩家使用物品，不能用 use_item 代替赠送。实际收礼人未登记时先 register_npc，本轮只准备，下一轮正常对话承接原意图；协助者不替代实际收礼人。登记时玩家背包不变，提示玩家查看确认卡；收到成交事件后才描写交接。不得额外赠送玩家未授权的食品或物品。", NPC_EXCHANGE_PARAMETERS),
+                        + "give 按 use_item 的指代规则选取背包物品，receive 无需已持有。商品、数量或价格不清先询问。功效和限制只按已知事实，不能兑现约定效果时先说明差异并重新协商，不擅自替换或省略。"
+                        + "赠送只有 give，收礼只有 receive，易物两侧都填；交付不是玩家使用物品，不能用 use_item 代替赠送。实际收礼人未登记时先 register_npc，本轮只准备，下一轮正常对话承接原意图；协助者不替代实际收礼人。只付出玩家授权的资产。", NPC_EXCHANGE_PARAMETERS),
                 new SupportedAction("supply_event", "处理已发生的补给事件。", List.of(new SupportedAction.Parameter("eventId", "text",
                         builtIn ? "AP 事件类型：grant_rations" : "世界事件素材标识", true))),
                 new SupportedAction("create_skill", "创作并学习技能或法术。" + (builtIn ? "可用效果：" : "可用模板：") + String.join("、", skillRules), List.of(
@@ -257,7 +257,7 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         new SupportedAction.Parameter("abilityId", "text", "能力标识", true))),
                 new SupportedAction("equip_item", "装备当前背包的武器或护甲。按属性区分同名条目，不能唯一确定时用 needs_input 询问。", List.of(
                         new SupportedAction.Parameter("itemId", "text", "背包条目 ID，自动确定槽位", true))),
-                new SupportedAction("use_item", "使用当前玩家背包中指定ID的一份物品。仅当玩家明确名称或属性可唯一确定当前条目时使用；模糊指代统一先由GM提问澄清，禁止用交易事实、来源或旧正文推断，返回 needs_input，不扣药、不等待。", List.of(
+                new SupportedAction("use_item", "使用当前玩家背包中指定ID的一份物品。按明确名称或属性唯一定位。模糊指代即使仅有一个候选也用 needs_input 列出名称与差异，禁止按来源或旧正文猜测、替换。", List.of(
                         new SupportedAction.Parameter("itemId", "text", "engineProjection.state.player.inventory 中物品的稳定id，禁止使用名称或旧资源引用", true))),
                 new SupportedAction("accept_quest", "仅接取当前快照 engineProjection.state.systems.questLog 中状态为 AVAILABLE 的任务。"
                         + "复用条目中的 questId，禁止猜测。剧情中已提出且唯一匹配的委托尚未登记时，见 offer_and_accept_quest。"
@@ -270,24 +270,22 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
                         new SupportedAction.Parameter("questId", "text", "任务标识", true),
                         new SupportedAction.Parameter("reason", "text", "失败原因", false))),
                 new SupportedAction("acquire_item", "野外找到并实际拾取物品时使用。仅查看不入包。NPC 交付的物品使用 exchange_with_npc。不得用拾取补发任务或战利品。", builtIn ? List.of(
-                        new SupportedAction.Parameter("items", "list", "一次可拾取多种、多份，提交非空物品列表。" + ApItemProtocol.instruction(), true)) : List.of(
+                        new SupportedAction.Parameter("items", "list", "一次可拾取多种、多份，提交非空物品列表，格式同 exchange_with_npc 的 receive。", true)) : List.of(
                         new SupportedAction.Parameter("itemName", "text", "物品名称", true),
                         new SupportedAction.Parameter("itemCategory", "text", "世界道具素材标识", true),
                         new SupportedAction.Parameter("itemTier", "text", "物品品质", true))),
-                new SupportedAction("offer_quest", "展示一项新的可接委托前先提交登记。"
+                new SupportedAction("offer_quest", "承担职责换取日后交付的钱物或凭证属于委托。展示可接委托前先登记。"
                         + QUEST_SELECTION_GUIDANCE
                         + "委托人未登记时先登记 NPC，后续回合再发布。仅支持汇报或展示凭据，不得要求交出玩家资产。"
                         + (builtIn ? "约定具体物品或币种时必须用terms固定两阶段清单。约定时限另传deadline，未约定时限只省略deadline。只按确认条款发奖，不用交易补付。无具体物品可选奖励类型。" : "templateMaterials 为 null 时省略 questTemplateId，提供标题和目标。")
                         + "玩家本轮已明确接取唯一的未登记委托时，改用 offer_and_accept_quest。接取按钮由引擎生成。", questParameters),
                 new SupportedAction(OFFER_AND_ACCEPT_QUEST, "本轮玩家明确同意接取，且能从当前场景和历史中唯一确定一项已由委托人提出、"
                         + "当前快照尚未登记的委托时，使用此动作一次完成发布和接取。委托人须已登记且可互动。"
-                        + "沿用剧情中已给出的条件和 offer_quest 的参数规则。已登记的可接委托使用 accept_quest。"
-                        + "开场、打听详情、意图不明或存在多个匹配时，不得代玩家接取。", questParameters),
-                new SupportedAction("offer_quests", "一次发布 2 至 4 项新委托。参数沿用 offer_quest，"
-                        + QUEST_SELECTION_GUIDANCE
-                        + "每项字段名加对应序号（1 至 4），例如 questId1、questTitle1、questId2、questTitle2。"
-                        + "从 1 连续编号，每组必须提供任务标识、委托人和目标。仅支持汇报或展示凭据。",
-                        batchQuestParameters));
+                        + "沿用剧情中已给出的条件。已登记的可接委托使用 accept_quest。"
+                        + "开场、打听详情、意图不明或存在多个匹配时，不得代玩家接取。", questParameters, "offer_quest"),
+                new SupportedAction("offer_quests", "一次发布 2 至 " + MAX_QUEST_OFFERS + " 项新委托，沿用 offer_quest 的发布条件。"
+                        + "每组均须满足单项必填规则，仅外层字段名加从 1 开始的连续序号，如 questId1、questTitle1、questId2、questTitle2。",
+                        batchQuestParameters, "offer_quest"));
     }
 
     /** 校验委托、交换确认和开战退路条件的动作来源。
@@ -725,6 +723,38 @@ public final class ApGameEngineRuntime implements GameEngineRuntime<ApRulesetRun
     }
 
     @Override public ApRulesetRuntime.ApProjection project(ApRulesetRuntime.ApState state) { return runtime.project(state); }
+
+    /** 仅在叙事视图省略过往已结束的战斗，保留当轮战果和仍限制行动的战败状态。
+     * @param state 当前权威状态
+     * @param events 本轮已确认的引擎事件，提案时为空列表
+     */
+    @Override
+    public ApRulesetRuntime.ApProjection projectForNarration(ApRulesetRuntime.ApState state, List<ConfirmedEvent> events) {
+        ApBattle.Snapshot battle = state.battle();
+        boolean battleTurn = events.stream().anyMatch(event -> event.type().startsWith("battle_"));
+        if (battle != null && !battle.active() && battle.result() != ApBattle.Result.DEFEAT && !battleTurn) {
+            state = state.withSystems(state.systems().withBattle(null));
+        }
+        ApRulesetRuntime.ApProjection view = project(state);
+        if (events.isEmpty()) return view;
+        StringBuilder result = new StringBuilder();
+        if (events.stream().anyMatch(event -> event.type().startsWith("npc_exchange"))) {
+            result.append("give 为玩家付出，receive 为获得。beforeCount 和 afterCount 是整笔交换前后数量。"
+                    + "proposed 的后值只是预计，提示查看确认卡，待确认时不可交付、代管或使用。仅 completed 才交接，取消或失效不交付。"
+                    + "按确认清单写数量、总价和效果，无单价不反推，不编造附加效果。交换不等于使用。");
+        }
+        if (events.stream().anyMatch(event -> event.details().containsKey("remainingCount"))) {
+            result.append("用同一句话说清完整消耗 count 份和该条目剩余 remainingCount 份，实际效果以本轮为准。");
+        }
+        if (events.stream().anyMatch(event -> event.type().startsWith("quest_") || event.type().equals("npc_registered"))) {
+            result.append("区分登记人物、发布、接取和验收，报酬以登记条款为限。预付与验收发放分开，未办完的手续说明下一步。");
+        }
+        if (battleTurn) {
+            result.append("按实际命中、减伤和伤害交代战况与仍有效的预告。开始遭遇或退路畅通不代表已经移动。");
+        }
+        return new ApRulesetRuntime.ApProjection(view.state(), view.mealRules(), view.hungerEffect(),
+                view.battleGuidance(), result.toString());
+    }
 
     /** 按精确标识查找已确认的世界素材。
      * @param group 世界模板中的素材集合

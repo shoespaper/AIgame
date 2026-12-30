@@ -2,11 +2,26 @@ package com.gameneko.aigame.engine;
 
 import java.util.List;
 
-/** Engine-neutral description of one action the selected engine can resolve. */
-public record SupportedAction(String type, String description, List<Parameter> parameters) {
+/** 声明引擎可结算的动作，参数引用仅用于精简模型提示。
+ * @param type 动作标识
+ * @param description 动作说明，引用参数组时也说明字段变换规则
+ * @param parameters 当前动作完整参数
+ * @param parameterSource 可复用的参数说明所属动作标识，空串表示直接列出
+ */
+public record SupportedAction(String type, String description, List<Parameter> parameters, String parameterSource) {
+    /** 声明直接列出参数的动作。
+     * @param type 动作标识
+     * @param description 动作说明
+     * @param parameters 当前动作完整参数
+     */
+    public SupportedAction(String type, String description, List<Parameter> parameters) {
+        this(type, description, parameters, "");
+    }
+
     public SupportedAction {
         if (type == null || type.isBlank()) throw new IllegalArgumentException("Supported action type is required");
         type = type.trim();
+        parameterSource = parameterSource == null ? "" : parameterSource.trim();
         description = description == null ? "" : description;
         parameters = parameters == null ? List.of() : List.copyOf(parameters);
     }

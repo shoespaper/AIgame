@@ -105,4 +105,12 @@ public interface GameEngineRuntime<S extends GameState, P> {
     }
 
     P project(S state);
+
+    /** 根据本轮已确认的事件生成模型专用投影，默认沿用普通投影。
+     * @param state 当前引擎状态
+     * @param events 本轮引擎确认事件，普通行动提案时为空
+     */
+    default P projectForNarration(S state, List<ConfirmedEvent> events) {
+        return project(state);
+    }
 }

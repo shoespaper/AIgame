@@ -441,7 +441,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         String guidance = "";
         if (battle != null && battle.active() && battle.currentActor().player()) {
             String reason = ApBattleRules.retreatBlock(state);
-            guidance = ApManeuver.instruction(battle.surveyed()) + "仍在战斗，不能写已脱战或已到达目的地。"
+            guidance = ApManeuver.instruction(battle.surveyed(), battle.currentActor().currentAp()) + "仍在战斗，不能写已脱战或已到达目的地。"
                     + (battle.retreatOpen() ? "退路始终畅通，不能又写敌人封住去路。" : "不能擅自打开退路。")
                     + "待机仅警戒或停步，不回复资源。防御和闪避是姿态，按确认事件描述实际伤害。只有确认的蓄势事件或待释放状态才表示敌方蓄势，伤势轻重按当前生命比例描写。"
                     + (reason.isEmpty() ? "当前可撤退。" : reason + "提案时若玩家想撤退，用 needs_input 解释原因并询问下一步，禁止代为休息或进食。");
@@ -460,7 +460,7 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
             guidance += "沿用剧情已确认的敌人身份和外貌。silhouette 仅供界面显示，"
                     + ApBattle.UNKNOWN_SILHOUETTE + " 仅表示没有合适剪影，不据此推断形态、能力或改变叙事。";
         }
-        return new ApProjection(state, ApMealRules.instruction(), effect, guidance);
+        return new ApProjection(state, ApMealRules.instruction(), effect, guidance, "");
     }
 
     /** AP 建角输入。@param characterName 姓名 @param age 年龄（岁） @param gender 性别
@@ -816,10 +816,13 @@ public final class ApRulesetRuntime implements RulesetRuntime<ApRulesetRuntime.A
         }
     }
     /** 为提案与结果描写提供同一权威状态及其饮食规则，不另存状态。
-     * @param state 当前AP权威快照
+     * @param state 当前 AP 状态的只读视图
      * @param mealRules 当前引擎的餐段、消费和等级规则说明
      * @param hungerEffect 当前等级的已生效约束与正文边界
      * @param battleGuidance 战斗行动与描写约束
+     * @param resultGuidance 本轮引擎事件的解读规则，无需补充时为空
      */
-    public record ApProjection(ApState state, String mealRules, String hungerEffect, String battleGuidance) {}
+    public record ApProjection(ApState state, String mealRules, String hungerEffect,
+                               @JsonInclude(JsonInclude.Include.NON_EMPTY) String battleGuidance,
+                               @JsonInclude(JsonInclude.Include.NON_EMPTY) String resultGuidance) {}
 }

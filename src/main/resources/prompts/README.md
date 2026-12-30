@@ -6,10 +6,10 @@
 
 | 场景 | 组装顺序与入口 |
 |---|---|
-| 普通游玩 | [GameplayPromptBuilder](../../java/com/gameneko/aigame/narrative/GameplayPromptBuilder.java) 组合 [GM](gameplay/gm.md)、引擎动作清单。有动作时附参数协议和[物品指代](gameplay/items.md)。共用文风之后补充[玩家意图](gameplay/intent.md)，明确咨询例外 |
+| 普通游玩 | [GameplayPromptBuilder](../../java/com/gameneko/aigame/narrative/GameplayPromptBuilder.java) 组合 [GM](gameplay/gm.md)、引擎动作清单。有动作时附参数协议。引擎定义物品指代和动作参数，重复参数组通过 parameterSource 引用同一清单中的动作标识，引用缺失时展开完整参数。共用文风之后补充[玩家意图](gameplay/intent.md)，明确咨询例外 |
 | 开场提案 | GM、引擎动作及参数协议、共用指导、[开场](gameplay/opening.md)、[地点](gameplay/location.md)。用户消息用[序章要求](gameplay/opening-input.md)和本局主玩法方向 |
-| 结算后描写 | [回合引言](gameplay/turn-intro.md)或[开场引言](gameplay/opening-intro.md)加开场要求，随后使用[确认事实](gameplay/confirmed.md)。只描述已结算结果 |
-| 以上场景共用 | [场景](gameplay/scene.md)、[文风](gameplay/style.md)，有约定时追加[约定](gameplay/agreements.md)。发生错误时追加[提案](correction/retry.md)、[开场](correction/opening-retry.md)或[描写](correction/confirmed-retry.md)对应的纠错说明 |
+| 结算后描写 | [回合引言](gameplay/turn-intro.md)或[开场引言](gameplay/opening-intro.md)加开场要求，随后使用[确认事实](gameplay/confirmed.md)。规则变化以本轮结果为准，允许继续已授权的现场叙事。引擎通过 projectForNarration 按事件提供说明 |
+| 以上场景共用 | [场景](gameplay/scene.md)、[回合决策、文风与建议](gameplay/style.md)，有约定时追加[约定](gameplay/agreements.md)。发生错误时追加[提案](correction/retry.md)、[开场](correction/opening-retry.md)或[描写](correction/confirmed-retry.md)对应的纠错说明 |
 | 剧情外咨询 | GmConsultation 使用[答疑](gameplay/consultation.md)，独立于游玩提案 |
 | 世界构建 | WorldDraftModel 先用[识别指令](world/focus.md)选择[指导目录](world/guides.json)中的题材和玩法，再将[草案](world/draft.md)和[独立 Judge](world/judge.md)分别与[共同标准](world/criteria.md)、所选 build 片段组合。保存时使用[元数据](world/metadata.md) |
 | 模板提案 | ConfirmedTemplateRegistry 在模板开关开启时使用[提案](template/proposal.md)、[生成](template/generation.md)与[引用](template/references.md)或[补齐](template/repair.md)，按所选引擎附[规则](template/rules.md)，最后给出[素材约束](template/materials.md)和[响应示例](template/example.md)。默认关闭，加载静态指令不会读取世界模板目录 |

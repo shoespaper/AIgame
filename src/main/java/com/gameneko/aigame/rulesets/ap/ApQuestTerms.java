@@ -26,7 +26,7 @@ record ApQuestTerms(ApQuest.Reward reward, ApQuest.Moment due, long days) {
     private static final String RETENTION = "放弃、失败或逾期时已发预付由玩家保留，无需返还，验收奖励取消。";
     static final String INSTRUCTION = "仅含奖励。advance为接取即发物品列表，completion为验收另发物品列表，不含已预付部分。"
             + "两者可省略，指定物品时不传rewardType。每项沿用交换receive的完整物品描述含effects，不传id。" + RETENTION;
-    static final String DEADLINE = "期限只用独立的deadline对象，与奖励分开。固定截止用{\"day\":4,\"period\":\"evening\"}，"
+    static final String DEADLINE = "仅明确约定逾期失效才传deadline。预计耗时、集合与出发时间均不算期限。固定截止用{\"day\":4,\"period\":\"evening\"}，"
             + "day为实际游戏日正整数，period取" + Arrays.stream(Period.values()).map(Period::id).collect(Collectors.joining("/"))
             + "，含该时段。相对期限用{\"days\":2}，正整数天，含接取当天。两种形式互斥，无期限省略deadline。";
 

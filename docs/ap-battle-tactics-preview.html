@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AP 单怪战术展示稿 · AIgame</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 15px/1.65 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      --canvas: #0c1318;
+      --surface: #131e25;
+      --inset: #101a20;
+      --line: #34464e;
+      --text: #e9ebe4;
+      --muted: #a8b4b2;
+      --gold: #efd795;
+      --accent: #c5a96a;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: var(--text); background: var(--canvas); }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 1.2rem; }
+    h2 { font-size: .95rem; color: var(--gold); }
+    button, input { font: inherit; }
+    .wrap { width: min(1020px, calc(100% - 40px)); margin-inline: auto; }
+    .preview { background: var(--inset); border-bottom: 1px solid var(--line); }
+    .preview .wrap, .story-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-block: 13px; }
+    .preview strong, .speaker { color: var(--gold); }
+    .meta { font-size: .82rem; color: var(--muted); font-weight: 400; }
+    .scenes, .options, .composer { display: flex; flex-wrap: wrap; gap: 8px; }
+    .button { min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #1a2931; color: var(--text); cursor: pointer; }
+    .button.direct, .button[aria-pressed="true"], .button:hover { color: var(--gold); border-color: #8a754b; }
+    .button.send { background: var(--accent); color: #16150f; font-weight: 700; }
+    .button:disabled { opacity: .55; cursor: default; }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+    .layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); align-items: start; gap: 16px; margin-block: 24px; }
+    .sidebar, .story { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+    .sidebar { padding: 15px; }
+    .sidebar dl { margin: 10px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .sidebar dl div { display: flex; justify-content: space-between; gap: 4px; padding: 7px 0; border-top: 1px solid var(--line); font-size: .8rem; white-space: nowrap; }
+    .sidebar dt { color: var(--muted); }
+    .sidebar dd { margin: 0; font-variant-numeric: tabular-nums; }
+    .sidebar #ap { color: var(--gold); }
+    .story { background: var(--inset); }
+    .story-head, .conversation, .choices, .composer { padding-inline: 19px; }
+    .story-head, .conversation { border-bottom: 1px solid var(--line); }
+    .conversation { min-height: 155px; padding-block: 17px; }
+    .message { max-width: 590px; padding: 11px 14px; border: 1px solid #385951; border-radius: 8px; background: var(--surface); }
+    .message header { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: .8rem; }
+    .tag { padding: 0 7px; border: 1px solid #796144; border-radius: 12px; background: #30271e; color: var(--gold); }
+    .choices { padding-block: 13px; }
+    .choices h2 { margin-bottom: 8px; }
+    #more-toggle, #more-actions { margin-top: 8px; }
+    #retreat-reason { margin-top: 4px; }
+    .composer { padding-block: 13px; border-top: 1px solid var(--line); }
+    .composer input { flex: 1 1 10rem; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: #0c151b; color: var(--text); }
+
+    @media (max-width: 690px) {
+      .layout { grid-template-columns: minmax(0, 1fr); }
+      .preview .wrap { flex-direction: column; align-items: flex-start; }
+    }
+
+    @media (max-width: 450px) {
+      .wrap { width: calc(100% - 24px); }
+      .story-head, .conversation, .choices, .composer { padding-inline: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="preview">
+    <div class="wrap">
+      <strong>AP 单怪战术 <small class="meta">界面展示稿</small></strong>
+      <div class="scenes" aria-label="切换展示场景">
+        <button class="button" type="button" data-scene="weakness" aria-pressed="true">观察反馈</button>
+        <button class="button" type="button" data-scene="charging" aria-pressed="false">敌方蓄势</button>
+        <button class="button" type="button" data-scene="depleted" aria-pressed="false">AP 耗尽</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap layout">
+    <aside class="sidebar" aria-labelledby="player">
+      <h2 id="player">角色状态</h2>
+      <dl>
+        <div><dt>生命</dt><dd id="hp">31 / 34</dd></div>
+        <div><dt>精神</dt><dd id="sp">10 / 10</dd></div>
+        <div id="ap-row"><dt>AP</dt><dd id="ap">6 / 8</dd></div>
+      </dl>
+    </aside>
+
+    <main class="story">
+      <header class="story-head"><h1>GM 对话</h1><span class="meta">第 3 天 · 灰石旧道</span></header>
+      <div class="conversation" aria-live="polite">
+        <article class="message">
+          <header><strong class="speaker">GM</strong><span class="tag" id="battle-tag">战斗中</span></header>
+          <p id="story-text">灰背狼擦过你的左臂。你看清了它扑击时腹侧的破绽，下一次命中的普通攻击可以利用这个弱点。</p>
+        </article>
+      </div>
+      <section class="choices" id="choices" aria-labelledby="candidate-title">
+        <h2 id="candidate-title">候选行动</h2>
+        <div class="options">
+          <button class="button direct" id="attack" type="button">攻击灰背狼</button>
+          <button class="button direct" id="defend" type="button">防御</button>
+          <button class="button direct" id="rest" type="button">战斗休息</button>
+          <button class="button" id="suggestion" type="button">判断灰背狼的下一步</button>
+        </div>
+        <button class="button" id="more-toggle" type="button" aria-expanded="false" aria-controls="more-actions">更多行动</button>
+        <div class="options" id="more-actions" hidden>
+          <button class="button direct" id="shield" type="button">使用架盾</button>
+          <button class="button direct" id="heal" type="button">施放回春</button>
+          <button class="button direct" id="potion" type="button">喝药水</button>
+          <div>
+            <button class="button direct" id="retreat" type="button" aria-describedby="retreat-reason">撤退</button>
+            <p id="retreat-reason" class="meta"></p>
+          </div>
+        </div>
+      </section>
+      <form class="composer" id="composer">
+        <input id="draft" aria-label="告诉 GM 你要做什么" placeholder="告诉 GM 你要做什么">
+        <button class="button send" type="submit" id="send" disabled>发送</button>
+      </form>
+    </main>
+  </div>
+
+  <script>
+    /** 按标识读取展示稿中的元素。
+     * @param {string} id DOM 元素标识
+     */
+    const byId = (id) => document.getElementById(id);
+
+    const scenes = {
+      weakness: { hp: 31, ap: 6, wolfHp: 48, wolfAp: 5, critical: true, charged: false, usedCharge: false,
+        text: '灰背狼擦过你的左臂。你看清了它扑击时腹侧的破绽，下一次命中的普通攻击可以利用这个弱点。' },
+      charging: { hp: 31, ap: 4, wolfHp: 24, wolfAp: 3, critical: false, charged: true, usedCharge: true, retreatOpen: true,
+        text: '你的攻击命中腹侧弱点，暴击造成 24 点伤害。灰背狼退开半步，压低肩膀蓄势。它将在自己的下一回合扑击。' },
+      depleted: { hp: 26, ap: 0, wolfHp: 8, wolfAp: 3, critical: false, charged: false, usedCharge: true, retreatOpen: true,
+        text: '灰背狼喘了口气，恢复了 3 点行动点。轮到你了，你也需要休息恢复体力。' }
+    };
+    let scene;
+    let more = false;
+
+    /** 展示对应验收场景的对话、角色 AP 和可执行选项。
+     * @param {string} name 演示场景的标识
+     */
+    function show(name) {
+      scene = { sp: 10, potions: 2, escaped: false, ...scenes[name] };
+      more = false;
+      byId('draft').value = '';
+      document.querySelectorAll('[data-scene]').forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset.scene === name));
+      });
+      render();
+    }
+
+    /** 更新展示稿的对话、角色状态及当前合法选项。 */
+    function render() {
+      const active = scene.hp > 0 && scene.wolfHp > 0 && !scene.escaped;
+      byId('hp').textContent = scene.hp + ' / 34';
+      byId('sp').textContent = scene.sp + ' / 10';
+      byId('ap').textContent = scene.ap + ' / 8';
+      byId('story-text').textContent = scene.text;
+      byId('ap-row').hidden = !active;
+      byId('battle-tag').hidden = !active;
+      byId('choices').hidden = !active;
+      byId('attack').hidden = scene.ap < 2;
+      byId('defend').hidden = scene.ap < 2;
+      byId('suggestion').hidden = scene.ap < 2;
+      byId('rest').hidden = scene.ap === 8;
+      byId('more-toggle').hidden = scene.ap === 0;
+      byId('more-toggle').textContent = more ? '收起更多行动' : '更多行动';
+      byId('more-toggle').setAttribute('aria-expanded', String(more));
+      byId('more-actions').hidden = scene.ap === 0 || !more;
+      byId('shield').hidden = scene.ap < 2;
+      byId('heal').hidden = scene.ap < 2 || scene.sp < 3;
+      byId('potion').hidden = scene.potions === 0 || scene.hp === 34;
+      const reason = !scene.retreatOpen ? '退路尚未确认畅通' : scene.ap < 2 ? '行动点不足' : '';
+      byId('retreat').disabled = Boolean(reason);
+      byId('retreat-reason').hidden = !reason;
+      byId('retreat-reason').textContent = reason;
+      byId('draft').disabled = !active || scene.ap === 0;
+      byId('send').disabled = byId('draft').disabled || byId('draft').value.trim() !== '判断灰背狼的下一步';
+    }
+
+    /** 演示玩家与灰背狼各行动一次。一切数值只用于本地展示。
+     * @param {string} action 玩家在展示稿中选择的行动标识
+     */
+    function act(action) {
+      const cost = action === 'rest' ? 0 : action === 'potion' ? 1 : 2;
+      if (scene.hp === 0 || scene.wolfHp === 0 || scene.escaped || scene.ap < cost
+          || (action === 'retreat' && !scene.retreatOpen)) return;
+      more = false;
+      const lines = [];
+      if (action === 'rest') {
+        const restored = Math.min(3, 8 - scene.ap);
+        scene.ap += restored;
+        lines.push('你停下来喘息，恢复了 ' + restored + ' 点行动点。');
+      } else {
+        scene.ap -= cost;
+        if (action === 'retreat') {
+          scene.text = scene.charged ? '你趁灰背狼仍在蓄势，沿旧道撤出遭遇。' : '你沿旧道撤出遭遇。';
+          scene.escaped = true;
+          scene.charged = false;
+          render();
+          return;
+        }
+        if (action === 'attack') {
+          const damage = Math.min(scene.wolfHp, scene.critical ? 24 : 16);
+          lines.push('你' + (scene.critical ? '击中腹侧弱点，暴击' : '击中灰背狼，') + '造成 ' + damage + ' 点伤害。');
+          scene.wolfHp -= damage;
+          scene.critical = false;
+        }
+        if (action === 'defend') lines.push('你横起短剑防御。');
+        if (action === 'shield') lines.push('你施展架盾，获得临时护盾。');
+        if (action === 'potion' || action === 'heal') {
+          if (action === 'potion') scene.potions -= 1;
+          else scene.sp -= 3;
+          const restored = Math.min(34 - scene.hp, action === 'potion' ? 10 : 4);
+          scene.hp += restored;
+          lines.push('你恢复了 ' + restored + ' 点生命。');
+        }
+        if (action === 'inspect') lines.push(scene.charged
+          ? '你认出它压低后腿是在为下一回合的扑击发力。'
+          : '你暂时没看到明确的蓄势征兆。');
+      }
+      if (scene.wolfHp === 0) {
+        lines.push('灰背狼倒下了。战斗结束。');
+      } else if (scene.charged && scene.wolfAp >= 3) {
+        scene.charged = false;
+        scene.wolfAp -= 3;
+        const damage = action === 'shield' ? 3 : action === 'defend' ? 5 : 7;
+        scene.hp = Math.max(0, scene.hp - damage);
+        lines.push('灰背狼扑击，造成 ' + damage + ' 点伤害。');
+      } else if (!scene.usedCharge && scene.wolfHp <= 24 && scene.wolfAp >= 5) {
+        scene.usedCharge = true;
+        scene.charged = true;
+        scene.wolfAp -= 2;
+        lines.push('灰背狼压低肩膀蓄势，将在自己的下一回合扑击。');
+      } else if (!scene.charged && scene.wolfAp >= 2) {
+        scene.wolfAp -= 2;
+        const damage = action === 'shield' || action === 'defend' ? 1 : 3;
+        scene.hp = Math.max(0, scene.hp - damage);
+        lines.push('灰背狼咬中你的前臂，造成 ' + damage + ' 点伤害。');
+      } else {
+        scene.charged = false;
+        const restored = Math.min(3, 7 - scene.wolfAp);
+        scene.wolfAp += restored;
+        lines.push('灰背狼退开喘息，恢复了 ' + restored + ' 点行动点。');
+      }
+      if (scene.hp === 0) lines.push('你倒在地上，战斗结束。');
+      scene.text = lines.join('');
+      render();
+    }
+
+    document.querySelectorAll('[data-scene]').forEach((button) => {
+      button.addEventListener('click', () => show(button.dataset.scene));
+    });
+    byId('attack').addEventListener('click', () => act('attack'));
+    byId('defend').addEventListener('click', () => act('defend'));
+    byId('rest').addEventListener('click', () => act('rest'));
+    for (const action of ['shield', 'heal', 'potion', 'retreat']) {
+      byId(action).addEventListener('click', () => act(action));
+    }
+    byId('more-toggle').addEventListener('click', () => {
+      more = !more;
+      render();
+    });
+    byId('suggestion').addEventListener('click', () => {
+      byId('draft').value = '判断灰背狼的下一步';
+      byId('send').disabled = false;
+      byId('draft').focus();
+    });
+    byId('draft').addEventListener('input', () => {
+      byId('send').disabled = byId('draft').value.trim() !== '判断灰背狼的下一步';
+    });
+    byId('composer').addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (!byId('send').disabled) {
+        byId('draft').value = '';
+        act('inspect');
+      }
+    });
+    show('weakness');
+  </script>
+</body>
+</html>

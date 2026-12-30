@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OFF-01 · 精确使用草图</title><link rel="stylesheet" href="preview-shared.css"></head><body><main>
+<header><div><div class="eyebrow">AIGAME / 统一背包 · HTML 草图</div><h1>选择这一瓶，就只用这一瓶</h1><p class="muted">同名物品按效果区分。点击“使用一份”直接执行所选条目。</p></div><a href="off-01-exact-item-use-fix-design.md">修复方案 ↗</a></header>
+<div class="layout"><aside class="panel"><h2>林舟</h2><div class="stat"><span>生命</span><b id="hp"></b></div><div class="bar"><span id="bar"></span></div><p>铜币 60 · 食品 3</p><p class="muted">这两项不会被本次用药改变。</p><div class="actions"><button id="reset">重置</button><button id="full">切到满血</button></div></aside><div><section class="panel"><div class="row"><h2>背包 · 药品</h2><span class="pill gold">逐条选择</span></div><div id="bag"></div></section><section class="panel"><h2>系统回执</h2><div class="notice receipt" id="receipt" role="status" aria-live="polite">尚未使用物品。</div><details><summary>实际条目标识与数量</summary><pre class="code" id="evidence">等待操作</pre></details></section><section class="panel"><h2>自然语言也可以操作</h2><p>“使用恢复5点的山草药剂。”</p><p class="muted">同名异效时补充效果。如果只说“杜衡给的那瓶药”，GM先问清当前物品，不从来源记录猜选。本草图不模拟GM回答。</p></section></div></div><p class="demo-note">本地示意，无网络或规则接口。实际按钮绑定稳定ID与修订号，合法性和恢复量由后端确认。食品仅通过自然语言进食，见 <a href="ap-meals-and-status-preview.html">常规游玩页草图</a>；不新增食品按钮或专用面板。</p></main>
+<script>
+const el=id=>document.getElementById(id);let hp=20;let items;
+/** 更新精确条目列表与可用状态。 */
+function render(){el('hp').textContent=hp+' / 34';el('bar').style.width=hp/34*100+'%';el('bag').replaceChildren();for(const item of items.filter(i=>i.count)){const row=document.createElement('article');row.className='item row';const text=document.createElement('div');const name=document.createElement('h3');name.textContent=item.name+' ×'+item.count;const hint=document.createElement('p');hint.textContent='恢复HP '+item.heal+' · 满血不可用';text.append(name,hint);const button=document.createElement('button');button.textContent=hp===34?'生命已满':'使用一份';button.disabled=hp===34;button.onclick=()=>use(item);row.append(text,button);el('bag').append(row);}}
+/** 使用玩家选定的演示条目。
+ * @param item 玩家点击的具体药品，不按名称重新查找。
+ */
+function use(item){if(hp===34||!item.count)return;const before=item.count;const actual=Math.min(34-hp,item.heal);hp+=actual;item.count--;el('receipt').textContent='使用「'+item.name+'」（恢复'+item.heal+'档）×1，实际恢复'+actual+'点生命，该条目剩余'+item.count+'份。其他物品未消耗。';el('evidence').textContent=JSON.stringify({itemId:item.id,count:1,beforeCount:before,remainingCount:item.count,hpRecovered:actual},null,2);render();}
+/** 恢复初始本地夹具。 */
+function reset(){hp=20;items=[{id:'herb-light',name:'山草药剂',heal:5,count:2},{id:'herb-strong',name:'山草药剂',heal:20,count:1},{id:'basic-potion',name:'基础药水',heal:10,count:3}];el('receipt').textContent='尚未使用物品。';el('evidence').textContent='等待操作';render();}
+el('reset').onclick=reset;el('full').onclick=()=>{hp=34;render();};reset();
+</script></body></html>

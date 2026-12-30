@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>双方战况 · 单人战斗</title>
+<style>
+body{background:#101521;color:#edf0fa;font:14px/1.6 system-ui;margin:6vh auto;padding:12px;max-width:720px}
+main{background:#171b27;border:1px solid #363b4c;border-radius:11px;padding:14px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+header,div{display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:space-between}
+article{background:#222938;border-radius:7px;padding:8px 10px;--side:#78d6c2}
+article+article{--side:#ffa696}
+strong{color:var(--side)}
+aside,p{color:#afb8ce}
+i{display:block;background:#414859;border-radius:4px;margin-top:5px;overflow:hidden}
+i::before{content:"";display:block;height:4px;background:var(--side);width:var(--hp)}
+header{margin-bottom:8px}
+</style>
+<main>
+  <header>第 5 轮 · 单人战斗<aside>同行者不单独行动或结算</aside></header>
+  <section>
+    <article>
+      <div><strong>我方 · 格雷</strong><strong>行动中</strong></div>
+      <div><span>生命 27/34</span><span>精神 10/10</span><span>AP 1/8</span></div>
+      <i style="--hp:79.41%"></i>
+    </article>
+    <article>
+      <strong>敌方 · 蓄势野兽</strong>
+      <div><span>生命 16/48</span><span>AP 4/7</span></div>
+      <i style="--hp:33.33%"></i>
+    </article>
+  </section>
+</main>
+<p>只读示例 · 正式页面在候选行动上方显示战况，战斗结束后自动隐藏。</p>
+</html>

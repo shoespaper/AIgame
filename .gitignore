@@ -1,6 +1,8 @@
 HELP.md
 /logs/
 config/test-key
+/data/image-model-settings.json
+/data/scene-backgrounds/
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/

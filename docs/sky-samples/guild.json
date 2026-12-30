@@ -1,0 +1,17 @@
+{
+  "id" : "22ff8fba-1d2d-4aab-a8cf-db003918d97d",
+  "worldId" : "sky-guild",
+  "sceneContextId" : "444e6356-3353-4c6b-840f-b99450a81b0c",
+  "sceneType" : "guild",
+  "location" : "洛恩镇·冒险者公会大厅",
+  "region" : "区域",
+  "period" : "BASE",
+  "prompt" : "为视觉小说绘制宽幅环境背景。地点：洛恩镇·冒险者公会大厅。木梁高顶的公会大厅，柜台后挂着等级牌，墙边钉着委托纸，几排空长凳，左侧大格窗外可见屋顶、山脊和开阔天空。空景，无文字。\n场景分类：冒险者公会大厅。\n通用底图采用中性光线，减少明显的日影。\n输出铺满画幅的场景前景图层。仅将天际线以上及门窗缝隙中可见的天空完全镂空（Alpha=0），不绘制天空、云、纯色底或棋盘格。其余区域保持不透明，完整保留地面、山脊、远处建筑、树枝、屋顶、室内和窗框，不留透明外边距。\n绘图风格：奇幻插画，细腻手绘。",
+  "requestSky" : true,
+  "state" : "READY",
+  "error" : null,
+  "mediaType" : "image/png",
+  "width" : 1424,
+  "height" : 800,
+  "transparentPixels" : 46362
+}

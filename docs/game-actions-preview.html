@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>游戏界面草稿 · AIgame</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      --canvas: #0c1318;
+      --surface: #131e25;
+      --surface-soft: #101a20;
+      --line: #2b3c43;
+      --text: #e9ebe4;
+      --muted: #99a6a4;
+      --gold: #efd795;
+      --teal: #70bcae;
+      --action-font-size: 13px;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--text); }
+    button, input { font: inherit; }
+    button, summary { cursor: pointer; }
+    button:disabled { cursor: default; }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+    .game-layout {
+      display: grid;
+      grid-template-columns: 290px minmax(0, 1fr);
+      align-items: start;
+      gap: 18px;
+      width: min(1320px, calc(100% - 40px));
+      margin: 38px auto;
+    }
+    .sidebar, .story { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+    .sidebar-panel + .sidebar-panel { border-top: 1px solid var(--line); }
+    .sidebar-title { padding: 12px 14px; color: var(--gold); font-size: 13px; }
+    .sidebar-body { padding: 0 14px 12px; font-size: 12px; }
+    .facts { margin: 0; }
+    .facts div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; }
+    .facts div + div { border-top: 1px solid #23333a; }
+    .facts dt { color: var(--muted); }
+    .facts dd { margin: 0; text-align: right; }
+    .npc-group summary { padding-block: 6px; }
+    .npc-group ul { margin: 0 0 0 8px; padding: 0 0 0 11px; border-left: 1px solid var(--line); list-style: none; }
+    .npc-group li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; }
+    .count { float: right; color: var(--muted); }
+    .tag { border: 1px solid #34544f; border-radius: 10px; padding: 1px 7px; color: var(--teal); font-size: 11px; }
+    .vitals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+    .vitals div:last-child { grid-column: 1 / -1; }
+    .vitals label { display: flex; justify-content: space-between; gap: 6px; color: var(--muted); }
+    .vitals b { color: var(--text); font-weight: normal; }
+    progress { display: block; width: 100%; height: 6px; margin-top: 6px; border: 0; }
+    progress::-webkit-progress-bar { background: #0b1318; border-radius: 4px; }
+    progress::-webkit-progress-value { background: var(--bar-color, var(--gold)); border-radius: 4px; }
+
+    .story { background: var(--surface-soft); }
+    .story-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
+    .story-header h1 { margin: 0; font-size: 20px; }
+    .story-header span { color: var(--muted); font-size: 12px; }
+    .conversation { padding: 20px 22px; border-bottom: 1px solid var(--line); }
+    .message { max-width: 84%; padding: 12px 15px 14px; border: 1px solid #31524e; border-radius: 10px; background: var(--surface); }
+    .message strong { color: var(--gold); font-size: 11px; }
+    .message p { margin: 8px 0 0; line-height: 1.75; }
+
+    .actions { margin: 0 22px; padding: 16px 0; }
+    .actions h2 { margin: 0 0 10px; color: var(--gold); font-size: var(--action-font-size); font-weight: 600; }
+    .action-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+    .action {
+      min-height: 36px;
+      padding: 6px 9px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface-soft);
+      color: #d9ded9;
+      font-size: var(--action-font-size);
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    .action.engine-action { color: #f0e0b4; }
+    .action:hover { border-color: #c5a96a; }
+
+    .composer { display: flex; gap: 9px; padding: 16px 22px; border-top: 1px solid var(--line); }
+    .composer input { flex: 1 1 12rem; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #0e181d; color: var(--text); }
+    .composer button { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: #1a2931; color: var(--text); }
+    .composer button[type="submit"] { background: #c5a96a; color: #181711; font-weight: 600; }
+    .composer button:disabled { opacity: .55; }
+    .preview-feedback { margin: 0; padding: 0 22px 14px; color: var(--muted); font-size: 12px; }
+    .preview-feedback:empty { display: none; }
+
+    @media (max-width: 820px) {
+      .game-layout { grid-template-columns: minmax(0, 1fr); margin: 20px auto; }
+    }
+    @media (max-width: 560px) {
+      .game-layout { width: calc(100% - 24px); }
+      .message { max-width: 100%; }
+      .action-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .composer { flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+  <div class="game-layout">
+    <aside class="sidebar" aria-label="游戏状态">
+      <details class="sidebar-panel" open>
+        <summary class="sidebar-title">世界信息</summary>
+        <div class="sidebar-body">
+          <dl class="facts">
+            <div><dt>地点</dt><dd>要塞 · 协会大厅</dd></div>
+            <div><dt>时间</dt><dd>第 1 天 · 上午</dd></div>
+          </dl>
+        </div>
+      </details>
+      <details class="sidebar-panel" open>
+        <summary class="sidebar-title">任务</summary>
+        <div class="sidebar-body">
+          <dl class="facts"><div><dt>失联的屯垦村</dt><dd>可接取</dd></div></dl>
+        </div>
+      </details>
+      <details class="sidebar-panel" open>
+        <summary class="sidebar-title">角色</summary>
+        <div class="sidebar-body vitals">
+          <div><label for="hp">生命 <b>34 / 34</b></label><progress id="hp" max="34" value="34" style="--bar-color: #bd766b"></progress></div>
+          <div><label for="sp">精神 <b>10 / 10</b></label><progress id="sp" max="10" value="10" style="--bar-color: #669ea7"></progress></div>
+          <div><label for="xp">经验 <b>0 / 100</b></label><progress id="xp" max="100" value="0"></progress></div>
+        </div>
+      </details>
+      <details class="sidebar-panel" open>
+        <summary class="sidebar-title">NPC</summary>
+        <div class="sidebar-body">
+          <details class="npc-group" open>
+            <summary>协会接待员 <span class="count">1</span></summary>
+            <ul><li>薇拉 <span class="tag">活跃</span></li></ul>
+          </details>
+        </div>
+      </details>
+      <details class="sidebar-panel" open>
+        <summary class="sidebar-title">规则状态</summary>
+        <div class="sidebar-body">
+          <dl class="facts">
+            <div><dt>难度</dt><dd>冒险</dd></div>
+          </dl>
+        </div>
+      </details>
+    </aside>
+
+    <main class="story">
+      <header class="story-header"><h1>GM 对话</h1><span>第 1 天 · 上午</span></header>
+      <section class="conversation" aria-label="剧情">
+        <article class="message">
+          <strong>GM</strong>
+          <p>“协会派了先遣队，四个人，都是在这条边境上跑熟了的老手。三天前，只回来一个。”</p>
+          <p>“回来那个现在还在要塞的医帐里，问他什么都说不上来，只反复说雾里有东西在走路，走得有先有后。”薇拉把纸往你面前推了半寸，“委托要的是凭据，是能摆在桌上、让分会长签字的东西。”</p>
+          <p>“赏钱不高，十点历练，协会会记你的名字。六天期限，从今天算。你要是想去，现在说。我先给你登记。”</p>
+          <p>隔着几张桌子，有个披着旧斗篷的老猎户正闷头啃面包，听见“屯垦村”三个字，抬了一下眼，又低下去。</p>
+        </article>
+      </section>
+      <section class="actions" aria-labelledby="action-title">
+        <h2 id="action-title">候选行动</h2>
+        <div class="action-list" id="action-list"></div>
+      </section>
+      <form class="composer" id="composer">
+        <input id="player-input" aria-label="玩家行动" placeholder="告诉 GM 你要做什么" required>
+        <button type="submit" id="send" disabled>发送</button>
+        <button type="button" disabled>保存游戏</button>
+        <button type="button" disabled>退出</button>
+      </form>
+      <p class="preview-feedback" id="feedback" role="status"></p>
+    </main>
+  </div>
+
+  <script>
+    const engineChoices = ['接取「失联的屯垦村」'];
+    const gmChoices = ['问薇拉先遣队的细节', '问那唯一的幸存者', '先接几件堡内的活', '打听那个老猎户'];
+    const actionList = document.getElementById('action-list');
+    const composer = document.getElementById('composer');
+    const playerInput = document.getElementById('player-input');
+    const send = document.getElementById('send');
+    const feedback = document.getElementById('feedback');
+
+    const choices = [
+      ...engineChoices.map(label => ({ label, engine: true })),
+      ...gmChoices.map(label => ({ label, engine: false })),
+    ].slice(0, 4);
+
+    for (const choice of choices) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = choice.engine ? 'action engine-action' : 'action';
+      button.textContent = choice.label;
+      button.addEventListener('click', () => {
+        if (choice.engine) {
+          feedback.textContent = `草稿演示：直接提交「${choice.label}」给规则引擎。`;
+          return;
+        }
+        feedback.textContent = '';
+        playerInput.value = choice.label;
+        send.disabled = false;
+        playerInput.focus();
+      });
+      actionList.append(button);
+    }
+
+    playerInput.addEventListener('input', () => {
+      send.disabled = !playerInput.value.trim();
+    });
+    composer.addEventListener('submit', event => {
+      event.preventDefault();
+      feedback.textContent = `草稿演示：向 GM 发送「${playerInput.value.trim()}」。`;
+      playerInput.value = '';
+      send.disabled = true;
+    });
+  </script>
+</body>
+</html>

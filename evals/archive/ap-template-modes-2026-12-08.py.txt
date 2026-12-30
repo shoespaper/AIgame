@@ -1,0 +1,438 @@
+"""通过 HTTP 模拟玩家回合，核对 AP 在两种规则来源下的动作与权威状态。"""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import socket
+import subprocess
+import threading
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+
+ROOT = Path(__file__).resolve().parents[1]
+OPTIONS = ["查看四周", "与对方交谈", "准备下一步"]
+
+
+def write_json(path, data):
+    """将测试数据以 UTF-8 JSON 保存到指定路径。"""
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def wire_action(action, arguments):
+    """将动作名称和参数转换为模型使用的结构化协议。"""
+    kinds = {str: "text", int: "integer", bool: "flag"}
+    return {"type": action, "target": "", "arguments": [
+        {"name": key, "value": {"type": kinds[type(value)], "value": value}}
+        for key, value in arguments.items()
+    ]}
+
+
+class ScriptedModel(BaseHTTPRequestHandler):
+    """模拟外部 GM 的 HTTP 协议，并从实际提示提取声明的动作。"""
+
+    def log_message(self, _format, *args):
+        """抑制测试模型的通用 HTTP 日志，参数由基类传入。"""
+
+    def do_POST(self):
+        """按当前模型请求中的玩家输入返回脚本化意图或结算后描写。"""
+        route = self.path.strip("/").split("/")[0]
+        session = self.server.sessions[route]
+        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+            chunks = []
+            while size := int(self.rfile.readline().split(b";", 1)[0].strip(), 16):
+                chunks.append(self.rfile.read(size))
+                self.rfile.read(2)
+            self.rfile.readline()
+            raw = b"".join(chunks)
+        else:
+            raw = self.rfile.read(int(self.headers["Content-Length"]))
+        request = json.loads(raw)
+        system = request["messages"][0]["content"]
+        user = request["messages"][-1]["content"]
+        source = json.loads(user)
+        player = source.get("playerInput", "")
+        response = {"narration": "你整理眼前的情况，等待下一步。", "options": OPTIONS, "action": None, "updates": {}}
+        if "## 可用行动" in system:
+            session.advertised.update(re.findall(r"^- (\w+)：", system.split("## 可用行动", 1)[1], re.M))
+            session.model_materials = source["confirmedSnapshot"].get("templateMaterials")
+            session.model_system = system
+            response["action"] = session.proposals.get(player)
+        elif player == session.fail_description:
+            response["options"] = []
+        body = json.dumps({"choices": [{"finish_reason": "stop", "message": {
+            "role": "assistant", "content": json.dumps(response, ensure_ascii=False)}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def available_port():
+    """返回供独立测试服务器使用的临时本地端口。"""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class GameRun:
+    """管理一个开关模式的独立服务、玩家行为及测试证据。"""
+
+    def __init__(self, mode, folder, model_url, live_settings=None):
+        """准备指定模式、独立目录与脚本化或真实模型地址。"""
+        self.enabled = mode == "on"
+        self.folder = folder / mode
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.port = available_port()
+        self.live = live_settings is not None
+        self.settings = live_settings or self.folder / "model.json"
+        if not self.live:
+            write_json(self.settings, {"enabled": True, "apiKey": "local-test", "baseUrl": model_url + "/" + mode + "/v1", "model": "ap-coverage", "maxTokens": 2048})
+        self.proposals = {}
+        self.advertised = set()
+        self.covered = set()
+        self.model_materials = None
+        self.model_system = ""
+        self.steps = []
+        self.fail_description = None
+        self.game = None
+
+    @contextmanager
+    def backend(self, jar):
+        """启动独立后端并在验证结束后关闭本次启动的进程。"""
+        settings = {
+            "aigame.content.root": self.folder.as_posix(),
+            "aigame.persistence.root": (self.folder / "saves").as_posix(),
+            "logging.file.name": (self.folder / "application.jsonl").as_posix(),
+            "aigame.templates.registry": (self.folder / "confirmed-templates/registry.json").as_posix(),
+            "aigame.narrative.settings-file": self.settings.as_posix(),
+            "aigame.image.settings-file": (self.folder / "image.json").as_posix(),
+            "aigame.image.assets-directory": (self.folder / "scenes").as_posix(),
+            "aigame.templates.enabled": str(self.enabled).lower(),
+        }
+        launch_config = self.folder / "launch.properties"
+        launch_config.write_text("".join(f"{key}={value}\n" for key, value in settings.items()), encoding="utf-8")
+        with (self.folder / "server.log").open("wb") as log:
+            process = subprocess.Popen(["java", "-jar", str(jar), f"--server.port={self.port}",
+                                        "--server.address=127.0.0.1",
+                                        "--spring.config.additional-location=" + launch_config.as_uri()], cwd=ROOT, stdout=log, stderr=log,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            try:
+                for _ in range(120):
+                    if process.poll() is not None:
+                        raise RuntimeError(f"后端启动失败，检查 {self.folder / 'server.log'}")
+                    try:
+                        self.request("/actuator/health", timeout=1)
+                        break
+                    except (URLError, TimeoutError):
+                        time.sleep(0.25)
+                else:
+                    raise RuntimeError("后端健康检查超时")
+                yield
+            finally:
+                process.terminate()
+                try:
+                    process.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+    def request(self, path, body=None, timeout=130, disconnect=False):
+        """调用本地 HTTP 端点，可在收到流式结算回执时主动断开。"""
+        payload = None if body is None else json.dumps(body, ensure_ascii=False).encode()
+        req = Request(f"http://127.0.0.1:{self.port}{path}", data=payload,
+                      headers={"Content-Type": "application/json", "X-Request-Id": str(uuid4())})
+        try:
+            with urlopen(req, timeout=timeout) as reply:
+                request_id = reply.headers.get("X-Request-Id")
+                if "text/event-stream" in reply.headers.get("Content-Type", ""):
+                    events = []
+                    for line in reply:
+                        if line.startswith(b"data:"):
+                            event = json.loads(line[5:])
+                            events.append(event)
+                            if disconnect and event["type"] == "committed":
+                                break
+                    return events, request_id
+                return json.load(reply), request_id
+        except HTTPError as error:
+            raise AssertionError(f"{path}: HTTP {error.code} {error.read().decode('utf-8', 'replace')}") from error
+
+    def opening(self, engine="ap"):
+        """经过正常的表单创建、校验和确认入口开局。"""
+        session, _ = self.request("/api/initialization/sessions", {"worldId": "cinder_continent", "engineId": engine})
+        path = "/api/initialization/sessions/" + session["id"]
+        form, _ = self.request(path + "/validate", {"profile": {"characterName": "林舟", "age": 24, "gender": "male"},
+                                                  "engineConfig": {"archetype": "swordsman", "difficulty": "story"} if engine else {}})
+        assert form["version"], form
+        result, rid = self.request(path + "/finalize", {"version": form["version"]})
+        self.game = result["game"]
+        registry = self.folder / "confirmed-templates" / "registry.json"
+        if self.enabled:
+            assert self.game["gameId"] in json.loads(registry.read_text(encoding="utf-8"))["bindings"]
+        else:
+            assert not registry.exists()
+        if not self.live:
+            assert bool(self.model_materials) == self.enabled
+            if engine:
+                assert ("abilityEffect" in self.model_system) == (not self.enabled)
+        self.steps.append({"kind": "opening", "requestId": rid, "gameId": self.game["gameId"], "revision": self.game["revision"],
+                           "worldTemplateAttached": self.enabled, "engine": engine})
+
+    def turn(self, say, action=None, args=None, *, choice=None, expect_event=None,
+             expected_error=None, replay=False, description_failure=False, disconnect=False):
+        """提交一轮输入，核对事件、修订号、存档重载及可选的同 ID 重连。"""
+        before = self.game
+        by_player = choice is not None
+        if not by_player and not self.live:
+            self.proposals[say] = wire_action(action, args or {}) if action else None
+        if description_failure:
+            self.fail_description = say
+        body = {"expectedRevision": before["revision"] - (expected_error == "REVISION_MISMATCH"),
+                "playerInput": say, "locale": "zh-CN"}
+        if by_player:
+            body["choiceId"] = choice
+        turn_id = str(uuid4())
+        game_path = "/api/games/" + before["gameId"]
+        turn_path = game_path + "/narration/turns/" + turn_id
+        stream, rid = self.request(turn_path, body, disconnect=disconnect)
+        reconnect_events = []
+        if disconnect:
+            assert stream[-1]["type"] == "committed", stream
+            reconnect_events, _ = self.request(turn_path, body)
+        self.fail_description = None
+        terminal = (reconnect_events or stream)[-1]
+        loaded, _ = self.request(game_path)
+        entry = {"kind": "choice" if by_player else "narration", "input": say, "action": action, "choiceId": choice,
+                 "arguments": args, "turnId": turn_id, "requestId": rid, "gameId": before["gameId"],
+                 "revisionBefore": before["revision"], "revisionAfter": loaded["revision"],
+                 "stream": [e["type"] for e in stream], "reconnect": [e["type"] for e in reconnect_events],
+                 "error": terminal.get("code"), "attempts": [
+                     e.get("message") for e in stream if e["type"] == "attempt_failed"]}
+        self.steps.append(entry)
+        if expected_error:
+            assert terminal.get("code") == expected_error, entry
+            assert loaded["revision"] == before["revision"] and loaded["rulesetState"] == before["rulesetState"], entry
+            return
+        assert terminal["type"] == "complete", entry
+        result = terminal["result"]
+        events = result["confirmedEvents"]
+        entry.update(events=events, receiptOnly=result["receiptOnly"],
+                     changes={key: {"before": before["rulesetState"].get(key), "after": value}
+                              for key, value in loaded["rulesetState"].items() if value != before["rulesetState"].get(key)})
+        assert loaded["revision"] == before["revision"] + 1 and loaded["rulesetState"] == result["game"]["rulesetState"], entry
+        assert loaded["history"]["turns"][-1]["id"] == turn_id, entry
+        if action:
+            assert "committed" in entry["stream"] and events, (action, entry["stream"], events)
+        if expect_event:
+            assert expect_event in {event["type"] for event in events}, (action, expect_event, events)
+        if description_failure:
+            assert result["receiptOnly"] and "committed" in entry["stream"] and entry["attempts"], entry
+        if replay:
+            repeated, _ = self.request(turn_path, body)
+            assert repeated[-1]["result"]["game"]["revision"] == loaded["revision"], entry
+            game_again, _ = self.request(game_path)
+            assert game_again["history"] == loaded["history"] and game_again["rulesetState"] == loaded["rulesetState"], entry
+            entry["sameTurnReplayVerified"] = True
+        if action:
+            self.covered.add(action)
+        self.game = loaded
+        return result
+
+    def direct(self, action, args, reject=None, target=""):
+        """验证直接 HTTP 动作或核对被拒绝时的游戏状态。"""
+        before = self.game
+        path = "/api/games/" + before["gameId"]
+        arguments = [{"name": name, "type": kind, kind: value} for name, value in args.items()
+                     for kind in ("integer" if isinstance(value, int) else "text",)]
+        entry = {"kind": "direct", "action": action, "arguments": args, "gameId": before["gameId"],
+                 "revisionBefore": before["revision"], "error": reject}
+        self.steps.append(entry)
+        try:
+            response, rid = self.request(path + "/actions", {"expectedRevision": before["revision"], "type": action,
+                                                           "target": target, "arguments": arguments})
+        except AssertionError as reason:
+            assert reject and reject in str(reason), reason
+            loaded, _ = self.request(path)
+            assert loaded == before
+            entry["revisionAfter"] = loaded["revision"]
+            return
+        assert not reject, response
+        self.game, _ = self.request(path)
+        assert self.game["revision"] == before["revision"] + 1
+        entry.update(requestId=rid, revisionAfter=self.game["revision"])
+
+    def choice(self, action, prefix=None, **kwargs):
+        """使用后端返回的实际选项 ID，沿玩家直执行链路结算。"""
+        prefix = prefix or action
+        option = next((item for item in self.game["actionChoices"] if item["id"].split(":")[0] == prefix
+                       and not (item.get("presentation") or {}).get("unavailableReason")), None)
+        assert option, {"missingChoice": prefix, "choices": self.game["actionChoices"]}
+        return self.turn(option["label"], action, choice=option["id"], **kwargs)
+
+    def state(self):
+        """读取当前对局的 AP 权威状态。"""
+        return self.game["rulesetState"]
+
+    def quest(self, key):
+        """返回指定测试委托的结构化发布参数。"""
+        rules = {"questTemplateId": "lost_caravan"} if self.enabled else {"rewardType": "grant_quest_rewards"}
+        return dict(questId=key, questGiverNpcId="healer", questTitle="石桥委托 " + key, questGoal="核实石桥状况再汇报", **rules)
+
+    def battle(self, weak=False):
+        """用当前模式的已公布敌人类型发起一场有退路的遭遇。"""
+        monster = ("lone_greyback_wolf" if weak else "greyback_wolf") if self.enabled else ("basic_attack" if weak else "charging_attack")
+        self.turn("做好准备，沿来路可以退回，我去面对前面的野兽。", "start_battle",
+                  {"monsterId": monster, "retreatOpen": True}, expect_event="battle_started")
+
+
+def exercises(run):
+    """通过新局、战斗和玩家确认覆盖 AP 实际声明的全部公开动作。"""
+    run.opening()
+    effect = "herbal_draught" if run.enabled else "restore_hp"
+    run.turn("我认识一下柜台后的医师，之后还会来找他。", "register_npc",
+             {"npcId": "healer", "npcType": "merchant" if run.enabled else "药师", "name": "阿岑",
+              "stockItemName": "柜台草药", "stockItemCategory": effect, "stockQuantity": 3, "stockCopper": 12},
+             expect_event="npc_registered", description_failure=True, replay=True)
+    npc = run.state()["systems"]["npcs"][0]
+    assert npc["npcId"] == "healer" and npc["inventory"][0]["quantity"] == 3 and npc["copper"] == 12
+    run.turn("我问阿岑这条路最近是否安全。", "talk_npc", {"npcId": "healer"}, expect_event="npc_interaction")
+    run.turn("我想核对刚才的状态。", expected_error="REVISION_MISMATCH")
+    trade = {"npcId": "healer", "giveCopper": 2, "receiveItem": "柜台草药", "receiveQuantity": 1}
+    old_money = run.state()["resources"]["copper"]
+    run.turn("我提议花两枚铜币买一份柜台草药。", "exchange_with_npc", trade)
+    assert run.state()["resources"]["copper"] == old_money and run.state()["systems"]["npcs"][0]["inventory"][0]["quantity"] == 3
+    run.choice("cancel_npc_exchange", expect_event="npc_exchange_cancelled")
+    assert run.state()["resources"]["copper"] == old_money
+    run.turn("我与阿岑再次谈妥，用两枚铜币买一份草药。", "exchange_with_npc", trade)
+    confirmation = next(choice for choice in run.game["actionChoices"] if choice["confirmation"])
+    run.direct("confirm_npc_exchange", {}, reject="PENDING_CONFIRMATION", target=confirmation["id"].split(":", 1)[1])
+    run.choice("confirm_npc_exchange", replay=True, disconnect=True)
+    assert run.state()["resources"]["copper"] == old_money - 2 and run.state()["systems"]["npcs"][0]["copper"] == 14
+    assert run.state()["systems"]["npcs"][0]["inventory"][0]["quantity"] == 2
+    run.turn("我拾起地上可用的疗伤草药。", "acquire_item",
+             {"itemName": "野外草药", "itemCategory": effect, "itemTier": "common"}, expect_event="item_acquired")
+    run.turn("我重新把短剑佩到武器位。", "equip_item", {"itemName": "短剑", "slot": "weapon"})
+    run.turn("我停下来歇一歇。", "rest")
+    run.turn("我从这段见闻中总结经验。", "grant_experience", {"amount": 15})
+    run.turn("我领下已发给我的这份口粮。", "supply_event",
+             {"eventId": "caravan_arrival" if run.enabled else "grant_rations"}, expect_event="supply_event")
+    run.turn("我在这里待到下一时段。", "advance_time", expect_event="period_ration")
+    run.turn("请阿岑把查石桥的这份委托正式列出来，我先看条件。", "offer_quest", run.quest("bridge"), expect_event="quest_offered")
+    run.choice("accept_quest", expect_event="quest_accepted")
+    run.turn("我向阿岑汇报已核实的石桥情况，他接受结果。", "complete_quest", {"questId": "bridge", "npcId": "healer"},
+             expect_event="quest_completed", replay=True)
+    run.turn("阿岑刚提出的另一项明确委托，我接下了。", "offer_and_accept_quest", run.quest("second"), expect_event="quest_accepted")
+    run.turn("这次委托已经彻底失败，我向阿岑确认失败。", "fail_quest", {"questId": "second", "reason": "目标已无法到达"},
+             expect_event="quest_failed")
+    batch = {key + str(index): value for index, qid in enumerate(["east", "west"], 1) for key, value in run.quest(qid).items()}
+    run.turn("请阿岑把东路和西路两项委托同时列出来。", "offer_quests", batch, expect_event="quest_offered")
+    run.turn("我学习守住架势的防御技能。", "learn_ability", {"abilityId": "steady_guard" if run.enabled else "defend"},
+             expect_event="learn_ability")
+    run.turn("我把自我疗愈的法术记下来，称作止痛咒。", "create_skill", {"abilityId": "mend", "name": "止痛咒",
+               **({"template_id": "spell_self_heal"} if run.enabled else {"abilityEffect": "self_heal"})}, expect_event="learn_ability")
+
+    run.battle()
+    run.choice("defend")
+    run.choice("battle_rest", expect_event="battle_rest")
+    enemy = next(unit for unit in run.state()["systems"]["battle"]["combatants"] if not unit["player"])
+    run.turn("我观察对手的进攻习惯和弱点。", "inspect_enemy", {"targetId": enemy["id"]}, expect_event="battle_inspected")
+    run.choice("use_skill")
+    run.choice("cast_spell")
+    run.choice("battle_rest", expect_event="battle_rest")
+    run.choice("use_potion")
+    run.choice("use_item")
+    run.turn("我消耗这次行动喊话，暂时不攻击。", "narrative_battle_action")
+    run.choice("retreat", expect_event="battle_retreated")
+    run.battle(weak=True)
+    run.choice("attack", expect_event="battle_settled", replay=True)
+    assert run.state()["systems"]["battle"]["result"] == "VICTORY"
+
+    run.opening()
+    run.direct("schedule_timed_event", {"eventId": "road_supplies", "eventDescription": "补给抵达路口", "deadlineDays": 1,
+                                        "materialId": "caravan_arrival" if run.enabled else "grant_rations"})
+    run.turn("我等到次日上午领取约定的补给。", "advance_day", expect_event="supply_event")
+    for _ in range(5):
+        if run.state()["systems"]["hungry"]:
+            break
+        run.turn("我等到次日上午。", "advance_day")
+    assert run.state()["systems"]["hungry"]
+    run.battle(weak=True)
+    for _ in range(12):
+        actor = next(unit for unit in run.state()["systems"]["battle"]["combatants"] if unit["player"])
+        if actor["currentAp"] == 0:
+            break
+        if actor["currentAp"] >= 2:
+            run.choice("defend")
+        else:
+            run.turn("我消耗最后一点行动力喊话。", "narrative_battle_action")
+    run.choice("wait", expect_event="battle_wait")
+    required = run.advertised | {"confirm_npc_exchange", "cancel_npc_exchange"}
+    assert len(required) == 32 and run.covered == required, {"missing": sorted(required - run.covered), "extra": sorted(run.covered - required)}
+    run.opening(engine=None)
+    assert run.game["rulesetId"] is None
+
+
+def live_smoke(run):
+    """让实际 GM 在两种模式下处理同一组关键玩法并保存原始结果。"""
+    run.opening()
+    spell = "template_id 为 skill_guard" if run.enabled else "效果类型为 defend"
+    for text, action, event in [
+        ("我想学一招叫侧身架挡的技能，请将它作为新技能登记，" + spell + "。", "create_skill", "learn_ability"),
+        ("我来到集市柜台，与药师阿岑搭话。后面还要买药，请先登记这个 NPC。", "register_npc", "npc_registered"),
+        ("我在地上找到一份疗伤药草，辨认后把它拾进背包。", "acquire_item", "item_acquired"),
+    ]:
+        try:
+            run.turn(text, action, expect_event=event)
+        except AssertionError:
+            run.game, _ = run.request("/api/games/" + run.game["gameId"])
+    assert run.covered == {"create_skill", "register_npc", "acquire_item"}, f"真实 GM 成功动作：{sorted(run.covered)}"
+
+
+def execute(run, jar):
+    """执行一个模式并在成功或失败时都保存逐轮证据。"""
+    failure = None
+    try:
+        with run.backend(jar):
+            (live_smoke if run.live else exercises)(run)
+    except Exception as error:
+        failure = str(error)
+    write_json(run.folder / "rounds.json", run.steps)
+    result = {"model": "live" if run.live else "scripted", "templatesEnabled": run.enabled,
+              "confirmedActionKinds": sorted(run.covered), "advertised": sorted(run.advertised),
+              "rounds": sum(row["kind"] in {"choice", "narration"} for row in run.steps),
+              "directChecks": sum(row["kind"] == "direct" for row in run.steps), "error": failure}
+    write_json(run.folder / "summary.json", result)
+    print(json.dumps({**result, "error": failure[:1000] if failure else None}, ensure_ascii=False), flush=True)
+    return failure is None
+
+
+def main():
+    """读取输出位置及可选真实模型配置，分别执行两条链路。"""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--jar", type=Path, default=ROOT / "target/AIgame-0.0.1-SNAPSHOT.jar")
+    parser.add_argument("--live-settings", type=Path)
+    args = parser.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel) as mock:
+        url = f"http://127.0.0.1:{mock.server_port}"
+        mock.sessions = {mode: GameRun(mode, args.out.resolve(), url, args.live_settings.resolve() if args.live_settings else None)
+                         for mode in ("on", "off")}
+        threading.Thread(target=mock.serve_forever, daemon=True).start()
+        try:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(executor.map(lambda run: execute(run, args.jar.resolve()), mock.sessions.values()))
+        finally:
+            mock.shutdown()
+    raise SystemExit(0 if all(results) else 1)
+
+
+if __name__ == "__main__":
+    main()

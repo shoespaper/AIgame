@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>交易确认草图 · AIgame</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 15px/1.6 system-ui, "Microsoft YaHei", sans-serif;
+      --canvas: #0c1318;
+      --surface: #131e25;
+      --quiet: #101a20;
+      --line: #2b3c43;
+      --text: #e9ebe4;
+      --muted: #a8b6b3;
+      --gold: #efd795;
+      --teal: #84c9bb;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: var(--text); background: var(--canvas); }
+    h1, h2, h3, p, dl { margin: 0; }
+    button, input, select { font: inherit; }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    button, select { cursor: pointer; }
+    button, input, select {
+      min-height: 40px;
+      padding: 7px 12px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      color: var(--text);
+      background: var(--quiet);
+    }
+    button:hover { border-color: var(--gold); }
+    button.primary { border-color: #c5a96a; background: #c5a96a; color: #16150f; font-weight: 650; }
+    button.primary:hover { background: var(--gold); }
+    .wrap { width: min(1120px, calc(100% - 40px)); margin-inline: auto; }
+    .top { border-bottom: 1px solid var(--line); background: var(--quiet); }
+    .top .wrap, .story-heading, .preview, .card-heading, .card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 16px;
+    }
+    .top .wrap { padding-block: 12px; }
+    .brand { color: var(--gold); font-size: 17px; letter-spacing: .06em; }
+    .preview { justify-content: flex-end; color: var(--muted); font-size: 13px; }
+    .preview select { min-height: 34px; padding: 4px 8px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 330px) minmax(0, 1fr); gap: 18px; margin-block: 30px; align-items: start; }
+    .sidebar, .story { min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+    .sidebar > section { padding: 17px; }
+    .sidebar > section + section { border-top: 1px solid var(--line); }
+    .section-title { margin-bottom: 10px; color: var(--gold); font-size: 13px; }
+    .facts { display: grid; gap: 5px; font-size: 13px; }
+    .facts > div { display: flex; justify-content: space-between; gap: 12px; }
+    .facts dt, .npc-role, .story-heading span, .hint { color: var(--muted); }
+    .facts dd { margin: 0; text-align: right; }
+    .npc-name { font-size: 16px; }
+    .npc-role { display: inline-block; margin-bottom: 10px; font-size: 12px; }
+    .trade-footer { padding: 16px 20px; border-top: 1px solid var(--line); }
+    .trade { padding: 13px; border: 1px solid #705c38; border-radius: 7px; background: #191e20; }
+    .trade h3 { font-size: 14px; }
+    .trade-status { color: var(--gold); font-size: 12px; }
+    .assets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+    .assets > div { min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--quiet); }
+    .assets dt { color: var(--muted); font-size: 12px; }
+    .assets dd { margin: 2px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+    .assets .incoming dd { color: var(--teal); }
+    .hint { font-size: 12px; }
+    .card-actions { justify-content: flex-start; margin-top: 12px; gap: 8px; }
+    .card-actions button { font-size: 13px; }
+    .story { background: var(--quiet); }
+    .story-heading { padding: 16px 20px; border-bottom: 1px solid var(--line); }
+    .story-heading h1 { font-size: 18px; }
+    .story-heading span { font-size: 12px; }
+    .conversation { display: grid; gap: 12px; padding: 20px; }
+    .message { justify-self: start; max-width: 90%; padding: 10px 13px; border: 1px solid #36544d; border-radius: 7px; background: var(--surface); }
+    .message.player { justify-self: end; border-color: #5b5039; background: #201f1c; }
+    .message.system { border-color: var(--line); color: var(--muted); }
+    .message strong { display: block; margin-bottom: 3px; color: var(--gold); font-size: 12px; }
+    .message button { margin-top: 8px; }
+    .composer { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 20px; border-top: 1px solid var(--line); }
+    .composer input { flex: 1 1 10rem; min-width: 0; }
+    .preview-feedback { padding: 0 20px 12px; color: var(--muted); font-size: 12px; }
+    .preview-feedback:empty { display: none; }
+    @media (max-width: 760px) { .layout { grid-template-columns: 1fr; margin-block: 16px; } }
+    @media (max-width: 430px) { .wrap { width: calc(100% - 24px); } .message { max-width: 100%; } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <strong class="brand">AIgame</strong>
+      <div class="preview">
+        <label for="scenario">草图演示</label>
+        <select id="scenario">
+          <option value="pending">待确认</option>
+          <option value="confirm">成交后</option>
+          <option value="cancel">取消后</option>
+          <option value="expire">方案失效</option>
+        </select>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap layout">
+    <aside class="sidebar" aria-label="角色与 NPC">
+      <section aria-labelledby="assets-heading">
+        <h2 class="section-title" id="assets-heading">你的资产</h2>
+        <dl class="facts">
+          <div><dt>铜币</dt><dd id="player-copper">15 枚</dd></div>
+          <div><dt>山草药剂</dt><dd id="player-item">0 瓶</dd></div>
+        </dl>
+      </section>
+      <section aria-labelledby="npc-heading">
+        <h2 class="section-title" id="npc-heading">NPC</h2>
+        <h3 class="npc-name">霍恩</h3>
+        <span class="npc-role">行商 · 灰烬镇集市</span>
+        <dl class="facts">
+          <div><dt>山草药剂库存</dt><dd id="npc-stock">2 瓶</dd></div>
+        </dl>
+      </section>
+    </aside>
+
+    <section class="story" aria-labelledby="story-heading">
+      <header class="story-heading">
+        <h1 id="story-heading">GM 对话</h1>
+        <span>第 3 天 · 午后</span>
+      </header>
+      <div class="conversation" aria-live="polite">
+        <article class="message player"><strong>你</strong><p>三枚铜币换一瓶山草药剂，怎么样？</p></article>
+        <article class="message"><strong>GM</strong><p>霍恩点头，把一瓶山草药剂放在柜台上。“三枚，成交的话，这瓶就是你的。”</p></article>
+        <article class="message system" id="receipt" hidden>
+          <strong>系统</strong><p id="receipt-text"></p>
+          <button type="button" id="renegotiate" hidden>继续协商</button>
+        </article>
+        <article class="message" id="description" hidden><strong>GM</strong><p>霍恩收下铜币，把药瓶推到你手边。</p></article>
+        <article class="message player" id="draft-message" hidden><strong>你</strong><p id="draft-text"></p></article>
+      </div>
+      <div class="trade-footer" id="trade-footer">
+        <section class="trade" aria-labelledby="trade-title">
+          <div class="card-heading">
+            <h3 id="trade-title">与霍恩交易</h3>
+            <span class="trade-status">待确认</span>
+          </div>
+          <dl class="assets">
+            <div><dt>你付出</dt><dd>3 枚铜币</dd></div>
+            <div class="incoming"><dt>你获得</dt><dd>山草药剂 × 1</dd></div>
+          </dl>
+          <p class="hint">请先确认或取消这笔交易，再继续对话。</p>
+          <div class="card-actions">
+            <button type="button" class="primary" id="confirm">确认交易</button>
+            <button type="button" id="cancel">取消交易</button>
+          </div>
+        </section>
+      </div>
+      <form class="composer" id="composer" hidden inert>
+        <input id="player-input" aria-label="告诉 GM 你要做什么" placeholder="告诉 GM 你要做什么" disabled>
+        <button class="primary" id="send" type="submit" disabled>发送</button>
+        <button type="button" id="save" disabled>保存游戏</button>
+        <button type="button" id="exit" disabled>退出</button>
+      </form>
+      <p class="preview-feedback" id="preview-feedback" role="status"></p>
+    </section>
+  </main>
+
+  <script>
+    const elements = Object.fromEntries([...document.querySelectorAll('[id]')].map((element) => [element.id, element]));
+    const receipts = {
+      pending: '',
+      confirm: '交易已结算。你付出 3 枚铜币，获得 1 瓶山草药剂。',
+      cancel: '交易已取消。双方资产没有变化。',
+      expire: '霍恩的库存已变化，交易方案失效。你的资产没有变化。',
+    };
+
+    /** 展示模拟交易状态。
+     * @param name 演示状态标识
+     */
+    function showState(name) {
+      const pending = name === 'pending';
+      const completed = name === 'confirm';
+      elements.scenario.value = name;
+      elements['trade-footer'].hidden = !pending;
+      elements.composer.hidden = pending;
+      elements.composer.inert = pending;
+      for (const control of [elements['player-input'], elements.send, elements.save, elements.exit]) {
+        control.disabled = pending;
+      }
+      elements.renegotiate.hidden = name !== 'cancel' && name !== 'expire';
+      elements['player-copper'].textContent = completed ? '12 枚' : '15 枚';
+      elements['player-item'].textContent = completed ? '1 瓶' : '0 瓶';
+      elements['npc-stock'].textContent = name === 'expire' ? '0 瓶' : completed ? '1 瓶' : '2 瓶';
+      elements.receipt.hidden = pending;
+      elements['receipt-text'].textContent = receipts[name];
+      elements.description.hidden = !completed;
+      elements['draft-message'].hidden = true;
+      elements['preview-feedback'].textContent = '';
+    }
+
+    /** 确认当前模拟方案。 */
+    function confirmTrade() {
+      if (elements.scenario.value !== 'pending') return;
+      showState('confirm');
+      elements['player-input'].focus();
+    }
+
+    /** 取消当前模拟方案。 */
+    function cancelTrade() {
+      if (elements.scenario.value !== 'pending') return;
+      showState('cancel');
+      elements.renegotiate.focus();
+    }
+
+    /** 将继续协商的文字填入输入框，供玩家修改。 */
+    function draftNegotiation() {
+      const input = elements['player-input'];
+      if (!input.value.trim()) input.value = '霍恩，我们再谈谈这瓶药剂的价格。';
+      input.focus();
+    }
+
+    /** 演示向 GM 发送文字。
+     * @param event 本地表单提交事件
+     */
+    function sendDraft(event) {
+      event.preventDefault();
+      const input = elements['player-input'];
+      if (elements.composer.inert || !input.value.trim()) return;
+      elements['draft-text'].textContent = input.value.trim();
+      elements['draft-message'].hidden = false;
+      input.value = '';
+    }
+
+    /** 切换预览场景。 */
+    function selectScenario() {
+      showState(elements.scenario.value);
+    }
+
+    /** 提示草图中的保存操作不会写入存档。 */
+    function previewSave() {
+      if (!elements.composer.inert) elements['preview-feedback'].textContent = '草图演示未写入游戏存档。';
+    }
+
+    /** 提示草图中的退出操作会保留当前页面。 */
+    function previewExit() {
+      if (!elements.composer.inert) elements['preview-feedback'].textContent = '草图演示停留在当前页面。';
+    }
+
+    elements.scenario.addEventListener('change', selectScenario);
+    elements.confirm.addEventListener('click', confirmTrade);
+    elements.cancel.addEventListener('click', cancelTrade);
+    elements.renegotiate.addEventListener('click', draftNegotiation);
+    elements.composer.addEventListener('submit', sendDraft);
+    elements.save.addEventListener('click', previewSave);
+    elements.exit.addEventListener('click', previewExit);
+    showState('pending');
+  </script>
+</body>
+</html>

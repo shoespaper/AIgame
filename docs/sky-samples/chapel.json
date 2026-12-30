@@ -1,0 +1,17 @@
+{
+  "id" : "ae6f220a-e5dd-4a2e-a0b9-25ca40d3e6ff",
+  "worldId" : "sky-chapel",
+  "sceneContextId" : "af342a6c-1113-49de-b543-290c2540186c",
+  "sceneType" : "chapel",
+  "location" : "灰石镇·礼拜堂",
+  "region" : "区域",
+  "period" : "BASE",
+  "prompt" : "为视觉小说绘制宽幅环境背景。地点：灰石镇·礼拜堂。石砌的小礼拜堂，柱上挂着几盏油灯，圣像低垂着脸，侧廊摆着烛台与旧布，右侧高大的多格尖拱窗外是村镇屋顶、远山与天空。空景，无文字。\n场景分类：镇礼拜堂。\n通用底图采用中性光线，减少明显的日影。\n输出铺满画幅的场景前景图层。仅将天际线以上及门窗缝隙中可见的天空完全镂空（Alpha=0），不绘制天空、云、纯色底或棋盘格。其余区域保持不透明，完整保留地面、山脊、远处建筑、树枝、屋顶、室内和窗框，不留透明外边距。\n绘图风格：复古 RPG 像素艺术，清晰的像素网格。",
+  "requestSky" : true,
+  "state" : "READY",
+  "error" : null,
+  "mediaType" : "image/png",
+  "width" : 1424,
+  "height" : 800,
+  "transparentPixels" : 36194
+}

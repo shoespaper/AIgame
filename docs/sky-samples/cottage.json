@@ -1,0 +1,17 @@
+{
+  "id" : "c04e7600-0e17-422e-80a1-516aa1ada16d",
+  "worldId" : "sky-cottage",
+  "sceneContextId" : "02a078b6-301a-47d5-891c-06abcb14c04b",
+  "sceneType" : "cottage",
+  "location" : "灰石镇·格雷的石屋",
+  "region" : "区域",
+  "period" : "BASE",
+  "prompt" : "为视觉小说绘制宽幅环境背景。地点：灰石镇·格雷的石屋。土炕与冷透的火塘，木门半开，门后靠着一杆磨亮的撑篙木杠，透过门和小窗能看见枯树枝、钟楼、雪山和天空。空景，无文字。\n场景分类：石砌农舍。\n通用底图采用中性光线，减少明显的日影。\n输出铺满画幅的场景前景图层。仅将天际线以上及门窗缝隙中可见的天空完全镂空（Alpha=0），不绘制天空、云、纯色底或棋盘格。其余区域保持不透明，完整保留地面、山脊、远处建筑、树枝、屋顶、室内和窗框，不留透明外边距。\n绘图风格：复古 RPG 像素艺术，清晰的像素网格。",
+  "requestSky" : true,
+  "state" : "READY",
+  "error" : null,
+  "mediaType" : "image/png",
+  "width" : 1424,
+  "height" : 800,
+  "transparentPixels" : 76645
+}

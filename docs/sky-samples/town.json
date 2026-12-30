@@ -1,0 +1,17 @@
+{
+  "id" : "da1053f0-caf5-467e-8e95-098cc48f1fd7",
+  "worldId" : "sky-town",
+  "sceneContextId" : "22e35afa-99b8-4682-b49e-e08c0b403e29",
+  "sceneType" : "town",
+  "location" : "灰垒要塞·营市口",
+  "region" : "区域",
+  "period" : "BASE",
+  "prompt" : "为视觉小说绘制宽幅环境背景。地点：灰垒要塞·营市口。露天石板街通向低矮的石拱门，木棚与摊位沿街分布，街道尽头是远山，画面上三分之一是开阔天空。空景，无文字。\n场景分类：边境小镇。\n通用底图采用中性光线，减少明显的日影。\n输出铺满画幅的场景前景图层。仅将天际线以上及门窗缝隙中可见的天空完全镂空（Alpha=0），不绘制天空、云、纯色底或棋盘格。其余区域保持不透明，完整保留地面、山脊、远处建筑、树枝、屋顶、室内和窗框，不留透明外边距。\n绘图风格：奇幻插画，细腻手绘。",
+  "requestSky" : true,
+  "state" : "READY",
+  "error" : null,
+  "mediaType" : "image/png",
+  "width" : 1424,
+  "height" : 800,
+  "transparentPixels" : 318134
+}

@@ -1,0 +1,17 @@
+{
+  "id" : "16b39693-7e88-4d36-a0b4-d2e80e4c7d58",
+  "worldId" : "sky-lake",
+  "sceneContextId" : "abbdeac4-3dc5-4e4d-ac93-1d23b07060bb",
+  "sceneType" : "lake",
+  "location" : "松风岭·湖畔",
+  "region" : "区域",
+  "period" : "BASE",
+  "prompt" : "为视觉小说绘制宽幅环境背景。地点：松风岭·湖畔。岸边木栈桥伸向湖面，近景松树枝叶从左上方探入，湖对岸有石塔与层叠山脊，山脊以上是开阔天空，湖面完整保留。空景，无文字。\n场景分类：山间湖泊。\n通用底图采用中性光线，减少明显的日影。\n输出铺满画幅的场景前景图层。仅将天际线以上及门窗缝隙中可见的天空完全镂空（Alpha=0），不绘制天空、云、纯色底或棋盘格。其余区域保持不透明，完整保留地面、山脊、远处建筑、树枝、屋顶、室内和窗框，不留透明外边距。\n绘图风格：奇幻插画，细腻手绘。",
+  "requestSky" : true,
+  "state" : "READY",
+  "error" : null,
+  "mediaType" : "image/png",
+  "width" : 1424,
+  "height" : 800,
+  "transparentPixels" : 316803
+}

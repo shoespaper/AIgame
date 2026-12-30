@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OFF-09 · 河堤遭遇</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101a21;color:#e5e5da;font:16px/1.7 system-ui,sans-serif}main{width:min(900px,94%);margin:4vh auto}h1{font:600 27px serif;margin:.2em 0}small,footer{color:#afbec6}nav,.bar,.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}nav{margin:20px 0}button,input{font:inherit;padding:7px 14px;border:1px solid #516974;border-radius:7px;background:#243844;color:inherit}button{cursor:pointer}button[aria-pressed=true],button:hover:not(:disabled),#go{background:#dbb879;color:#17242b}button:disabled,input:disabled{opacity:.55;cursor:default}article{border:1px solid #3b555e;border-radius:12px;overflow:hidden;background:#16262e}header,section,aside{padding:20px}header{display:flex;justify-content:space-between;flex-wrap:wrap;border-bottom:1px solid #38505a;color:#e3c58c}#story{font:19px/1.95 serif;min-height:130px}#tip{color:#f2cf97;margin:10px 0}aside{background:#20343c;border-top:1px solid #455b65}#why{color:#ffd19b;font-size:14px}input{min-width:120px;flex:1}footer{font-size:14px;margin-top:18px}p{margin:.5em 0}b{color:#aad3bc}
+</style>
+<main>
+<small>OFF-09　/　交互草图　·　顶部场景切换仅供评审</small>
+<h1>苇港渡镇 · 河堤遭遇</h1>
+<nav id="cases" aria-label="切换示例"></nav>
+<article aria-live="polite">
+<header><strong id="title"></strong><span id="stats"></span></header>
+<section><b>GM</b><p id="story"></p><small id="result"></small></section>
+<aside id="panel"><strong>行动　·　当前可执行</strong><div class="row" id="actions"></div><div id="why"></div></aside>
+<section><div class="bar"><button id="toggle" aria-controls="panel">行动</button><button id="history">历史记录</button><input id="msg" aria-label="给 GM 的消息" placeholder="告诉 GM 你要做什么"><button id="go">发送</button></div><p id="tip"></p></section>
+</article>
+<footer>示例只演示撤退、战斗休息、输入“吃面包”和历史入口。数值、敌方行动与结果均为静态样例，无存档、网络或模型调用。切换场景可重置。正式界面沿用现有行动弹层、文本输入和历史回溯。</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const samples=[
+['可撤退','3 / 4','风吹开一片芦苇，身后的堤道仍然畅通。野兽停在两步之外。','退路畅通。撤退消耗 2 AP。',''],
+['暂时耗尽','0 / 4','堤道还通着，你却没有力气立刻脱身。','战斗休息可恢复最多 3 AP，敌方照常行动。','行动点不足，需要 2 AP。'],
+['饥饿 · 有食物','0 / 0','你摸到背包里还有一份面包。野兽压低身子，目光没有离开你。','饥饿 lv3。可输入“吃面包”，占一回合。进食恢复上限，之后仍需休息。','饥饿使上限为 0，休息只让过回合。'],
+['饥饿 · 无食物','0 / 0','堤道通往码头，可你眼下无力撤退。背包里已没有能充饥的东西。','饥饿 lv3，休息不会恢复 AP。让过回合后敌方照常行动，可能战败。可查看历史记录。','饥饿使上限为 0，背包无可用食品。'],
+['退路未确认','4 / 4','芦苇遮住了身后的视野，你无法确认是否能安全撤出。','当前仍在战斗中。','开战时未确认退路畅通。'],
+['已撤退','1 / 4','你退出了这场遭遇，脚下仍是河堤。码头在雾气的另一端。','已撤退，未获得胜利奖励。',''],
+['已战败','0 / 0','你没能撑过这轮攻击，倒在堤岸边。','本场战败，未获得胜利奖励。可从历史记录查看可回溯节点。','']]
+let current=0
+/** 创建示例按钮。@param text 按钮文字 @param click 点击处理方法 */
+function button(text,click){const b=document.createElement('button');b.textContent=text;b.onclick=click;return b}
+/** 切换草图。@param i 场景下标 @param note 本轮回执示例 */
+function show(i,note=''){
+ current=i
+ const [label,ap,story,tip,why]=samples[i],active=i<5
+ Array.from(el('cases').children).forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)))
+ el('title').textContent=active?'苇港河堤　·　战斗中':'苇港河堤　·　'+label
+ el('stats').textContent=active?'玩家回合　 AP '+ap:i===5?'ESCAPED':'DEFEAT'
+ el('story').textContent=story;el('tip').textContent=tip;el('result').textContent=note
+ el('actions').replaceChildren();el('why').textContent=why?'撤退 · '+why:''
+ el('panel').hidden=!active;el('toggle').disabled=!active;el('msg').value=''
+ el('msg').disabled=el('go').disabled=i===6
+ if(i===0)el('actions').append(button('撤退',()=>show(5,'撤退消耗 2 AP，战斗已结束。')))
+ if(i===1)el('actions').append(button('战斗休息',()=>show(0,'已休息，恢复 3 AP。敌方已行动。')))
+ if(i===2||i===3)el('actions').append(button('休息让过回合（不恢复 AP）',()=>show(6,'示例假定本轮敌方造成致命伤害。')))
+ if(i===4)el('actions').append(button('防御',()=>show(4,'防御不改变退路。此处仅展示提示。')))
+}
+samples.forEach(([name],i)=>el('cases').append(button(name,()=>show(i))))
+el('toggle').onclick=()=>el('panel').hidden=!el('panel').hidden
+el('history').onclick=()=>el('result').textContent='正式界面打开已有历史记录。这里只预览入口，不执行回溯。'
+el('go').onclick=()=>{
+ const v=el('msg').value.trim()
+ if(current===2&&v==='吃面包')return show(1,'已吃一份面包，饥饿解除。敌方已行动，当前 AP 为 0。')
+ if(current===5){el('result').textContent='已离开战斗。后续旅行需另行确认，草图到此结束。';return}
+ if(v==='撤退'&&current===0)return show(5,'已撤退，消耗 2 AP。')
+ el('result').textContent=v.includes('撤退')&&samples[current][4]?samples[current][4]+' 本次未消耗行动，请选择下一步。':'草图只识别“撤退”和“吃面包”。'
+}
+el('msg').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)el('go').click()}
+show(0)
+</script>
+</html>

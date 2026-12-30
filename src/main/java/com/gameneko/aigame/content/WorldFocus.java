@@ -19,8 +19,15 @@ public record WorldFocus(List<String> genres, List<String> play) {
     private static final Catalogue CATALOGUE = load();
     public static final WorldFocus EMPTY = new WorldFocus(List.of(), List.of());
 
-    /** 单项指导。@param label 识别标签 @param build 创作和验收依据 @param scene 游玩指导 @param hint 玩法说明，题材可空 @param opening 主玩法的开场取材，可空 */
-    private record Guide(String label, String build, String scene, String hint, String opening) {}
+    /** 目录中的单项指导。
+     * @param label 识别标签
+     * @param build 创作和验收依据
+     * @param scene 游玩指导
+     * @param hint 玩法说明，题材可空
+     * @param opening 主玩法的开场取材，可空
+     * @param style 仅用于草案正文的题材文风，可空
+     */
+    private record Guide(String label, String build, String scene, String hint, String opening, String style) {}
 
     /** 优先突出主玩法，次玩法只补充风味。 */
     public String openingDirection() {
@@ -106,6 +113,18 @@ public record WorldFocus(List<String> genres, List<String> play) {
         StringBuilder text = new StringBuilder();
         CATALOGUE.genres().forEach((id, guide) -> text.append("genres ").append(id).append(" ").append(guide.label()).append('\n'));
         CATALOGUE.play().forEach((id, guide) -> text.append("play ").append(id).append(" ").append(guide.label()).append('\n'));
+        return text.toString();
+    }
+
+    /** 按主次提供已选题材的文风参考，缺省时只使用通用文风。 */
+    public String draftStyle() {
+        StringBuilder text = new StringBuilder();
+        for (String id : genres) {
+            Guide guide = CATALOGUE.genres().get(id);
+            if (guide.style() != null && !guide.style().isBlank()) {
+                text.append(guide.label()).append("：").append(guide.style()).append('\n');
+            }
+        }
         return text.toString();
     }
 

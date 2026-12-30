@@ -45,11 +45,16 @@ class WorldbuildNarrationServiceTests {
                 return mapper.valueToTree(Map.of("play", List.of("daily"), "genres", List.of("contemporary")));
             }
             instructions.add(instruction);
+            boolean generating = operation.equals("world_draft_generation");
+            assertEquals(generating, instruction.contains("世界书正文的文风"));
+            assertEquals(generating, instruction.contains("街坊近事"));
+            assertFalse(instruction.contains("讲述远方见闻"));
+            if (generating) assertTrue(instruction.contains("4096 个字符"));
             assertTrue(input.contains("从海边开始"));
             assertTrue(instruction.contains("日常、休闲生活"));
             assertTrue(instruction.contains("当代现实生活"));
             assertFalse(instruction.contains("西方奇幻"));
-            assertTrue(instruction.contains("明确指定的主角、地点或情节应保留"));
+            assertTrue(instruction.contains("保留玩家指定的主角、地点或情节"));
             return switch (operation) {
                 case "world_draft_generation" -> generation("海岸居民依潮汐互助，潮期提前使摆渡和集市错开。");
                 case "world_draft_judge" -> pass();
@@ -71,6 +76,7 @@ class WorldbuildNarrationServiceTests {
                 generation("林中小店"), pass(), mapper.valueToTree(Map.of("reply", "可以。")),
                 generation("林中小店"), pass(), mapper.valueToTree(Map.of("name", "林中小店", "type", "woods"))));
         WorldDraftModel model = new WorldDraftModel((stage, instruction, input) -> {
+            assertEquals(stage.equals("world_draft_generation"), instruction.contains("讲述远方见闻"));
             if (stage.equals("world_draft_focus")) {
                 if (choices.size() == 1) assertTrue(input.contains("adventure"));
                 return mapper.valueToTree(Map.of("genres", List.of("fantasy"), "play", List.of(choices.removeFirst())));
@@ -93,6 +99,7 @@ class WorldbuildNarrationServiceTests {
     void fallsBackForInvalidFocus() {
         WorldDraftModel model = new WorldDraftModel((stage, instruction, input) -> {
             assertFalse(instruction.contains("invalid-profile"));
+            assertEquals(stage.equals("world_draft_generation"), instruction.contains("世界书正文的文风"));
             return switch (stage) {
                 case "world_draft_focus" -> mapper.valueToTree(Map.of("genres", List.of("invalid-profile"), "play", List.of()));
                 case "world_draft_generation" -> generation("织梦岛");
@@ -107,10 +114,10 @@ class WorldbuildNarrationServiceTests {
     /** 验证正文长度边界、自动修订和有效 Judge 信号。 */
     @Test
     void revisesInvalidLengthAndJudgeIssuesWithinOneAnswer() {
-        String boundary = "荒".repeat(1997) + "。\n🌙";
+        String boundary = "荒".repeat(4096 - 3) + "。\n🌙";
         Deque<ModelCall> calls = new ArrayDeque<>();
         calls.add(new ModelCall("世界构建 GM", null, generation(boundary + "！")));
-        calls.add(new ModelCall("世界构建 GM", "2000", generation("背景与当前局势")));
+        calls.add(new ModelCall("世界构建 GM", "4096", generation("背景与当前局势")));
         calls.add(new ModelCall("世界草案验收员", "背景与当前局势",
                 mapper.valueToTree(Map.of("status", "REVISE", "issues", List.of("缺少开局切入点")))));
         calls.add(new ModelCall("世界构建 GM", "缺少开局切入点", generation(boundary)));
@@ -159,7 +166,7 @@ class WorldbuildNarrationServiceTests {
     void passesOnFifthRoundAfterRetryingSameCandidate() {
         Deque<ModelCall> calls = new ArrayDeque<>();
         calls.add(new ModelCall("世界构建 GM", null, mapper.createObjectNode()));
-        calls.add(new ModelCall("世界构建 GM", "2000", generation("待验收草案")));
+        calls.add(new ModelCall("世界构建 GM", "4096", generation("待验收草案")));
         calls.add(new ModelCall("世界草案验收员", "待验收草案", mapper.createObjectNode()));
         calls.add(new ModelCall("上次回复不符合输出协议", "待验收草案",
                 mapper.valueToTree(Map.of("status", "REVISE", "issues", List.of("补充码头开局")))));

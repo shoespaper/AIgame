@@ -60,6 +60,9 @@ class GameplayPromptBuilderTests {
                 assertTrue(system.contains(PromptText.AGREEMENTS.text()));
                 assertFalse(system.contains("灾前遗存"));
                 assertFalse(system.contains(focus.guidance(false)));
+                assertFalse(system.contains(PromptText.WORLD_STYLE.text()));
+                assertFalse(system.contains("讲述远方见闻"));
+                assertFalse(system.contains("同龄人谈起学校生活"));
             }
         }
         assertThrows(IllegalArgumentException.class, () -> new WorldFocus(List.of("daily"), List.of()));

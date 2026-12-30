@@ -32,6 +32,7 @@ public enum PromptText {
     CRITERIA("world/criteria"),
     FOCUS("world/focus"),
     DRAFT("world/draft"),
+    WORLD_STYLE("world/style"),
     JUDGE("world/judge"),
     METADATA("world/metadata");
 

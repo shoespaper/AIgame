@@ -19,7 +19,7 @@ import java.util.Map;
 @Component
 public final class WorldDraftModel {
     private static final int MAX_NAME = 200;
-    private static final int MAX_DRAFT_CHARACTERS = 2000;
+    private static final int MAX_DRAFT_CHARACTERS = 4096;
     private static final String GENERATION_STAGE = "world_draft_generation";
     private static final String JUDGE_STAGE = "world_draft_judge";
     private static final String IDENTIFY_STAGE = "world_draft_identify";
@@ -73,7 +73,8 @@ public final class WorldDraftModel {
      * @param focus 本次选中的题材和玩法
      */
     public Generation generate(GenerationInput input, boolean allowReplyOnly, WorldFocus focus) {
-        JsonNode result = requestOnce(GENERATION_STAGE, GENERATE + focus.guidance(false), input);
+        String instruction = GENERATE + focus.guidance(false) + PromptText.WORLD_STYLE.text() + focus.draftStyle();
+        JsonNode result = requestOnce(GENERATION_STAGE, instruction, input);
 
         String reply = result.path("reply").textValue();
         if (reply == null || reply.isBlank()) {

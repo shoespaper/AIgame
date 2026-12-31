@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIgame · 账号流程草图</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:grid;place-items:center;min-height:100dvh;font:16px/1.7 system-ui;background:#0c1318;color:#e9ebe4}
+main{width:min(390px,92%);padding:26px;background:#131e25;border:1px solid #2b3c43;border-radius:12px}
+strong{color:#efd795}p{color:#abbbb9}button{font:inherit;width:100%;margin:4px 0;padding:8px;background:transparent;border:1px solid #344545;border-radius:7px;color:#70bcae;cursor:pointer}
+button:first-child{background:#c5a96a;color:#0c1318}
+</style>
+<main><strong>AIgame · 账号流程草图</strong><h2></h2><p></p><div></div><small>仅演示页面切换，不收集信息或访问数据库。</small></main>
+<script>
+const steps={
+登录:['用户名和密码。登录成功后继续原页面。','账号与模型','注册账号'],
+注册账号:['用户名为 1 至 64 位英文字母或下划线，忽略大小写。输入并确认密码，阅读并同意使用说明。暂不支持找回密码。','注册成功','用户名已占用','登录'],
+用户名已占用:['请换一个用户名。','注册账号','登录'],
+注册成功:['已创建账号，使用刚才的用户名和密码登录。','登录'],
+账号与模型:['当前用户名 Player_A，保留原模型配置。','修改密码','退出登录'],
+修改密码:['核对原密码，输入并确认新密码，所有旧会话失效。','登录','账号与模型'],
+退出登录:['清除当前登录，回到登录入口。','登录']}
+ /** 切换模拟页面。@param {string} name 目标视图 */
+function show(name){
+ const [description,...actions]=steps[name]
+ document.querySelector('h2').textContent=name
+ document.querySelector('p').textContent=description
+ const panel=document.querySelector('div')
+ panel.replaceChildren()
+ for(const action of actions){
+  const button=document.createElement('button')
+  button.textContent=action
+  button.onclick=()=>show(action)
+  panel.append(button)
+ }
+}
+show('登录')
+</script></html>

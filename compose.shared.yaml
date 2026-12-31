@@ -1,0 +1,40 @@
+# 只与 compose.yaml 合用。MySQL 不发布宿主端口，仅供同一项目的后端使用。
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: aigame
+      MYSQL_USER: aigame
+      MYSQL_PASSWORD: ${AIGAME_DB_PASSWORD:?请配置应用数据库密码}
+      MYSQL_ROOT_PASSWORD: ${AIGAME_DB_ROOT_PASSWORD:?请配置独立的数据库管理密码}
+      MYSQL_ROOT_HOST: localhost
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h 127.0.0.1 -u \"$$MYSQL_USER\" -D \"$$MYSQL_DATABASE\" -e 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 4s
+      start_period: 45s
+      retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      AIGAME_MODE: SHARED
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/aigame?sslMode=REQUIRED&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&connectTimeout=5000&socketTimeout=30000"
+      SPRING_DATASOURCE_USERNAME: aigame
+      SPRING_DATASOURCE_PASSWORD: ${AIGAME_DB_PASSWORD:?请配置应用数据库密码}
+      AIGAME_MODEL_BASES: ""
+      SERVER_SERVLET_SESSION_COOKIE_NAME: AIGAME_SHARED
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+
+volumes:
+  mysql-data:

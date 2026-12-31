@@ -49,7 +49,7 @@ public final class NarrativeApplicationService {
     private static final int MAX_CLARIFICATIONS = 4;
     /** 客户端补充对话的消息上限，独立于服务端存档窗口。 */
     public static final int MAX_HISTORY_MESSAGES = 40;
-    private final Map<String, Clarification> clarifications = new LinkedHashMap<>();
+    private final PlayerSpace.Index<String, Clarification> clarifications = new PlayerSpace.Index<>();
     private final Map<String, Integer> activeTurns = new LinkedHashMap<>();
     private final GameRepository repository;
 
@@ -57,7 +57,7 @@ public final class NarrativeApplicationService {
      * @param gameId 本局标识
      */
     boolean turnActive(String gameId) {
-        synchronized (repository) { return activeTurns.containsKey(gameId); }
+        synchronized (repository) { return activeTurns.containsKey(PlayerSpace.key(gameId)); }
     }
 
     /** 标记结算与描写的完整生命周期，外部调用不占用存档锁。
@@ -66,10 +66,10 @@ public final class NarrativeApplicationService {
      * @param <T> 回合结果类型
      */
     private <T> T duringTurn(String gameId, Supplier<T> work) {
-        synchronized (repository) { activeTurns.merge(gameId, 1, Integer::sum); }
+        synchronized (repository) { activeTurns.merge(PlayerSpace.key(gameId), 1, Integer::sum); }
         try { return work.get(); }
         finally {
-            synchronized (repository) { activeTurns.compute(gameId, (id, count) -> count == 1 ? null : count - 1); }
+            synchronized (repository) { activeTurns.compute(PlayerSpace.key(gameId), (id, count) -> count == 1 ? null : count - 1); }
         }
     }
     private final ContentCatalog contentCatalog;
@@ -299,9 +299,9 @@ public final class NarrativeApplicationService {
         }
         List<Exchange> pendingMessages = List.of();
         synchronized (clarifications) {
-            Clarification pending = clarifications.get(instance.gameId());
+            Clarification pending = clarifications.current().get(instance.gameId());
             if (pending != null && pending.revision() == instance.revision()) pendingMessages = pending.messages();
-            else clarifications.remove(instance.gameId());
+            else clarifications.current().remove(instance.gameId());
         }
         return new TurnContext(GameplayHistory.messages(history, supplied, pendingMessages, historyTextChars),
                 history.agreements().stream().map(GameRepository.Correction::after).toList());
@@ -314,13 +314,13 @@ public final class NarrativeApplicationService {
      */
     private NarratedTurn clarification(GameInstance<?> instance, String input, NarrativeResponse response) {
         synchronized (clarifications) {
-            Clarification existing = clarifications.get(instance.gameId());
-            if (existing == null && clarifications.size() >= 128) clarifications.remove(clarifications.keySet().iterator().next());
+            Clarification existing = clarifications.current().get(instance.gameId());
+            if (existing == null && clarifications.current().size() >= 128) clarifications.current().pollFirstEntry();
             List<Exchange> messages = new ArrayList<>();
             if (existing != null && existing.revision() == instance.revision()) messages.addAll(existing.messages());
             messages.add(new Exchange(input, response.narration(), response.options()));
             if (messages.size() > MAX_CLARIFICATIONS) messages.removeFirst();
-            clarifications.put(instance.gameId(), new Clarification(instance.revision(), List.copyOf(messages)));
+            clarifications.current().put(instance.gameId(), new Clarification(instance.revision(), List.copyOf(messages)));
         }
         return new NarratedTurn(instance, response.narration(), response.options(), List.of(), gameActionService.actionChoices(instance), false, true, DiagnosticLog.currentRequestId());
     }

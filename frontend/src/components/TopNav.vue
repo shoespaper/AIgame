@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { playerId, signOut } from '../api/client'
 import LogExportButton from './LogExportButton.vue'
 import { useLogSettings } from '../stores/logSettings'
 import { narrationFont, narrationSpeed, narrationTransparency, useDisplaySettings } from '../stores/displaySettings'
@@ -94,12 +95,13 @@ onBeforeUnmount(() => {
           设置
         </button>
         <div v-show="settingsOpen" id="settings-options" class="nav-settings-options">
-          <button type="button" @click="openModelSettings">模型配置</button>
+          <button type="button" @click="openModelSettings">{{ playerId ? '账号与模型' : '模型配置' }}</button>
           <button type="button" :aria-expanded="panel === 'display'" aria-controls="display-settings"
             @click="panel = panel === 'display' ? null : 'display'">显示设置</button>
-          <button type="button" :aria-expanded="panel === 'logs'" aria-controls="log-settings"
+          <button v-if="playerId" type="button" @click="signOut">退出登录</button>
+          <button v-else type="button" :aria-expanded="panel === 'logs'" aria-controls="log-settings"
             @click="panel = panel === 'logs' ? null : 'logs'">日志设置</button>
-          <section v-show="panel === 'logs'" id="log-settings" class="settings-panel" aria-labelledby="log-settings-title">
+          <section v-if="!playerId" v-show="panel === 'logs'" id="log-settings" class="settings-panel" aria-labelledby="log-settings-title">
             <h2 id="log-settings-title">导出内容</h2>
             <label><input v-model="logs.mode" type="radio" name="log-mode" value="file" />日志文件（.log）</label>
             <label><input v-model="logs.mode" type="radio" name="log-mode" value="id" />请求 ID</label>

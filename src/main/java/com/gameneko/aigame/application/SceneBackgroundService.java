@@ -13,6 +13,7 @@ import com.gameneko.aigame.engine.WorldState;
 import com.gameneko.aigame.narrative.SceneDescription;
 import com.gameneko.aigame.logging.DiagnosticLog;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -51,6 +52,11 @@ public final class SceneBackgroundService {
     private final ObjectMapper mapper;
     private final Path root;
     private final Set<Path> active = new HashSet<>();
+    @Autowired
+    private PlayerSpace players = PlayerSpace.local();
+
+    /** 在发起操作的线程解析当前玩家的存储位置。 */
+    private Path root() { return players.path(root, "scene-backgrounds"); }
 
     /** 注入游戏读取端口及生图和文件存储依赖。
      * @param games 读取权威游戏的端口
@@ -204,6 +210,7 @@ public final class SceneBackgroundService {
         String prompt = requireText(request.prompt(), 2000, "绘图描述");
         Config config = settings.read();
         if (!config.view().keyConfigured()) throw GameRequestException.invalid("请先在设置中配置生图模型的 API Key。");
+        players.requireModelBase(config.baseUrl());
         if (active.size() >= MAX_ACTIVE_JOBS) throw GameRequestException.invalid("当前生图任务较多，请稍后再试。");
         Config taskConfig = request.requestSky() ? config.withTransparentSky() : config;
         Job created = new Job(request.requestId(), game.worldId(), request.sceneContextId(), typeOf(origin),
@@ -211,7 +218,7 @@ public final class SceneBackgroundService {
         write(path, created);
         active.add(path);
         String requestId = MDC.get("requestId");
-        Thread.startVirtualThread(() -> {
+        Thread.startVirtualThread(PlayerSpace.capture(() -> {
             if (requestId != null) MDC.put("requestId", requestId);
             MDC.put("gameId", gameId);
             try {
@@ -219,7 +226,7 @@ public final class SceneBackgroundService {
             } finally {
                 MDC.clear();
             }
-        });
+        }));
         return created;
     }
 
@@ -340,7 +347,7 @@ public final class SceneBackgroundService {
      * @param worlds 当前世界书目录，仅用于补充显示名称
      */
     public synchronized List<Library> libraries(List<WorldBook> worlds) {
-        Path directory = root.resolve("worlds");
+        Path directory = root().resolve("worlds");
         if (Files.notExists(directory)) return List.of();
         Map<UUID, String> names = new LinkedHashMap<>();
         for (WorldBook world : worlds) names.put(key(world.id()), world.definition().nameHint());
@@ -630,11 +637,11 @@ public final class SceneBackgroundService {
     private static UUID key(String id) { return UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)); }
 
     /** 返回场景元数据路径。 @param id 游戏标识 */
-    private Path scenePath(String id) { return root.resolve("games").resolve(key(id) + ".json"); }
+    private Path scenePath(String id) { return root().resolve("games").resolve(key(id) + ".json"); }
     /** 返回生图任务的元数据路径。 @param id 游戏标识 @param task 生图请求标识 */
-    private Path jobPath(String id, UUID task) { return root.resolve("jobs").resolve(key(id).toString()).resolve(task + ".json"); }
+    private Path jobPath(String id, UUID task) { return root().resolve("jobs").resolve(key(id).toString()).resolve(task + ".json"); }
     /** 返回世界书索引路径。 @param id 素材库标识 */
-    private Path indexPath(UUID id) { return root.resolve("worlds").resolve(id.toString()).resolve("index.json"); }
+    private Path indexPath(UUID id) { return root().resolve("worlds").resolve(id.toString()).resolve("index.json"); }
     /** 返回素材数据的路径。 @param id 素材库标识 @param asset 素材标识 */
     private Path assetFile(UUID id, UUID asset) { return indexPath(id).resolveSibling(asset + ".png"); }
     /** 返回预览数据的路径。 @param job 生图任务元数据路径 */

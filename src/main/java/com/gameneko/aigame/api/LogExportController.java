@@ -1,5 +1,6 @@
 package com.gameneko.aigame.api;
 
+import com.gameneko.aigame.application.PlayerSpace;
 import com.gameneko.aigame.application.GameRequestException;
 import com.gameneko.aigame.logging.LogExportReader;
 import jakarta.servlet.http.HttpServletRequest;
@@ -52,7 +53,7 @@ public final class LogExportController {
     @GetMapping("/api/settings/logs/export")
     public ResponseEntity<byte[]> export(HttpServletRequest request, @RequestParam(required = false) String requestId,
                                          @RequestParam(required = false) String gameId, @RequestParam(required = false) String turnId) {
-        if (!enabled || !isLocal(request.getRemoteAddr())) {
+        if (PlayerSpace.isPlayerRequest() || !enabled || !isLocal(request.getRemoteAddr())) {
             throw new GameRequestException(GameRequestException.Code.LOG_EXPORT_FORBIDDEN, "当前连接无法导出日志。");
         }
 

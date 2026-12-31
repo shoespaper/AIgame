@@ -1,5 +1,6 @@
 package com.gameneko.aigame.api;
 
+import com.gameneko.aigame.application.PlayerSpace;
 import com.gameneko.aigame.application.GameRequestException;
 import com.gameneko.aigame.application.WorldbuildNarrationService;
 import com.gameneko.aigame.content.WorldbookDefinition;
@@ -36,7 +37,7 @@ public final class WorldbuildSessionController {
     public SessionResponse create() {
         String id = UUID.randomUUID().toString();
         WorldbuildNarrationService.Session session = worldbuild.session(id);
-        sessions.put(id, session);
+        sessions.put(PlayerSpace.key(id), session);
         return new SessionResponse(id, session.turn());
     }
 
@@ -83,7 +84,7 @@ public final class WorldbuildSessionController {
      * @return 当前会话
      */
     private WorldbuildNarrationService.Session require(String id) {
-        WorldbuildNarrationService.Session session = sessions.get(id);
+        WorldbuildNarrationService.Session session = sessions.get(PlayerSpace.key(id));
         if (session == null) throw new GameRequestException(GameRequestException.Code.SESSION_NOT_FOUND, "Worldbuild session not found: " + id);
         return session;
     }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  ApiError, getSceneBackground, getSceneImageJob, saveSceneBinding, libraryImageUrl,
+  playerKey, ApiError, getSceneBackground, getSceneImageJob, saveSceneBinding, libraryImageUrl,
   scenePreviewUrl, selectSceneBackground, startSceneImage, createRequestId,
 } from '../api/client'
 import type { AssetRef, ImageJob, SceneAsset, SceneBackground, SceneGeneration, ScenePeriod, SceneSelection, SkyMask } from '../api/types'
@@ -95,7 +95,7 @@ let jobLookup = 0
 let lookup = 0
 let alive = true
 let submitted: SceneGeneration | null = null
-const jobKey = `aigame.imageJob.${props.gameId}`
+const jobKey = playerKey(`aigame.imageJob.${props.gameId}`)
 
 /** 将服务端场景投影为当前背景和右栏初始字段。
  * @param state 本次读取的场景与素材数据

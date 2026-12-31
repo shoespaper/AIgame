@@ -49,6 +49,14 @@ AP 战斗中，每个单位每回合只行动一次，通过校验的行动自�
 
 ## 快速开始
 
+### Docker 本机部署
+
+在仓库根目录运行 `docker compose up -d --build`，服务就绪后打开 [AIgame](http://127.0.0.1:18080)。仅 Nginx 发布到本机，后端使用独立练习卷，首次启动需自行导入世界书和配置模型。停止用 `docker compose down`，保留数据卷。详见[本地部署、备份与回滚](docs/deployment-learning.md#本地部署与维护)。
+
+共享模式使用独立 Compose 覆盖文件，[用户名注册和登录](docs/deployment-shared.md)、自定义世界书、存档和回合历史使用 [MySQL](docs/deployment-database.md)。新迁移待本机验证，暂不对外开放。默认单人模式仍使用文件。
+
+以下是分开启动前后端的开发方式。
+
 ### 1. 准备环境
 
 | 依赖 | 要求 |
@@ -273,7 +281,7 @@ npm run typecheck
 npm run build
 ```
 
-前端产物位于 `frontend/dist/`，上述后端打包流程不会自动将其合并进 JAR。部署前端时，需要配置 `/api` 转发和 Vue Router 的 history 路由回退。
+前端产物位于 `frontend/dist/`，上述后端打包流程不会自动将其合并进 JAR。Compose 部署由 [Nginx](deploy/nginx.conf) 负责 `/api` 转发和 Vue Router 的 history 路由回退。
 
 后端测试覆盖 AP 初始化与行动、战斗状态、世界构建、模型协议、模板登记、文件存档和模块依赖边界。架构约束要求 `engine` 与 `rulesets` 不依赖 Spring、HTTP、持久化或应用层。更具体的接口定义可查看 [`api` 控制器](src/main/java/com/gameneko/aigame/api)，浏览器请求封装位于 [`frontend/src/api/client.ts`](frontend/src/api/client.ts)。
 

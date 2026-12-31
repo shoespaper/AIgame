@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { loadGame, rewindGame, saveGame, streamNarration, ApiError, finalizeInitialization, createRequestId } from '../api/client'
+import { playerKey, loadGame, rewindGame, saveGame, streamNarration, ApiError, finalizeInitialization, createRequestId } from '../api/client'
 import type { ConfirmedEvent, CreationProgress, GameInstanceResponse, HistoryTurn, NarrativeResponse, NarrationDisplay, NarrationTurnRequest } from '../api/types'
 
 export interface TimelineEvent {
@@ -52,12 +52,12 @@ export const useGameStore = defineStore('game', {
     retryTimer: null as number | null,
   }),
   getters: {
-    currentGameId: (state) => state.game?.gameId || localStorage.getItem(CURRENT_GAME_KEY) || '',
+    currentGameId: (state) => state.game?.gameId || localStorage.getItem(playerKey(CURRENT_GAME_KEY)) || '',
     /** 当前引擎要求优先处理的确认选项。 */
     pendingConfirmation: (state) => state.game?.actionChoices.find(choice => choice.confirmation),
   },
   actions: {
-    remember(gameId: string) { localStorage.setItem(CURRENT_GAME_KEY, gameId) },
+    remember(gameId: string) { localStorage.setItem(playerKey(CURRENT_GAME_KEY), gameId) },
     clearMessages() { this.error = ''; this.notice = '' },
     /** 清除保存成功提示及其自动关闭计时器。 */
     clearSaveToast() {
@@ -102,7 +102,7 @@ export const useGameStore = defineStore('game', {
         this.clearMessages()
       }
       try {
-        if (localStorage.getItem(CURRENT_GAME_KEY) === gameId) localStorage.removeItem(CURRENT_GAME_KEY)
+        if (localStorage.getItem(playerKey(CURRENT_GAME_KEY)) === gameId) localStorage.removeItem(playerKey(CURRENT_GAME_KEY))
       } catch { /* 浏览器限制本地存储时，服务端删除结果仍然有效。 */ }
     },
     /** 确认已校验的角色表单并保存游玩页需要的开场和提示。

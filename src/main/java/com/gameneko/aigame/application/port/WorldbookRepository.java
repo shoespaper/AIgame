@@ -1,5 +1,6 @@
 package com.gameneko.aigame.application.port;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.gameneko.aigame.content.WorldbookDefinition;
 
 import java.util.List;
@@ -8,6 +9,11 @@ import java.util.List;
 public interface WorldbookRepository {
     /** 列出可编辑世界书的稳定标识。 */
     List<String> available();
+
+    /** 读取自定义世界书，未找到时返回空值。
+     * @param id 世界书稳定标识
+     */
+    JsonNode readDocument(String id);
 
     /** 创建自定义世界书，标识已存在时拒绝写入。
      * @param worldbook 要保存的世界书定义

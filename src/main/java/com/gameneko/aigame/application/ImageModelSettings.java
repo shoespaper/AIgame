@@ -3,6 +3,7 @@ package com.gameneko.aigame.application;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.application.port.GamePersistenceException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -17,6 +18,11 @@ import java.util.Objects;
 public final class ImageModelSettings {
     private final ObjectMapper mapper;
     private final Path file;
+    @Autowired
+    private PlayerSpace players = PlayerSpace.local();
+
+    /** 在发起操作的线程解析当前玩家的存储位置。 */
+    private Path file() { return players.path(file, "image-model-settings.json"); }
 
     /** 配置生图模型设置的持久化位置。
      * @param mapper 用于读写设置的 JSON 序列化器
@@ -95,7 +101,7 @@ public final class ImageModelSettings {
     /** 读取服务端设置，首次访问返回不含密钥的默认配置。 */
     public synchronized Config read() {
         try {
-            if (Files.isRegularFile(file)) return mapper.readValue(file.toFile(), Config.class);
+            if (Files.isRegularFile(file())) return mapper.readValue(file().toFile(), Config.class);
             Protocol protocol = Protocol.OPENAI;
             return new Config(protocol, protocol.baseUrl, protocol.model, null, "", null);
         } catch (IOException exception) {
@@ -127,7 +133,7 @@ public final class ImageModelSettings {
         }
         Config config = new Config(protocol, baseUrl, model, size, key, change.advanced());
         try {
-            ImageStorageFiles.replace(file, mapper.writeValueAsBytes(config));
+            ImageStorageFiles.replace(file(), mapper.writeValueAsBytes(config));
             return config.view();
         } catch (IOException exception) {
             throw new GamePersistenceException("无法保存生图配置", exception, "image_settings", null, "write", "store");

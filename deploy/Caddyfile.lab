@@ -1,0 +1,14 @@
+{
+    admin off
+    auto_https disable_redirects
+}
+
+https://{$LAB_HOST} {
+    tls internal
+    basic_auth {
+        player {$LAB_HASH}
+    }
+    reverse_proxy web:8080 {
+        header_up -Authorization
+    }
+}

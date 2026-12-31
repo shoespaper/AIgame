@@ -1,9 +1,11 @@
 package com.gameneko.aigame.content;
 
+import com.gameneko.aigame.application.PlayerSpace;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gameneko.aigame.persistence.FileTemplateRepository;
+import com.gameneko.aigame.application.port.WorldbookRepository;
 import com.gameneko.aigame.persistence.FileWorldbookRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,7 +32,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
     private final ObjectMapper objectMapper;
     private final ResourceLoader resources;
     private final FileTemplateRepository templateFiles;
-    private final FileWorldbookRepository worldbookFiles;
+    private final WorldbookRepository worldbooksStore;
     private final Map<String, WorldDefinition> cache = new ConcurrentHashMap<>();
     private final Map<String, WorldTemplate> templateCache = new ConcurrentHashMap<>();
     @Value("${aigame.templates.enabled:false}")
@@ -47,16 +49,16 @@ public final class ClasspathContentCatalog implements ContentCatalog {
     /** 使用可配置仓储创建内容目录。
      * @param objectMapper JSON 解析器
      * @param resources 内置资源读取器
-     * @param worldbookFiles 用户世界书仓储
+     * @param worldbooksStore 用户世界书仓储
      * @param templateFiles 用户模板仓储
      */
     @Autowired
     public ClasspathContentCatalog(ObjectMapper objectMapper, ResourceLoader resources,
-                                    FileWorldbookRepository worldbookFiles, FileTemplateRepository templateFiles) {
+                                    WorldbookRepository worldbooksStore, FileTemplateRepository templateFiles) {
         this.objectMapper = objectMapper;
         this.resources = resources;
         this.worldResources = bundledWorlds(resources);
-        this.worldbookFiles = worldbookFiles;
+        this.worldbooksStore = worldbooksStore;
         this.templateFiles = templateFiles;
     }
 
@@ -108,7 +110,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
     /** 返回当前 classpath 中已注册的世界书。 */
     public List<WorldBook> available() {
         List<String> ids = new ArrayList<>(worldResources.keySet());
-        worldbookFiles.available().stream().filter(id -> !ids.contains(id)).forEach(ids::add);
+        worldbooksStore.available().stream().filter(id -> !ids.contains(id)).forEach(ids::add);
         return ids.stream().sorted().map(this::worldBook).toList();
     }
 
@@ -117,7 +119,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
      */
     @Override
     public void invalidate(String worldId) {
-        cache.remove(worldId);
+        cache.remove(PlayerSpace.key(worldId));
     }
 
     /** 按稳定标识读取世界定义。
@@ -130,10 +132,10 @@ public final class ClasspathContentCatalog implements ContentCatalog {
             throw new WorldContentException("worldId must not be blank");
         }
         if (!worldId.matches("[A-Za-z0-9_-]+")) throw new WorldContentException("Invalid worldId: " + worldId);
-        if (!worldResources.containsKey(worldId) && !worldbookFiles.available().contains(worldId)) {
+        if (!worldResources.containsKey(worldId) && !worldbooksStore.available().contains(worldId)) {
             throw new WorldContentException("Unsupported world: " + worldId);
         }
-        return cache.computeIfAbsent(worldId, this::load);
+        return cache.computeIfAbsent(PlayerSpace.key(worldId), ignored -> load(worldId));
     }
 
     /** 将叙事世界书和模板组合成兼容旧引擎的世界书包装。
@@ -204,7 +206,7 @@ public final class ClasspathContentCatalog implements ContentCatalog {
      */
     private WorldbookDefinition loadWorldbookData(String worldbookId) {
         JsonNode root = worldResources.containsKey(worldbookId)
-                ? readJson(worldResources.get(worldbookId), worldbookId) : worldbookFiles.readDocument(worldbookId);
+                ? readJson(worldResources.get(worldbookId), worldbookId) : worldbooksStore.readDocument(worldbookId);
         if (root == null || !root.isObject()) throw invalid(worldbookId, "worldbook is missing");
         if (!worldbookId.equals(root.path("_meta").path("world_name").asText())) throw invalid(worldbookId, "worldbook identity mismatch");
         JsonNode setting = object(root, "world_setting", worldbookId);

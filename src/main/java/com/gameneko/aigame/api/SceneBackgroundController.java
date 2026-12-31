@@ -1,5 +1,6 @@
 package com.gameneko.aigame.api;
 
+import com.gameneko.aigame.application.PlayerSpace;
 import com.gameneko.aigame.application.ImageGenerationClient.Picture;
 import com.gameneko.aigame.application.ImageGenerationOptions;
 import com.gameneko.aigame.application.ImageModelSettings;
@@ -76,7 +77,7 @@ public final class SceneBackgroundController {
      */
     @GetMapping("/image-libraries/{libraryId}/assets/{id}/image")
     public ResponseEntity<byte[]> libraryImage(@PathVariable UUID libraryId, @PathVariable UUID id) {
-        return picture(backgrounds.libraryImage(libraryId, id), CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate());
+        return picture(backgrounds.libraryImage(libraryId, id), PlayerSpace.isPlayerRequest() ? CacheControl.noStore() : CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate());
     }
 
     /** 返回当前场景和素材库。 @param gameId 游戏存档标识 */

@@ -1,5 +1,6 @@
 package com.gameneko.aigame.api;
 
+import com.gameneko.aigame.application.PlayerSpace;
 import com.gameneko.aigame.application.ModelSettingsScope;
 import com.gameneko.aigame.application.GameRequestException;
 import com.gameneko.aigame.application.NarrativeApplicationService;
@@ -19,9 +20,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -35,7 +34,7 @@ public final class NarrationStreamController {
     /** 按每次调用两分钟的流连接预算覆盖整个回合。 */
     private static final long STREAM_TIMEOUT_MS = Duration.ofMinutes(2)
             .multipliedBy(NarrativeApplicationService.MAX_MODEL_ATTEMPTS).toMillis();
-    private final Map<TurnKey, TurnSession> sessions = new LinkedHashMap<>();
+    private final PlayerSpace.Index<TurnKey, TurnSession> sessions = new PlayerSpace.Index<>();
     private final NarrativeApplicationService narratives;
 
     /** 注入负责重试与结算的应用服务。
@@ -63,15 +62,15 @@ public final class NarrationStreamController {
         boolean owner;
         TurnSession session;
         synchronized (sessions) {
-            session = sessions.get(key);
+            session = sessions.current().get(key);
             owner = session == null;
             if (owner) {
-                if (sessions.size() >= MAX_CACHED_TURNS) {
-                    sessions.values().removeIf(value -> value.result().isDone());
+                if (sessions.current().size() >= MAX_CACHED_TURNS) {
+                    sessions.current().values().removeIf(value -> value.result().isDone());
                 }
-                if (sessions.size() >= MAX_CACHED_TURNS) throw GameRequestException.invalid("当前有较多回合正在处理，请稍后再试。");
+                if (sessions.current().size() >= MAX_CACHED_TURNS) throw GameRequestException.invalid("当前有较多回合正在处理，请稍后再试。");
                 session = new TurnSession(request, new CompletableFuture<>());
-                sessions.put(key, session);
+                sessions.current().put(key, session);
             } else if (!session.request().equals(request)) {
                 throw GameRequestException.invalid("此回合标识已用于另一条请求。");
             }
@@ -135,7 +134,7 @@ public final class NarrationStreamController {
             MDC.remove(RequestLoggingFilter.REQUEST_ID);
         }
         if ("RESULT_UNCONFIRMED".equals(terminal.code())) {
-            synchronized (sessions) { sessions.remove(key, session); }
+            synchronized (sessions) { sessions.current().remove(key, session); }
         }
         session.result().complete(terminal);
         finish(key, stream, terminal, requestId);

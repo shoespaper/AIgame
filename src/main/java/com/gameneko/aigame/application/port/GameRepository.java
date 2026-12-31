@@ -17,6 +17,11 @@ public interface GameRepository {
 
     void save(GameInstance<?> instance);
 
+    /** 仅刷新已有存档的保存时间。
+     * @param instance 已校验修订号的当前实例
+     */
+    default void checkpoint(GameInstance<?> instance) { save(instance); }
+
     /** 保存新局开场及其权威状态。
      * @param instance 开场结算后的实例
      * @param opening 已确认的开场描写，可为空

@@ -1,0 +1,30 @@
+# 仅用于本机双实例演练。与根 compose.yaml 合并，每个参与者使用独立项目名。
+services:
+  backend:
+    networks: [private]
+  web:
+    ports: !reset []
+    networks: [private, entry]
+  gateway:
+    image: caddy:2-alpine
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    environment:
+      LAB_HOST: "${COMPOSE_PROJECT_NAME}.localhost"
+      LAB_HASH: "${LAB_HASH:?请设置当前实例的 bcrypt 口令摘要}"
+    ports:
+      - "127.0.0.1:${LAB_PORT:?请设置当前实例的 HTTPS 端口}:443"
+    volumes:
+      - ./deploy/Caddyfile.lab:/etc/caddy/Caddyfile:ro
+      - lab-ca:/data
+    depends_on:
+      web:
+        condition: service_healthy
+    networks: [entry]
+
+networks:
+  private:
+    internal: true
+  entry: {}
+
+volumes:
+  lab-ca:

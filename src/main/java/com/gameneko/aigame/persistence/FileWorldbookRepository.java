@@ -1,12 +1,12 @@
 package com.gameneko.aigame.persistence;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.gameneko.aigame.application.port.GamePersistenceException;
 import com.gameneko.aigame.application.port.WorldbookRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.gameneko.aigame.content.WorldbookDefinition;
-import com.gameneko.aigame.content.WorldFocus;
 import com.gameneko.aigame.application.GameRequestException;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,16 +19,16 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
-import java.util.Map;
+import java.util.stream.Stream;
 
-/** 负责读写 data/worldbooks 下的用户世界书，并与 classpath 世界书保持独立。 */
+/** 负责读写当前玩家的世界书，并与 classpath 世界书保持独立。 */
 @Component
+@ConditionalOnProperty(name = "aigame.mode", havingValue = "LOCAL", matchIfMissing = true)
 public final class FileWorldbookRepository implements WorldbookRepository {
     private final ObjectMapper objectMapper;
     private final Path root;
     @Value("${aigame.templates.enabled:false}")
     private boolean templatesEnabled;
-
     /** 使用默认 data/worldbooks 目录创建仓储。
      * @param objectMapper JSON 序列化器
      */
@@ -61,7 +61,7 @@ public final class FileWorldbookRepository implements WorldbookRepository {
     @Override
     public List<String> available() {
         if (!Files.isDirectory(root)) return List.of();
-        try (var paths = Files.list(root)) {
+        try (Stream<Path> paths = Files.list(root)) {
             return paths.filter(path -> path.getFileName().toString().endsWith(".json"))
                     .map(path -> path.getFileName().toString().replaceFirst("\\.json$", ""))
                     .sorted().toList();
@@ -74,6 +74,7 @@ public final class FileWorldbookRepository implements WorldbookRepository {
      * @param id 世界书标识
      * @return JSON 文档
      */
+    @Override
     public JsonNode readDocument(String id) {
         Path file = safePath(id);
         if (Files.notExists(file)) return null;
@@ -109,22 +110,7 @@ public final class FileWorldbookRepository implements WorldbookRepository {
         try {
             Files.createDirectories(root);
             stage = "encode_json";
-            ObjectNode document = objectMapper.createObjectNode();
-            document.set("_meta", objectMapper.valueToTree(Map.of(
-                    "version", worldbook.contentVersion(), "worldbook_id", worldbook.id(),
-                    "world_name", worldbook.id(), "type", worldbook.type())));
-            ObjectNode setting = objectMapper.createObjectNode();
-            setting.put("world_name_hint", worldbook.name());
-            setting.put("world_desc_hint", worldbook.descriptionHint());
-            if (templatesEnabled) {
-                ((ObjectNode) document.path("_meta")).put("template_id", worldbook.templateId());
-                setting.put("template_id", worldbook.templateId());
-            }
-            setting.put("type", worldbook.type());
-            if (!worldbook.focus().equals(WorldFocus.EMPTY)) {
-                setting.set("focus", objectMapper.valueToTree(worldbook.focus()));
-            }
-            document.set("world_setting", setting);
+            ObjectNode document = WorldbookDocument.encode(objectMapper, worldbook, templatesEnabled);
             String encoded = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(document);
             stage = "write_temp";
             temporary = Files.createTempFile(root, ".worldbook-", ".tmp");

@@ -1,0 +1,49 @@
+name: aigame-local
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  backend:
+    image: aigame-backend:${AIGAME_TAG:-local}
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: deploy/backend.Dockerfile
+    environment:
+      AIGAME_CONTENT_ROOT: /app/data
+      AIGAME_LOGGING_DIRECTORY: /app/logs
+    command: ["--aigame.logging.export-enabled=false"]
+    volumes:
+      - practice-data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 10s
+      timeout: 4s
+      start_period: 30s
+      retries: 6
+    logging: *logging
+
+  web:
+    image: aigame-web:${AIGAME_TAG:-local}
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${AIGAME_PORT:-18080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+    logging: *logging
+
+volumes:
+  practice-data:

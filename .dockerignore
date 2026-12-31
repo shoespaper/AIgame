@@ -1,0 +1,43 @@
+# 前后端共用仓库根目录，默认排除全部文件，按构建依赖放行。
+**
+
+# Linux Maven Wrapper、工程描述和生产源码
+!mvnw
+!.mvn/wrapper/maven-wrapper.properties
+!pom.xml
+!src/main/java/**/*.java
+!src/main/resources/db/migration/*.sql
+!src/main/resources/logback-spring.xml
+!src/main/resources/prompts/**/*.md
+!src/main/resources/prompts/**/*.json
+!src/main/resources/rulesets/**/*.json
+!src/main/resources/world/**/*.json
+!src/main/resources/scene-genres.json
+!src/main/resources/scene-types.json
+
+# 只打包配置入口及其显式导入，运行时设置和 config/test-key 留在宿主机。
+!config/application.properties
+!config/logging.properties
+!config/models.properties
+!config/storage.properties
+!config/templates.properties
+
+# Vue 生产构建还依赖上面的 scene-types.json。
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/vite.config.ts
+!frontend/tsconfig.json
+!frontend/tsconfig.app.json
+!frontend/tsconfig.node.json
+!frontend/src/**/*.ts
+!frontend/src/**/*.vue
+!frontend/src/**/*.css
+!frontend/src/assets/battle-enemies.png
+!frontend/src/assets/battle-silhouettes.png
+!deploy/nginx.conf
+
+# 防止嵌套依赖目录中的同扩展名文件被放行。
+**/node_modules
+**/dist
+**/target

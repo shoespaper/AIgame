@@ -51,7 +51,7 @@ public final class GameInitializationFlow {
         }
         List<InitializationField> fields = schemas.engineFields(selection);
         String id = UUID.randomUUID().toString();
-        sessions.put(id, new Progress(selection));
+        sessions.put(PlayerSpace.key(id), new Progress(selection));
         return new StartedSession(id, fields);
     }
 
@@ -128,7 +128,7 @@ public final class GameInitializationFlow {
      * @param sessionId 初始化会话标识
      */
     private Progress require(String sessionId) {
-        Progress progress = sessions.get(sessionId);
+        Progress progress = sessions.get(PlayerSpace.key(sessionId));
         if (progress == null) {
             throw new GameRequestException(GameRequestException.Code.SESSION_NOT_FOUND, "角色表单会话已失效，请重新加载。");
         }

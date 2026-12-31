@@ -7,6 +7,63 @@ import type { ApiErrorPayload, GameCatalog, GameInstanceResponse, GameSelection,
 
 const apiRoot = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 
+/** 页面生命周期内绑定账号，旧标签页不能自动改用新登录的账号提交。 */
+export const playerId = ref('')
+
+export const playerUsername = ref('')
+
+/** 查询当前会话，身份只取自后端。 */
+export async function playerSession() {
+  const response = await fetch(`${apiRoot}/session`, { cache: 'no-store' })
+  if (!response.ok) throw new Error('无法确认登录状态。')
+  return await response.json() as { shared: boolean; player: string; username: string }
+}
+
+let sessionChannel: BroadcastChannel | undefined
+
+/** 同一标签页共用一个通道，避免当前页面收到自己发出的通知。 */
+export function watchSessionChanges() {
+  if ('BroadcastChannel' in window && !sessionChannel) {
+    sessionChannel = new BroadcastChannel('aigame-session')
+    sessionChannel.onmessage = () => window.location.replace('/')
+  }
+}
+
+/** 通知同站点的其他标签页重新读取会话。 */
+export function notifySessionChange() {
+  sessionChannel?.postMessage('changed')
+}
+
+/** 退出当前登录并移除内存中的游戏状态。 */
+export async function signOut() {
+  try {
+    await fetchApi('/session', { method: 'DELETE' })
+    notifySessionChange()
+    window.location.replace('/')
+  } catch { window.alert('退出未确认，请刷新后检查登录状态。') }
+}
+
+export type AccountAction = 'login' | 'register' | 'password'
+
+/** 提交账号操作，凭据仅进入本次请求正文。
+ * @param action 账号操作
+ * @param fields 当前表单需要的字段
+ */
+export async function submitAccount(action: AccountAction, fields: Record<string, string | boolean>) {
+  await fetchApi(`/account/${action}`, {
+    method: 'POST', body: JSON.stringify(fields),
+    headers: { 'X-AIgame-Player': action === 'password' ? playerId.value : 'account' },
+  })
+}
+
+/** 为本地记录增加账号前缀，单人模式沿用原键。
+ * @param name 浏览器存储键名
+ */
+export function playerKey(name: string) { return playerId.value ? `${playerId.value}.${name}` : name }
+
+/** 图片元素无法设置自定义请求头，使用公开账号标识校验当前会话。 */
+function imageQuery() { return playerId.value ? `?player=${playerId.value}` : '' }
+
 export const lastFailedRequestId = ref<string | null>(null)
 
 const apiErrorMessages: Readonly<Record<string, string>> = Object.freeze({
@@ -39,6 +96,7 @@ export class ApiError extends Error {
  */
 async function fetchApi(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers)
+  if (playerId.value && !headers.has('X-AIgame-Player')) headers.set('X-AIgame-Player', playerId.value)
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   let response: Response
   try {
@@ -47,6 +105,10 @@ async function fetchApi(path: string, init: RequestInit = {}): Promise<Response>
     throw new ApiError('无法连接到游戏服务器，请确认 Spring Boot 服务正在运行。', 0)
   }
   if (response.ok) return response
+  if (playerId.value && (response.status === 401 || (response.status === 403 && response.headers.get('X-AIgame-Session') === 'mismatch'))) {
+    window.location.replace('/')
+    throw new ApiError('登录状态已改变，请重新进入。', response.status)
+  }
 
   const data = await response.json().catch(() => null) as ApiErrorPayload | null
   const requestId = data?.requestId || response.headers.get('X-Request-Id') || undefined
@@ -78,7 +140,7 @@ export function listImageLibraries(): Promise<ImageLibrary[]> {
  * @param id 素材标识
  */
 export function libraryImageUrl(libraryId: string, id: string): string {
-  return `${apiRoot}/image-libraries/${encodeURIComponent(libraryId)}/assets/${encodeURIComponent(id)}/image`
+  return `${apiRoot}/image-libraries/${encodeURIComponent(libraryId)}/assets/${encodeURIComponent(id)}/image${imageQuery()}`
 }
 
 /** 下载指定范围的摘要并返回实际条数和完整性提示。
@@ -155,7 +217,7 @@ export function getSceneImageJob(gameId: string, id: string): Promise<ImageJob> 
 }
 /** 生成本地预览地址。 @param gameId 游戏存档标识 @param id 完成的生图任务标识 */
 export function scenePreviewUrl(gameId: string, id: string): string {
-  return `${apiRoot}${scenePath(gameId)}/jobs/${encodeURIComponent(id)}/preview`
+  return `${apiRoot}${scenePath(gameId)}/jobs/${encodeURIComponent(id)}/preview${imageQuery()}`
 }
 /** 保存或改绑背景。 @param gameId 游戏存档标识 @param id 任务或素材标识 @param binding 玩家输入 @param generated 是否保存生成任务 */
 export function saveSceneBinding(gameId: string, id: string, binding: SceneBinding, generated: boolean): Promise<SceneAsset> {

@@ -36,7 +36,7 @@ public final class GmService {
     private final ContentCatalog content;
     private final GmConsultation model;
     private final ObjectMapper mapper;
-    private final LinkedHashMap<UUID, Pending> pending = new LinkedHashMap<>();
+    private final PlayerSpace.Index<UUID, Pending> pending = new PlayerSpace.Index<>();
 
     /** 装配现有存档和模型能力。
      * @param repository 存档与锁
@@ -192,15 +192,15 @@ public final class GmService {
     private Correction propose(GameInstance<?> instance, Kind kind, UUID turnId, UUID target, String before, String after, String objectId) {
         if (kind != Kind.OPTION && !writable(instance)) throw GameRequestException.invalid("当前仅允许咨询。");
         Correction plan = new Correction(UUID.randomUUID(), instance.revision() + 1, kind, turnId, target, before, after, objectId);
-        if (pending.size() >= 256) pending.pollFirstEntry();
-        pending.put(plan.id(), new Pending(instance.gameId(), plan, Instant.now().plusSeconds(600)));
+        if (pending.current().size() >= 256) pending.current().pollFirstEntry();
+        pending.current().put(plan.id(), new Pending(instance.gameId(), plan, Instant.now().plusSeconds(600)));
         return plan;
     }
 
     /** 只撤销尚未提交的预览。@param gameId 存档标识 @param id 预览标识 */
     public void cancel(String gameId, UUID id) {
         synchronized (repository) {
-            pending.computeIfPresent(id, (key, plan) -> gameId.equals(plan.gameId()) ? null : plan);
+            pending.current().computeIfPresent(id, (key, plan) -> gameId.equals(plan.gameId()) ? null : plan);
         }
     }
 
@@ -214,7 +214,7 @@ public final class GmService {
                 if (saved.id().equals(id) && saved.revision() == revision + 1) return saved;
             }
             GameInstance<?> instance = checked(gameId, revision).instance();
-            Pending entry = pending.get(id);
+            Pending entry = pending.current().get(id);
             if (entry == null || !entry.gameId().equals(gameId) || !entry.expires().isAfter(Instant.now())
                     || entry.change().revision() != revision + 1 || (entry.change().kind() != Kind.OPTION && !writable(instance))) {
                 throw GameRequestException.invalid("预览已失效或当前只读，请重新核对。");
@@ -245,7 +245,7 @@ public final class GmService {
                 updated = instance.withProgress(updated.worldState(), value.result());
             }
             repository.saveCorrection(updated, plan);
-            pending.remove(id);
+            pending.current().remove(id);
             return plan;
         }
     }

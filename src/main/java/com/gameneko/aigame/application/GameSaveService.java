@@ -40,7 +40,7 @@ public final class GameSaveService {
         synchronized (repository) {
             GameInstance<?> instance = load(gameId);
             GameRequestException.checkRevision(instance, expectedRevision, null);
-            repository.save(instance);
+            repository.checkpoint(instance);
         }
     }
 

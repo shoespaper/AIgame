@@ -150,6 +150,7 @@ public final class ImageGenerationClient {
         boolean sameOrigin = Objects.equals(endpoint.getScheme(), url.getScheme())
                 && endpoint.getHost().equalsIgnoreCase(url.getHost()) && endpoint.getPort() == url.getPort();
         if (!sameOrigin) {
+            if (PlayerSpace.isPlayerRequest()) throw new Failure("invalid_image_url", "共享模式只接受同源图片或 Base64。");
             if (!"https".equalsIgnoreCase(url.getScheme())) throw new Failure("invalid_image_url", "生图图片地址不受支持。");
             for (InetAddress address : InetAddress.getAllByName(url.getHost())) {
                 byte[] ip = address.getAddress();

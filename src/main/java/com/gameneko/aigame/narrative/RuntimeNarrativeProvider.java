@@ -92,6 +92,7 @@ public final class RuntimeNarrativeProvider {
      * @param seconds 读取超时秒数
      */
     private RestClient client(Provider provider, int seconds) {
+        settings.requireModelBase(provider.baseUrl());
         verifyDestination(provider.baseUrl());
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(HTTP);
         factory.setReadTimeout(Duration.ofSeconds(seconds));

@@ -20,9 +20,9 @@ public final class ModelSettingsScope implements AutoCloseable {
      */
     public static Runnable capture(Runnable work) {
         Settings snapshot = current();
-        return () -> {
+        return PlayerSpace.capture(() -> {
             try (ModelSettingsScope ignored = new ModelSettingsScope(snapshot)) { work.run(); }
-        };
+        });
     }
 
     /** 退出后恢复外层作用域。 */

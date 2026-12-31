@@ -29,7 +29,8 @@ final class ModelSettingsFilter extends OncePerRequestFilter {
      */
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        return !path.startsWith("/api/") || path.startsWith("/api/settings/") || "GET".equals(request.getMethod());
+        return !path.startsWith("/api/") || path.startsWith("/api/account/")
+                || path.startsWith("/api/settings/") || "GET".equals(request.getMethod());
     }
 
     /** 将快照限定在本次业务请求内。

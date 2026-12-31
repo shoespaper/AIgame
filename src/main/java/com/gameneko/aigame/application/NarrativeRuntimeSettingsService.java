@@ -3,6 +3,7 @@ package com.gameneko.aigame.application;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -18,7 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-/** 管理单用户文字模型目录，校验用途引用并隔离服务凭据。 */
+/** 管理当前玩家的文字模型目录，校验用途引用并隔离服务凭据。 */
 @Service
 public final class NarrativeRuntimeSettingsService {
     public static final int DEFAULT_MAX_TOKENS = 2048;
@@ -26,6 +27,16 @@ public final class NarrativeRuntimeSettingsService {
     public static final int MIN_ALLOWED_MAX_TOKENS = 256;
     private final ObjectMapper mapper;
     private final Path path;
+    @Autowired
+    private PlayerSpace players = PlayerSpace.local();
+
+    /** 在发起操作的线程解析当前玩家的存储位置。 */
+    private Path path() { return players.path(path, "narrative-settings.json"); }
+
+    /** 连接前按实例策略再次检查目标。
+     * @param base 已规范化的文字模型基础地址
+     */
+    public void requireModelBase(String base) { players.requireModelBase(base); }
 
     /** 定位配置文件。
      * @param mapper 配置序列化器
@@ -125,8 +136,8 @@ public final class NarrativeRuntimeSettingsService {
     /** 读取存储快照，旧版文件仅提示重设，不解析旧凭据。 */
     public synchronized Settings read() {
         try {
-            if (!Files.exists(path)) return new Settings(false, List.of(), null, null, null, false);
-            JsonNode tree = mapper.readTree(path.toFile());
+            if (!Files.exists(path())) return new Settings(false, List.of(), null, null, null, false);
+            JsonNode tree = mapper.readTree(path().toFile());
             if (tree == null) throw required();
             if (tree.isObject() && !tree.has("providers") && tree.has("apiKey")) {
                 return new Settings(false, List.of(), null, null, null, true);
@@ -209,12 +220,12 @@ public final class NarrativeRuntimeSettingsService {
         if (next.enabled() || next.defaultBinding() != null) active.resolve(false);
         if (next.judgeBinding() != null) active.resolve(true);
         try {
-            Files.createDirectories(path.getParent());
-            Path temp = Files.createTempFile(path.getParent(), "narrative-", ".tmp");
+            Files.createDirectories(path().getParent());
+            Path temp = Files.createTempFile(path().getParent(), "narrative-", ".tmp");
             try {
                 mapper.writerWithDefaultPrettyPrinter().writeValue(temp.toFile(), next);
-                if (previous.requiresSetup()) Files.copy(path, path.resolveSibling(path.getFileName() + "." + next.revision() + ".bak"));
-                Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                if (previous.requiresSetup()) Files.copy(path(), path().resolveSibling(path().getFileName() + "." + next.revision() + ".bak"));
+                Files.move(temp, path(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } finally { Files.deleteIfExists(temp); }
             return next.masked();
         } catch (IOException failure) { throw new IllegalStateException("无法保存文字模型设置"); }

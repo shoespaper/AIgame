@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { downloadLogs, lastFailedRequestId } from '../api/client'
+import { playerId, downloadLogs, lastFailedRequestId } from '../api/client'
 import { useGameStore } from '../stores/game'
 import { useLogSettings } from '../stores/logSettings'
 
@@ -23,7 +23,8 @@ const store = useGameStore()
 const requests = ref<{ label: string; id: string }[]>([])
 const copyStatus = ref('')
 const exportError = ref('')
-const label = computed(() => exporting.value ? '导出中' : logs.mode === 'id' ? '请求 ID' : '导出日志')
+const idOnly = computed(() => !!playerId.value || logs.mode === 'id')
+const label = computed(() => exporting.value ? '导出中' : idOnly.value ? '请求 ID' : '导出日志')
 
 /** 按偏好选择导出范围或展示当前可复制的请求 ID。 */
 async function exportLogs() {
@@ -100,13 +101,13 @@ watch(() => route.fullPath, () => { dialog.value?.close() })
 </script>
 
 <template>
-  <button v-bind="$attrs" type="button" :disabled="exporting" :title="logs.mode === 'id' ? '查看并复制请求 ID' : '导出日志文件'"
+  <button v-bind="$attrs" type="button" :disabled="exporting" :title="idOnly ? '查看并复制请求 ID' : '导出日志文件'"
     aria-haspopup="dialog" @click="exportLogs">{{ label }}</button>
   <Teleport to="body">
     <dialog ref="dialog" class="log-dialog" aria-labelledby="log-dialog-title" @keydown.esc.stop @click.stop
       @close="requestId = null">
-      <h2 id="log-dialog-title">{{ logs.mode === 'id' ? '请求 ID' : '导出诊断日志' }}</h2>
-      <template v-if="logs.mode === 'id'">
+      <h2 id="log-dialog-title">{{ idOnly ? '请求 ID' : '导出诊断日志' }}</h2>
+      <template v-if="idOnly">
         <template v-if="requestId">
           <label>请求来源
             <select v-model="requestId" @change="copyStatus = ''">
@@ -136,7 +137,7 @@ watch(() => route.fullPath, () => { dialog.value?.close() })
       <p v-if="exportError" class="form-error" role="alert">{{ exportError }}</p>
       <div class="log-actions">
         <span role="status">{{ copyStatus }}</span>
-        <button v-if="logs.mode === 'id'" type="button" class="primary-button" :disabled="!requestId" @click="copyRequestId">复制</button>
+        <button v-if="idOnly" type="button" class="primary-button" :disabled="!requestId" @click="copyRequestId">复制</button>
         <button v-else type="button" class="primary-button" :disabled="!valid || exporting" @click="download">{{ exporting ? '导出中' : '下载 .log' }}</button>
         <button type="button" class="secondary-button" @click="dialog?.close()">关闭</button>
       </div>

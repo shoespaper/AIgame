@@ -1,5 +1,6 @@
 package com.gameneko.aigame.persistence;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -7,10 +8,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.gameneko.aigame.application.GameRequestException;
 import com.gameneko.aigame.application.port.GamePersistenceException;
-import com.gameneko.aigame.application.port.GameRepository;
 import com.gameneko.aigame.engine.GameInstance;
 import com.gameneko.aigame.engine.GameStateTypeResolver;
-import com.gameneko.aigame.engine.WorldState;
 import com.gameneko.aigame.logging.DiagnosticLog;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,24 +25,24 @@ import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /** 将当前游戏状态读写到本地 JSON 存档。 */
 @Component
-public final class FileGameRepository implements GameRepository {
+@ConditionalOnProperty(name = "aigame.mode", havingValue = "LOCAL", matchIfMissing = true)
+public final class FileGameRepository extends JsonGameRepository {
     private static final int SCHEMA_VERSION = 3;
-    private static final Pattern SAFE_GAME_ID = Pattern.compile("[A-Za-z0-9_-]{1,80}");
-    private final ObjectMapper objectMapper;
     private final Path saveRoot;
-    private final GameStateTypeResolver stateTypes;
 
+    /** 从配置创建单人存档仓库。
+     * @param objectMapper JSON 编解码器
+     * @param saveRoot 存档目录配置
+     * @param stateTypes 引擎状态类型解析器
+     */
     @Autowired
     public FileGameRepository(ObjectMapper objectMapper,
                               @Value("${aigame.persistence.root:${user.home}/.aigame/saves}") String saveRoot,
@@ -51,10 +50,14 @@ public final class FileGameRepository implements GameRepository {
         this(objectMapper, Path.of(saveRoot), stateTypes);
     }
 
+    /** 直接指定单人存档目录。
+     * @param objectMapper JSON 编解码器
+     * @param saveRoot 存档目录路径
+     * @param stateTypes 引擎状态类型解析器
+     */
     public FileGameRepository(ObjectMapper objectMapper, Path saveRoot, GameStateTypeResolver stateTypes) {
-        this.objectMapper = objectMapper;
+        super(objectMapper, stateTypes);
         this.saveRoot = saveRoot.toAbsolutePath().normalize();
-        this.stateTypes = stateTypes;
     }
 
     /** 读取指定游戏的存档，并区分文件读取与解析失败。
@@ -103,16 +106,6 @@ public final class FileGameRepository implements GameRepository {
                     ? exception.getMessage() : "Unable to read save: " + gameId;
             throw new GamePersistenceException(message, exception, "game_save", gameId, "read", "parse_json");
         }
-    }
-
-    /** 通过引擎注册的类型还原完整游戏状态。
-     * @param state 权威实例或回合前快照的 JSON 对象
-     */
-    private GameInstance<?> decodeState(JsonNode state) throws IOException {
-        String rulesetId = state.path("rulesetId").asText("");
-        Class<?> stateType = rulesetId.isBlank() ? WorldState.class : stateTypes.stateType(rulesetId);
-        return objectMapper.treeToValue(state,
-                objectMapper.getTypeFactory().constructParametricType(GameInstance.class, stateType));
     }
 
     /** 先写入临时文件，再替换指定游戏存档。
@@ -210,49 +203,6 @@ public final class FileGameRepository implements GameRepository {
         return decodeHistory(gameId, timelineOf(gameId, envelope));
     }
 
-    /** 解码游玩页需要的回合历史，列表检查时直接复用已读取的信封。
-     * @param gameId 游戏存档标识
-     * @param timeline 存档中的时间线对象
-     */
-    private History decodeHistory(String gameId, ObjectNode timeline) {
-        try {
-            List<Correction> corrections = new ArrayList<>();
-            Map<UUID, String> replacements = new HashMap<>();
-            for (JsonNode node : timeline.path("corrections")) {
-                Correction change = objectMapper.treeToValue(node, Correction.class);
-                corrections.add(change);
-                if (change.kind() == Kind.TEXT) {
-                    replacements.put(change.turnId(), change.after());
-                }
-            }
-            List<TurnEntry> entries = new ArrayList<>();
-            JsonNode turns = timeline.path("turns");
-            if (!turns.isMissingNode() && !turns.isArray()) throw new IOException("Invalid game turns");
-            for (JsonNode turn : turns) {
-                TurnEntry entry = objectMapper.treeToValue(turn.get("entry"), TurnEntry.class);
-                if (entry == null || entry.input() == null || entry.input().id() == null || entry.display() == null) {
-                    throw new IOException("Incomplete game turn");
-                }
-                String replacement = replacements.get(entry.input().id());
-                Narration effective = replacement == null ? null
-                        : new Narration(replacement, List.of(), false, entry.display().requestId());
-                for (Correction change : corrections) {
-                    if (change.kind() == Kind.OPTION && entry.input().id().equals(change.turnId())) {
-                        Narration base = effective == null ? entry.display() : effective;
-                        effective = new Narration(base.narration(), base.options().stream().map(option ->
-                                option.equals(change.before()) ? change.after() : option).toList(), base.receiptOnly(), base.requestId());
-                    }
-                }
-                entries.add(effective == null ? entry : new TurnEntry(entry.input(), entry.revision(), effective,
-                        entry.events(), entry.worldEvents()));
-            }
-            return new History(objectMapper.treeToValue(timeline.get("opening"), Narration.class), entries,
-                    objectMapper.treeToValue(timeline.get("lastRewind"), RewindReceipt.class), corrections);
-        } catch (IOException | IllegalArgumentException exception) {
-            throw timelineReadFailure(gameId, exception);
-        }
-    }
-
     /** 从目标回合的快照恢复权威状态并截断后续记录。
      * @param current 已持锁核对过修订号的当前实例
      * @param turnId 待回溯的文本或仅选项回合标识
@@ -301,15 +251,6 @@ public final class FileGameRepository implements GameRepository {
         if (timeline == null) return objectMapper.createObjectNode();
         if (timeline instanceof ObjectNode object) return object;
         throw timelineReadFailure(gameId, new IOException("Invalid game timeline"));
-    }
-
-    /** 分类记录时间线读取失败。
-     * @param gameId 游戏存档标识
-     * @param exception 底层读取或解码异常
-     */
-    private static GamePersistenceException timelineReadFailure(String gameId, Exception exception) {
-        return new GamePersistenceException("Unable to read game timeline: " + gameId, exception,
-                "game_save", gameId, "read", "read_timeline");
     }
 
     /** 写入临时文件后一次替换权威状态和完整时间线。

@@ -18,7 +18,16 @@
 <body>
 <main class="shell">
 <header class="top"><span class="brand">AIgame</span><span class="demo">交互原型 · 模拟 AI 回复</span></header>
-<div class="intro"><div><h1>创建世界</h1><p>描述你想玩的世界，查看草案，也可以继续和 GM 修改。</p></div><button class="quiet" id="reset" type="button">重新构建</button></div>
+<div class="intro"><div><h1>创建世界</h1><p>描述你想玩的世界，查看草案，也可以继续和 GM 修改。</p></div><div><button class="quiet" id="model-demo" type="button">模拟未配置模型</button> <button class="quiet" id="reset" type="button">重新构建</button></div></div>
+<dialog id="model-required" aria-labelledby="model-title">
+  <h2 id="model-title">请先配置文字模型</h2>
+  <p>创建世界书需要可用的文字模型。请启用文字模型，添加或检查服务和模型，再到「用途分配」为「默认 GM」选择模型。</p>
+  <p>配置页将在新标签页打开。保存后回到这里重试，当前输入和草案会保留。</p>
+  <form method="dialog" style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap">
+    <button class="quiet">暂不配置</button>
+    <a class="primary" style="text-decoration:none" href="model-connections-preview.html" target="_blank" rel="noopener" onclick="this.closest('dialog').close()">去配置模型 ↗</a>
+  </form>
+</dialog>
 <ol class="steps" aria-label="创建进度"><li aria-current="step">1　世界</li><li>2　规则</li><li>3　角色</li><li>4　确认</li></ol>
 <div class="tabs" aria-label="切换面板"><button type="button" class="quiet" data-tab="draft" aria-pressed="true">世界草案</button><button type="button" class="quiet" data-tab="chat" aria-pressed="false">GM 对话</button></div>
 <div class="workspace" id="workspace" data-tab="draft">
@@ -210,6 +219,9 @@ ui.composer.addEventListener('submit', submit);
 ui.reset.onclick = () => start(false);
 ui.next.onclick = () => ui['next-dialog'].showModal();
 start(true);
+const modelDialog = document.getElementById('model-required');
+document.getElementById('model-demo').onclick = () => modelDialog.showModal();
+if (location.hash === '#model-required') modelDialog.showModal();
 </script>
 </body>
 </html>

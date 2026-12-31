@@ -35,6 +35,7 @@ const worldChat = ref<HTMLElement | null>(null)
 const worldAnswer = ref('')
 const pendingWorldAnswer = ref('')
 const worldAnswerField = ref<HTMLTextAreaElement | null>(null)
+const modelDialog = ref<HTMLDialogElement | null>(null)
 const worldTab = ref<'draft' | 'chat'>('chat')
 const busy = ref(false)
 const error = ref('')
@@ -171,12 +172,24 @@ function exitCustomWorld() {
   worldbuild.reset()
 }
 
+/** 文字模型不可用时引导玩家配置，其他失败沿用页面提示。
+ * @param cause 世界构建请求抛出的错误
+ * @param fallback 无错误详情时的提示
+ */
+function reportWorldbuildError(cause: unknown, fallback: string) {
+  if (cause instanceof ApiError && cause.code === 'MODEL_CONFIGURATION_REQUIRED') {
+    modelDialog.value?.showModal()
+    return
+  }
+  error.value = cause instanceof Error ? cause.message : fallback
+}
+
 /** 开启全新的世界构建对话。 */
 async function restartWorldbuild() {
   error.value = ''; worldAnswer.value = ''
   worldTab.value = 'chat'
   try { await worldbuild.start() }
-  catch (cause) { error.value = cause instanceof Error ? cause.message : '无法开始世界构建对话。' }
+  catch (cause) { reportWorldbuildError(cause, '无法开始世界构建对话。') }
 }
 
 /** 发送描述或修改意见，失败时保留输入和上一版草案。 */
@@ -194,10 +207,10 @@ async function submitWorldAnswer() {
     if (worldbuild.turn?.version !== previousVersion) worldTab.value = 'draft'
   } catch (cause) {
     worldAnswer.value = input
-    const message = cause instanceof Error ? cause.message : '世界草案处理失败，请重试。'
-    error.value = worldbuild.turn?.done ? `${message} 上次通过验收的草案仍可继续。` : message
     await nextTick()
     worldAnswerField.value?.focus()
+    reportWorldbuildError(cause, '世界草案处理失败，请重试。')
+    if (error.value && worldbuild.turn?.done) error.value += ' 上次通过验收的草案仍可继续。'
   } finally {
     pendingWorldAnswer.value = ''
     creationStatus.value = ''
@@ -214,7 +227,7 @@ async function finishCustomWorld() {
     selection.worldId = result.worldbookId
     customMode.value = false
     step.value = 2
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : '无法进入规则选择。' }
+  } catch (cause) { reportWorldbuildError(cause, '无法进入规则选择。') }
   finally { busy.value = false }
 }
 
@@ -539,5 +552,24 @@ onMounted(() => { void loadCatalog() })
         <button v-else type="button" class="onboarding-primary" :disabled="busy || checked?.version == null" @click="createGame">{{ busy ? '创建中…' : retryPhase === 'template' ? '重试生成模板' : retryPhase === 'character' ? '重试生成角色' : retryPhase === 'opening' ? '重试生成开场' : '创建并进入' }}</button>
       </div>
     </footer>
+    <dialog ref="modelDialog" class="model-dialog" aria-labelledby="model-dialog-title" aria-describedby="model-dialog-help">
+      <h2 id="model-dialog-title">请先配置文字模型</h2>
+      <p id="model-dialog-help">创建世界书需要可用的文字模型。请启用文字模型，添加或检查服务和模型，再到「用途分配」为「默认 GM」选择模型。</p>
+      <p>配置页将在新标签页打开。保存后回到这里重试，当前输入和草案会保留。</p>
+      <div>
+        <button type="button" class="onboarding-secondary" @click="modelDialog?.close()">暂不配置</button>
+        <a class="onboarding-primary" :href="router.resolve({ name: 'settings' }).href" target="_blank"
+          rel="noopener" @click="modelDialog?.close()">去配置模型 ↗</a>
+      </div>
+    </dialog>
   </section>
 </template>
+
+<style scoped>
+.model-dialog { width: min(440px, 92vw); padding: 24px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.model-dialog::backdrop { background: #070c10b0; }
+.model-dialog h2 { margin: 0; font-size: 20px; }
+.model-dialog p { margin: 12px 0; color: var(--muted); line-height: 1.7; font-size: 14px; }
+.model-dialog div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.model-dialog a { text-decoration: none; }
+</style>
